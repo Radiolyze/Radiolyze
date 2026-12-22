@@ -178,13 +178,15 @@ Audit-Events werden in der PostgreSQL-Tabelle `audit_events` gespeichert. Jedes 
 
 **Können Audit-Logs exportiert werden?**
 
-Ja. Über die REST-API:
+Ja, aus der Datenbank:
 
 ```bash
-GET /api/v1/audit?export=json
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > audit_export.csv
 ```
 
-Zugriff auf Admin-/Compliance-Rollen beschränken. Siehe [Audit Logging](compliance/audit-logging.md).
+Das schreibt alle Audit-Events als CSV. Die Datei so ablegen, dass nur Admin- und Compliance-Rollen sie lesen können. Siehe [Audit Logging](compliance/audit-logging.md).
 
 ---
 

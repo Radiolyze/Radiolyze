@@ -158,7 +158,9 @@ Zur Validierung der Modell-Performance für Ihren Anwendungsfall:
 Audit-Daten exportieren:
 
 ```bash
-GET /api/v1/audit?export=json
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > audit_export.csv
 ```
 
 ---

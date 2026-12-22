@@ -98,7 +98,7 @@ DELETE FROM qa_rules WHERE name = 'My Rule';
 ### Run these via Docker Compose
 
 ```bash
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT id, name, rule_type, severity, is_active FROM qa_rules;"
 ```
 
@@ -250,14 +250,14 @@ The score appears in:
 
 ```bash
 # Last 10 QA results for a specific study
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT r.id, q.status, q.quality_score, q.warnings
       FROM qa_results q JOIN reports r ON r.id = q.report_id
       WHERE r.study_id = 'YOUR-STUDY-ID'
       ORDER BY q.created_at DESC LIMIT 10;"
 
 # QA pass rate overall (last 7 days)
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT status, COUNT(*) FROM qa_results
       WHERE created_at > NOW() - INTERVAL '7 days'
       GROUP BY status;"

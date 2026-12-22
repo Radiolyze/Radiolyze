@@ -65,25 +65,20 @@ Generate evidence packages before any notified body audit, regulatory submission
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
 | Audit log schema | `docs/en/compliance/audit-logging.md` | Markdown | Download from repo |
-| Live audit event export | `/api/v1/audit?export=json` | JSON | See command below |
+| Live audit event export | PostgreSQL `audit_events` table | CSV | See command below |
 | Audit event count / period report | PostgreSQL `audit_events` table | SQL / CSV | See command below |
 
 **Export commands:**
 
 ```bash
-# Full audit log export (JSON)
-curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?export=json" \
-  > audit_export_$(date +%Y%m%d).json
+# Full audit log export (CSV)
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > audit_export_$(date +%Y%m%d).csv
 
 # Count by event type (SQL)
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT event_type, COUNT(*) FROM audit_events GROUP BY event_type ORDER BY COUNT DESC;"
-
-# Export as CSV
-docker compose exec postgres psql -U postgres radiolyze \
-  -c "\COPY audit_events TO '/tmp/audit.csv' CSV HEADER;"
-docker compose cp postgres:/tmp/audit.csv ./audit_export_$(date +%Y%m%d).csv
 ```
 
 **Status:** Active. Audit logger stores events for all 7 defined logging points.
@@ -173,17 +168,17 @@ EXPORT_DIR="./compliance-evidence-$(date +%Y%m%d)"
 mkdir -p "$EXPORT_DIR"
 
 # 1. Audit log
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?export=json" \
-  > "$EXPORT_DIR/audit_events.json"
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > "$EXPORT_DIR/audit_events.csv"
 
 # 2. Drift metrics
 curl -s "http://localhost:8000/api/v1/monitoring/drift" \
   > "$EXPORT_DIR/drift_metrics.json"
 
-# 3. Model version (from last audit event)
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?limit=1" \
+# 3. Model version (from the last AI job)
+docker compose exec -T db psql -U app app -At \
+  -c "SELECT metadata FROM audit_events WHERE event_type = 'inference_completed' ORDER BY seq DESC LIMIT 1" \
   > "$EXPORT_DIR/model_version.json"
 
 # 4. Documentation snapshot

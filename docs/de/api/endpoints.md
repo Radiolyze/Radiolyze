@@ -290,11 +290,13 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/audit-log`
 
-- Audit-Event schreiben
+- Fuer das, was nur der Client weiss: `eventType` muss `report_opened` sein, `reportId` ein vorhandener Bericht. Alles andere wird abgelehnt (`422`, `404`); alle uebrigen Events schreibt das Backend selbst
+- Akteur, Studie und Zeit kommen vom Backend. `actorId`, `studyId`, `timestamp` und `metadata` werden ignoriert
 
 `GET /api/v1/audit-log?study_id=...&report_id=...&limit=...&offset=...`
 
-- Audit-Log lesen mit Filter und Pagination
+- Audit-Log lesen mit Filter und Pagination. `actor_name` ist der Benutzername zu `actor_id`
+- Radiologen sehen Events zu Berichten und Studien; den Rest, etwa Logins und Konten, sehen nur Admins
 
 ## WebSocket
 

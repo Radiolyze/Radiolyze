@@ -164,10 +164,15 @@ client_max_body_size 500M;   # An größte erwartete Studiengröße anpassen
 
 ## Schritt 8: Audit-Log-Zugriff beschränken
 
+Radiologen sehen Events zu Berichten und Studien; Logins, Konten und Exporte sehen nur Admins. Zusätzlich lässt sich das Lesen auf bestimmte IP-Adressen beschränken. Die Verlaufsseite bleibt dann überall sonst leer:
+
 ```nginx
-location /api/v1/audit {
-    allow <compliance_office_ip>;
-    deny all;
+location /api/v1/audit-log {
+    # Arbeitsplätze müssen weiterhin melden, dass ein Bericht geöffnet wurde.
+    limit_except POST {
+        allow <compliance_office_ip>;
+        deny all;
+    }
     proxy_pass http://localhost:8000;
 }
 ```

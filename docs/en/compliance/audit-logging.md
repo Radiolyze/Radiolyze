@@ -8,7 +8,9 @@ Audit logs document all AI-assisted decisions and human interventions.
 
 - Audit events are stored via `/api/v1/audit-log` in the orchestrator database
 - Current fields: `event_type`, `actor_id`, `report_id`, `study_id`, `timestamp`, `metadata`
-- Events are generated in the API layer and worker (queue + inference)
+- Events are generated in the API layer and worker (queue + inference). A client can only report that a report was opened
+- The actor is the logged-in user, never a name from the request. `system` stands for what happens by itself, such as drift monitoring
+- Events from before this rule may carry `system`, `current-user` or a name chosen by the client
 - Metadata optionally contains `source` (`api`, `worker`, `client`)
 - Input hash / model version / output summary are recorded for inference, impression, QA, and ASR
   (ASR uses audio hash + length output, no transcripts)
@@ -38,6 +40,12 @@ Audit logs document all AI-assisted decisions and human interventions.
 5. QA Check
 6. Radiologist Edit/Save
 7. Report Finalized/Approved
+8. Logins (also refused ones), logouts, accounts and passwords
+9. Annotations: created, changed, verified, deleted
+10. Training data exports and manifests, with the studies they contain
+11. Changes to QA rules and prompts
+
+Not recorded: changes to templates and guidelines.
 
 ## Example
 

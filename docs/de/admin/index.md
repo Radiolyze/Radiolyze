@@ -164,7 +164,7 @@ Wichtige Metriken:
 
 - **Prometheus-Metriken** (vLLM): `http://localhost:8001/metrics`
 - **Drift-Monitoring**: `GET /api/v1/monitoring/drift`
-- **Audit-Events**: `GET /api/v1/audit` (nur Admin-Zugriff)
+- **Audit-Events**: `GET /api/v1/audit-log` (Radiologen sehen Events zu Berichten und Studien, Admins alles)
 
 Vollständiges Observability-Setup: [Observability-Leitfaden](../operations/observability.md)
 
@@ -176,7 +176,7 @@ Drei Komponenten erfordern regelmäßige Backups:
 
 | Komponente | Daten | Backup-Befehl |
 |---|---|---|
-| PostgreSQL | Berichte, Audit-Events | `pg_dump -U postgres radiolyze > backup.sql` |
+| PostgreSQL | Berichte, Audit-Events | `./scripts/backup.sh /backup` |
 | Orthanc | DICOM-Studien | Docker-Volume `orthanc-data` sichern |
 | `.env` / Configs | Umgebungsvariablen | Sicher außerhalb des Repositories speichern |
 

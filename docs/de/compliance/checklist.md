@@ -51,8 +51,8 @@ Mit dieser Checkliste lässt sich die Compliance-Bereitschaft vor dem klinischen
 - [ ] **Audit-Log-Aufbewahrung konfiguriert** — mindestens: Lebensdauer des KI-Systems  
   *Maßnahme: Aufbewahrungsrichtlinie festlegen; Backup konfigurieren (siehe [Backup & Recovery](../admin/backup-recovery.md)).*
 - [ ] **Audit-Log-Zugriff eingeschränkt** — nur Admin- und Compliance-Rollen  
-  *Maßnahme: RBAC-Konfiguration verifizieren; Nicht-Admin-Zugriff auf `/api/v1/audit` blockiert.*
-- [ ] **Audit-Export getestet** — `curl /api/v1/audit?export=json` gibt vollständige Datensätze zurück  
+  *Maßnahme: Radiologen können unter `/api/v1/audit-log` Events zu Berichten und Studien lesen, Admins alle. Entscheiden, ob das passt; siehe [Security Hardening](../admin/security-hardening.md), Schritt 8.*
+- [ ] **Audit-Export getestet** — der Export aus der Datenbank ist vollständig  
   *Maßnahme: Siehe [Nachweise-Übersicht § Art. 12](evidence-overview.md) für Export-Befehle.*
 
 ### Art. 13 — Transparenz

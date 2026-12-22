@@ -137,8 +137,8 @@ Nach jedem Modellwechsel mindestens 2 Wochen lang überwachen:
 curl http://localhost:8000/api/v1/monitoring/drift
 
 # Audit-Log auf Inferenz-Fehler prüfen
-curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?event_type=inference_failed&limit=20"
+docker compose exec db psql -U app app -c \
+  "SELECT timestamp, metadata FROM audit_events WHERE event_type = 'inference_failed' ORDER BY seq DESC LIMIT 20"
 ```
 
 ---

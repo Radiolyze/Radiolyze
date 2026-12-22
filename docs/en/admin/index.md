@@ -165,7 +165,7 @@ Key metrics are exposed at:
 
 - **Prometheus metrics** (vLLM): `http://localhost:8001/metrics`
 - **Drift monitoring**: `GET /api/v1/monitoring/drift` (requires backend running)
-- **Audit events**: `GET /api/v1/audit` (admin access only)
+- **Audit events**: `GET /api/v1/audit-log` (radiologists see events of reports and studies, admins everything)
 
 Full observability setup: [Observability Guide](../operations/observability.md)
 
@@ -177,7 +177,7 @@ Three components require regular backups:
 
 | Component | Data | Backup Command |
 |---|---|---|
-| PostgreSQL | Reports, audit events | `pg_dump -U postgres radiolyze > backup.sql` |
+| PostgreSQL | Reports, audit events | `./scripts/backup.sh /backup` |
 | Orthanc | DICOM studies | Backup Docker volume `orthanc-data` |
 | `.env` / configs | Environment variables | Store securely outside the repository |
 
