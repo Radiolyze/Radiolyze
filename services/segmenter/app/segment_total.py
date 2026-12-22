@@ -51,17 +51,6 @@ def _set_runner_for_testing(fn: Callable[..., Any] | None) -> None:
     _runner = fn
 
 
-def _label_id_for(name: str, *, fallback: int) -> int:
-    """Deterministic stable id from the label name.
-
-    TotalSegmentator emits one NIfTI file per label. Callers want a stable
-    integer per label; we use a hash → small positive int. The `fallback`
-    is the enumeration index so two labels never collide on the same id.
-    """
-    hashed = abs(hash(name)) % 9000
-    return 1000 + hashed if hashed else fallback
-
-
 def segment_total(
     volume: sitk.Image,
     *,
@@ -124,7 +113,12 @@ def _torch_has_cuda() -> bool:
 
 
 def _collect_labels(label_dir: Path, *, reference: sitk.Image) -> list[LabeledMask]:
-    """Walk TotalSegmentator's output directory and lift each non-empty mask."""
+    """Walk TotalSegmentator's output directory and lift each non-empty mask.
+
+    The id is the position in the sorted file list. TotalSegmentator writes a
+    file for every class of a task, empty ones included, so an organ keeps its
+    id between runs and no two organs share one. Meshes are stored by id.
+    """
     masks: list[LabeledMask] = []
     nifti_files = sorted(label_dir.glob("*.nii.gz"))
     for index, path in enumerate(nifti_files, start=1):
@@ -147,7 +141,7 @@ def _collect_labels(label_dir: Path, *, reference: sitk.Image) -> list[LabeledMa
             continue
         masks.append(
             LabeledMask(
-                label_id=_label_id_for(name, fallback=index),
+                label_id=index,
                 name=name,
                 color=color_for_label(name),
                 array=array,

@@ -171,6 +171,7 @@ async def _run_bone_pipeline(req: SegmentRequest) -> None:
 
     if loaded.modality not in {"CT", "CTA"}:
         raise RuntimeError(f"Bone preset requires a CT series; got modality={loaded.modality}")
+    loaded.require_geometry()
 
     masks = segment_bone(loaded.image)
     registry.update(req.job_id, progress=0.6)
@@ -245,6 +246,7 @@ async def _run_total_pipeline(req: SegmentRequest) -> None:
         raise RuntimeError(
             f"TotalSegmentator preset requires a CT series; got modality={loaded.modality}"
         )
+    loaded.require_geometry()
 
     options = req.options or {}
     fast = bool(options.get("fast", True))

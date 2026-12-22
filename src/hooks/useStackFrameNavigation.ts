@@ -1,16 +1,23 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { StackViewport } from "@cornerstonejs/core";
+import type { FrameChangeHandler, FrameRequest } from "@/types/viewerSync";
 import { logger } from "@/lib/logger";
 
 interface StackFrameNavigationOptions {
   currentFrame: number;
   setCurrentFrame: Dispatch<SetStateAction<number>>;
   hasStack: boolean;
+  /** The viewport holds the images of the current series, so it can jump. */
+  isStackLoaded: boolean;
   totalFrames: number;
   stackViewportRef: RefObject<StackViewport | null>;
-  requestedFrameIndex?: number | null;
-  onFrameChange?: (frame: number, total: number) => void;
+  /** The user asked for this image elsewhere, e.g. as evidence of an AI text. */
+  requestedFrame?: FrameRequest | null;
+  /** The image that goes with the one shown in the linked viewer. */
+  linkedFrame?: FrameRequest | null;
+  /** Called with the first frame once a series is loaded, then on every change. */
+  onFrameChange?: FrameChangeHandler;
 }
 
 interface StackFrameNavigationResult {
@@ -19,13 +26,29 @@ interface StackFrameNavigationResult {
   handleNextFrame: () => void;
 }
 
+/** Carries out each request once, so the user can scroll on from there. */
+const useFrameRequest = (
+  request: FrameRequest | null | undefined,
+  isStackLoaded: boolean,
+  setFrameIndex: (index: number) => void,
+) => {
+  const handledRef = useRef<FrameRequest | null>(null);
+  useEffect(() => {
+    if (!request || !isStackLoaded || handledRef.current === request) return;
+    handledRef.current = request;
+    setFrameIndex(request.index);
+  }, [request, isStackLoaded, setFrameIndex]);
+};
+
 export const useStackFrameNavigation = ({
   currentFrame,
   setCurrentFrame,
   hasStack,
+  isStackLoaded,
   totalFrames,
   stackViewportRef,
-  requestedFrameIndex,
+  requestedFrame,
+  linkedFrame,
   onFrameChange,
 }: StackFrameNavigationOptions): StackFrameNavigationResult => {
   const setFrameIndex = useCallback(
@@ -48,19 +71,25 @@ export const useStackFrameNavigation = ({
     [hasStack, stackViewportRef, totalFrames, setCurrentFrame],
   );
 
-  useEffect(() => {
-    if (typeof requestedFrameIndex !== "number") {
-      return;
-    }
-    if (requestedFrameIndex === currentFrame) {
-      return;
-    }
-    setFrameIndex(requestedFrameIndex);
-  }, [currentFrame, requestedFrameIndex, setFrameIndex]);
+  /** The image the linked viewer sent this one to, until the user moves on. */
+  const followedFrameRef = useRef<number | null>(null);
+  const followTo = useCallback(
+    (index: number) => {
+      followedFrameRef.current = index;
+      setFrameIndex(index);
+    },
+    [setFrameIndex],
+  );
 
   useEffect(() => {
-    onFrameChange?.(currentFrame, totalFrames);
-  }, [currentFrame, totalFrames, onFrameChange]);
+    if (!isStackLoaded) return;
+    const isFollowing = followedFrameRef.current === currentFrame;
+    if (!isFollowing) followedFrameRef.current = null;
+    onFrameChange?.(currentFrame, totalFrames, isFollowing);
+  }, [currentFrame, isStackLoaded, totalFrames, onFrameChange]);
+
+  useFrameRequest(linkedFrame, isStackLoaded, followTo);
+  useFrameRequest(requestedFrame, isStackLoaded, setFrameIndex);
 
   const handlePrevFrame = useCallback(() => {
     setFrameIndex(currentFrame - 1);

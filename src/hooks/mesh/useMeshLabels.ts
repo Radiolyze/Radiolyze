@@ -13,7 +13,7 @@ import { logger } from "@/lib/logger";
 /** The parts of the vtk scene the label list drives. */
 type MeshLabelScene = Pick<
   UseMeshSceneResult,
-  "loadVtp" | "setVisibility" | "setOpacity" | "setColor"
+  "loadVtp" | "clear" | "setVisibility" | "setOpacity" | "setColor"
 >;
 
 export interface UseMeshLabelsOptions {
@@ -35,7 +35,7 @@ export interface UseMeshLabelsResult {
   /** Drops the user's colour override and returns to the manifest colour. */
   resetColor: (label: SegmentationLabel) => void;
   retry: (label: SegmentationLabel) => void;
-  /** Clears all label state so the next manifest hydrates from scratch. */
+  /** Removes all meshes and label state so the next manifest hydrates from scratch. */
   reset: () => void;
 }
 
@@ -65,8 +65,11 @@ export function useMeshLabels({
   const [labelErrors, setLabelErrors] = useState<Record<number, string>>({});
   const loadedLabelsRef = useRef<Set<number>>(new Set());
   const hydratedManifestRef = useRef<string | null>(null);
+  // Label ids repeat from job to job, so a mesh that arrives after `reset`
+  // would show up under the name of another organ.
+  const generationRef = useRef(0);
 
-  const { loadVtp, setVisibility: setSceneVisibility } = scene;
+  const { loadVtp, clear: clearScene, setVisibility: setSceneVisibility } = scene;
   const setSceneOpacity = scene.setOpacity;
   const setSceneColor = scene.setColor;
 
@@ -75,12 +78,15 @@ export function useMeshLabels({
       if (!jobId || loadedLabelsRef.current.has(label.id)) return;
       loadedLabelsRef.current.add(label.id);
       setLabelErrors((current) => withoutKey(current, label.id));
+      const generation = generationRef.current;
       try {
         const buffer = await segmentationClient.fetchMesh(jobId, label.id, "vtp");
+        if (generation !== generationRef.current) return;
         loadVtp(label.id, buffer);
         const effective = labelColors.getOverride(label.name) ?? label.color;
         setSceneColor(label.id, effective);
       } catch (err) {
+        if (generation !== generationRef.current) return;
         loadedLabelsRef.current.delete(label.id);
         const message = err instanceof Error ? err.message : String(err);
         setLabelErrors((current) => ({ ...current, [label.id]: message }));
@@ -186,11 +192,13 @@ export function useMeshLabels({
   );
 
   const reset = useCallback(() => {
+    generationRef.current += 1;
+    clearScene();
     loadedLabelsRef.current.clear();
     hydratedManifestRef.current = null;
     setLabelStates({});
     setLabelErrors({});
-  }, []);
+  }, [clearScene]);
 
   return {
     labelStates,

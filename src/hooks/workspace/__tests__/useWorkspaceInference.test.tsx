@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
-import type { AIStatus, ImageRef, Report } from "@/types/radiology";
+import type { AIStatus, FindingBox, ImageRef, Report } from "@/types/radiology";
 import { inferenceClient } from "@/services/inferenceClient";
 import { extractInferenceFindings, pollInferenceResult } from "@/hooks/reporting/inferenceHelpers";
 import { useReportStore } from "@/hooks/reporting/useReportStore";
@@ -249,10 +249,16 @@ describe("useWorkspaceInference — full image read", () => {
 });
 
 describe("useWorkspaceInference — single frame", () => {
-  it("appends the localized findings to the ones already on the report", async () => {
-    extractFindings.mockReturnValue([{ box_2d: [1, 2, 3, 4], label: "Nodule" }]);
+  const boxOn = (label: string, instanceId = imageRef.instanceId): FindingBox => ({
+    image: { ...imageRef, instanceId },
+    box_2d: [1, 2, 3, 4],
+    label,
+  });
+
+  it("replaces the findings of that image and keeps those of others", async () => {
+    extractFindings.mockReturnValue([boxOn("Nodule")]);
     const { result } = setup({
-      report: report({ inferenceFindings: [{ box_2d: [0, 0, 1, 1], label: "Alt" }] }),
+      report: report({ inferenceFindings: [boxOn("Previous run"), boxOn("Other", "other")] }),
     });
 
     await act(async () => result.current.analyzeFrame(imageRef));
@@ -262,20 +268,25 @@ describe("useWorkspaceInference — single frame", () => {
       studyId: "study-1",
       imageRef,
     });
-    expect(toast.success).toHaveBeenCalledWith("1 Befund(e) lokalisiert");
+    expect(extractFindings).toHaveBeenCalledWith(expect.anything(), imageRef);
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/^1 AI finding marked on image 1 of series/),
+    );
 
-    expect(result.current.store.report?.inferenceFindings).toHaveLength(2);
+    const findings = result.current.store.report?.inferenceFindings;
+    expect(findings?.map(({ label }) => label)).toEqual(["Other", "Nodule"]);
   });
 
-  it("says so when the frame held nothing, without touching the report", async () => {
-    extractFindings.mockReturnValue([]);
-    const { result } = setup();
-    const before = result.current.store.report;
+  it("says so when the frame held nothing, and removes the boxes of the last run", async () => {
+    extractFindings.mockReturnValue(undefined);
+    const { result } = setup({ report: report({ inferenceFindings: [boxOn("Previous run")] }) });
 
     await act(async () => result.current.analyzeFrame(imageRef));
 
-    expect(toast.info).toHaveBeenCalledWith("Keine Befunde in diesem Frame erkannt");
-    expect(result.current.store.report).toBe(before);
+    expect(toast.info).toHaveBeenCalledWith(
+      expect.stringMatching(/^No AI findings on image 1 of series/),
+    );
+    expect(result.current.store.report?.inferenceFindings).toEqual([]);
   });
 
   it("refuses without a report or a study to attribute the job to", async () => {
@@ -347,7 +358,7 @@ describe("useWorkspaceInference — while the user moves on", () => {
   });
 
   it("adds localized findings to the report the frame belongs to", async () => {
-    extractFindings.mockReturnValue([{ box_2d: [1, 2, 3, 4], label: "Nodule" }]);
+    extractFindings.mockReturnValue([{ image: imageRef, box_2d: [1, 2, 3, 4], label: "Nodule" }]);
     const job = pendingJob<never>();
     poll.mockReturnValue(job.promise);
     const { result } = setup();

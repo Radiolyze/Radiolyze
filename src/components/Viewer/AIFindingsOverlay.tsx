@@ -1,39 +1,52 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FindingBox, FindingCategory } from "@/types/radiology";
+import type { ImagePlacement } from "@/hooks/useImagePlacement";
 import { cn } from "@/lib/utils";
 
 interface AIFindingsOverlayProps {
+  /** Only those of the image on screen. */
   findings: FindingBox[];
+  placement: ImagePlacement;
   className?: string;
 }
+
+/** The size of MedGemma's coordinate space along each side of the image. */
+const BOX_SCALE = 1000;
 
 /**
  * SVG overlay that renders MedGemma bounding boxes on top of the DICOM viewport.
  *
- * Coordinate system: MedGemma returns box_2d = [y_min, x_min, y_max, x_max]
- * normalized to [0, 1000] for both axes, relative to the image content.
- *
- * The SVG uses viewBox="0 0 1000 1000" with preserveAspectRatio="xMidYMid meet"
- * which mirrors Cornerstone's default fit-to-viewport behaviour and keeps the
- * boxes aligned with the rendered image for typical medical images (near-square
- * aspect ratios such as chest X-rays).
+ * MedGemma returns box_2d = [y_min, x_min, y_max, x_max], normalized to
+ * [0, 1000] along each side of the image. `placement` says where the image is
+ * on screen, so the boxes stay on it when it is zoomed, moved or not square.
  */
-export function AIFindingsOverlay({ findings, className }: AIFindingsOverlayProps) {
+export function AIFindingsOverlay({ findings, placement, className }: AIFindingsOverlayProps) {
   const { t } = useTranslation("viewer");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   if (findings.length === 0) return null;
 
+  const { topLeft, topRight, bottomLeft } = placement;
+  const toScreen = (x: number, y: number) =>
+    [0, 1].map(
+      (axis) =>
+        topLeft[axis] +
+        (x / BOX_SCALE) * (topRight[axis] - topLeft[axis]) +
+        (y / BOX_SCALE) * (bottomLeft[axis] - topLeft[axis]),
+    );
+
   return (
     <svg
       className={cn("absolute inset-0 w-full h-full pointer-events-none", className)}
-      viewBox="0 0 1000 1000"
-      preserveAspectRatio="xMidYMid meet"
       aria-label={t("findings.overlayLabel", { count: findings.length })}
     >
       {findings.map((finding, index) => {
-        const [y1, x1, y2, x2] = finding.box_2d;
+        const [yMin, xMin, yMax, xMax] = finding.box_2d;
+        const from = toScreen(xMin, yMin);
+        const to = toScreen(xMax, yMax);
+        const [x1, x2] = [from[0], to[0]].sort((a, b) => a - b);
+        const [y1, y2] = [from[1], to[1]].sort((a, b) => a - b);
         const width = x2 - x1;
         const height = y2 - y1;
         const isHovered = hoveredIndex === index;
@@ -42,12 +55,11 @@ export function AIFindingsOverlay({ findings, className }: AIFindingsOverlayProp
 
         // Label: place above the box; if box is at the very top, place below instead
         const labelY = y1 > 40 ? y1 - 6 : y2 + 20;
-        const labelAnchorX = Math.min(x1 + 4, 950);
+        const labelAnchorX = x1 + 4;
 
         return (
           <g
             key={index}
-            className="pointer-events-auto cursor-pointer"
             onMouseEnter={() => setHoveredIndex(index)}
             onMouseLeave={() => setHoveredIndex(null)}
           >
@@ -76,7 +88,8 @@ export function AIFindingsOverlay({ findings, className }: AIFindingsOverlayProp
             {/* Corner accents for cleaner look */}
             <CornerAccents x1={x1} y1={y1} x2={x2} y2={y2} stroke={stroke} />
 
-            {/* Label background */}
+            {/* Label background: the only part that takes the mouse. The box lets it
+                through, so that a finding can be measured from edge to edge. */}
             <rect
               x={labelAnchorX - 2}
               y={labelY - 14}
@@ -85,6 +98,7 @@ export function AIFindingsOverlay({ findings, className }: AIFindingsOverlayProp
               rx={3}
               fill={labelBg}
               opacity={isHovered ? 1 : 0.85}
+              pointerEvents="all"
             />
 
             {/* Label text */}

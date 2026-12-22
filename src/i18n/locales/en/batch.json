@@ -67,9 +67,7 @@
     "confirmExport": "Do you want to export {{count}} reports?",
     "processing": "Processing {{current}} of {{total}}...",
     "completed": "{{count}} reports processed successfully",
-    "failed": "{{count}} reports failed",
-    "deleteConfirm_one": "{{count}} report will be permanently deleted.",
-    "deleteConfirm_other": "{{count}} reports will be permanently deleted."
+    "failed": "{{count}} reports failed"
   },
   "empty": {
     "title": "No Reports",

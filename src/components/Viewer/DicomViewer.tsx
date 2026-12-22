@@ -11,6 +11,7 @@ import { useStackPrefetch } from "@/hooks/useStackPrefetch";
 import { useCornerstoneViewerTools } from "@/hooks/useCornerstoneViewerTools";
 import { useStackFrameNavigation } from "@/hooks/useStackFrameNavigation";
 import { useCornerstoneStackSetup } from "@/hooks/useCornerstoneStackSetup";
+import { useImagePlacement } from "@/hooks/useImagePlacement";
 import { useViewerReset } from "@/hooks/useViewerReset";
 import { useAnnotationMode } from "@/hooks/useAnnotationMode";
 import { ProgressOverlay } from "./ProgressOverlay";
@@ -22,26 +23,32 @@ import { AnnotationPanel } from "./AnnotationPanel";
 import { AnnotationLabelDialog } from "./AnnotationLabelDialog";
 import { AIFindingsOverlay } from "./AIFindingsOverlay";
 import { exportAnnotations } from "@/services/annotations";
-import type { ViewportState } from "@/types/viewerSync";
+import type { FrameChangeHandler, FrameRequest, ViewportState } from "@/types/viewerSync";
 import type { AnnotationCategory, TrainingAnnotation } from "@/types/annotations";
 import { viewerTools, annotationTools, windowLevelPresets } from "@/config/viewer";
 import type { ViewerToolId } from "@/types/viewer";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { isSameImage } from "@/lib/imageRefs";
 import { logger } from "@/lib/logger";
 
 interface DicomViewerProps {
   series: Series | null;
-  onFrameChange?: (frame: number, total: number) => void;
+  onFrameChange?: FrameChangeHandler;
   progress?: ViewerProgress;
   /** Callback when viewport state changes (zoom, pan, window/level) */
   onViewportChange?: (state: Partial<ViewportState>) => void;
   /** External viewport state to sync from another viewer */
   syncState?: Partial<ViewportState>;
+  /** Whether the arrow keys scroll; off if this viewer follows another one */
+  scrollsWithKeys?: boolean;
   onImageRefsChange?: (refs: ImageRef[]) => void;
-  requestedFrameIndex?: number | null;
+  /** An image the user asked for elsewhere */
+  requestedFrame?: FrameRequest | null;
+  /** The image that goes with the one in the linked viewer */
+  linkedFrame?: FrameRequest | null;
   /** Show annotation panel */
   showAnnotationPanel?: boolean;
-  /** AI-detected bounding-box findings to overlay on the image */
+  /** AI bounding boxes; each is only drawn on the image it was made for */
   findings?: FindingBox[];
   /** Callback to analyze current frame (on-demand localization) */
   onAnalyzeFrame?: (imageRef: ImageRef) => Promise<void>;
@@ -67,7 +74,9 @@ export function DicomViewer({
   onViewportChange,
   syncState,
   onImageRefsChange,
-  requestedFrameIndex,
+  requestedFrame,
+  linkedFrame,
+  scrollsWithKeys = true,
   showAnnotationPanel = true,
   findings = [],
   onAnalyzeFrame,
@@ -180,18 +189,18 @@ export function DicomViewer({
     }
   }, [applyWindowLevel, applyWindowLevelPreset, isDefaultPreset, persistedWL, selectedPresetId]);
 
-  const { isInitializing: isInitializingStack } = useCornerstoneStackSetup({
-    isReady: isViewportReady,
-    imageIds,
-    stackViewportRef,
-    initialParallelScaleRef,
-    activeToolRef,
-    selectedPresetId,
-    applyToolSelection,
-    applyWindowLevelPreset,
-    applyInitialWindowLevel,
-    onError: setViewerError,
-  });
+  const { isInitializing: isInitializingStack, isLoaded: isStackLoaded } = useCornerstoneStackSetup(
+    {
+      isReady: isViewportReady,
+      imageIds,
+      stackViewportRef,
+      initialParallelScaleRef,
+      activeToolRef,
+      applyToolSelection,
+      applyInitialWindowLevel,
+      onError: setViewerError,
+    },
+  );
 
   const hasStack = imageIds.length > 0;
   const totalFrames = hasStack ? imageIds.length : series?.frameCount || 1;
@@ -226,11 +235,23 @@ export function DicomViewer({
     currentFrame,
     setCurrentFrame,
     hasStack,
+    // For a moment after a switch the images are still those of the last series.
+    isStackLoaded: isStackLoaded && imageRefs[0]?.seriesId === series?.id,
     totalFrames,
     stackViewportRef,
-    requestedFrameIndex,
+    requestedFrame,
+    linkedFrame,
     onFrameChange,
   });
+
+  // Goes by the image on screen, which lags behind `currentFrame` while loading.
+  const imagePlacement = useImagePlacement(viewportRef, stackViewportRef, isStackLoaded);
+  const shownImage = imagePlacement
+    ? imageRefs.find((ref) => ref.imageId === imagePlacement.imageId)
+    : undefined;
+  const shownFindings = shownImage
+    ? findings.filter((finding) => isSameImage(finding.image, shownImage))
+    : [];
 
   useEffect(() => {
     activeToolRef.current = activeTool;
@@ -345,8 +366,8 @@ export function DicomViewer({
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
-    onPrevFrame: handlePrevFrame,
-    onNextFrame: handleNextFrame,
+    onPrevFrame: scrollsWithKeys ? handlePrevFrame : undefined,
+    onNextFrame: scrollsWithKeys ? handleNextFrame : undefined,
     onZoomTool: () => handleToolSelect("zoom"),
     onPanTool: () => handleToolSelect("pan"),
     onMeasureTool: () => handleToolSelect("measure"),
@@ -373,7 +394,7 @@ export function DicomViewer({
         hasStack={hasStack}
         annotationMode={isAnnotationMode}
         onAnnotationModeToggle={handleAnnotationModeToggle}
-        findingsCount={findings.length}
+        findingsCount={shownFindings.length}
         showFindingsOverlay={showFindingsOverlay}
         onFindingsOverlayToggle={() => setShowFindingsOverlay((prev) => !prev)}
         onAnalyzeFrame={onAnalyzeFrame}
@@ -403,8 +424,8 @@ export function DicomViewer({
       <div className="flex-1 relative bg-viewer">
         <div ref={viewportRef} className="h-full w-full cursor-crosshair" />
 
-        {showFindingsOverlay && findings.length > 0 && hasStack && !isLoading && (
-          <AIFindingsOverlay findings={findings} />
+        {showFindingsOverlay && imagePlacement && !isLoading && (
+          <AIFindingsOverlay findings={shownFindings} placement={imagePlacement} />
         )}
 
         <DicomViewerStateOverlay isLoading={isLoading} hasStack={hasStack} error={effectiveError} />

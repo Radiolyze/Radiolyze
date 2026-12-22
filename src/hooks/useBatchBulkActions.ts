@@ -21,7 +21,6 @@ export function useBatchBulkActions({
 }: UseBatchBulkActionsArgs) {
   const { t } = useTranslation("batch");
   const { t: tReport } = useTranslation("report");
-  const { t: tCommon } = useTranslation("common");
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [processProgress, setProcessProgress] = useState(0);
@@ -103,16 +102,10 @@ export function useBatchBulkActions({
     }
   }, [selectedIds, setSelectedIds, t, tReport]);
 
-  const handleBulkDelete = useCallback(() => {
-    if (selectedIds.size === 0) return;
-    toast.error(tCommon("status.error"));
-  }, [selectedIds, tCommon]);
-
   return {
     isProcessing,
     processProgress,
     handleBulkApprove,
     handleBulkExport,
-    handleBulkDelete,
   };
 }

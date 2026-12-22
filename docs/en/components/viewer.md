@@ -43,7 +43,11 @@ Props:
 - `onViewportChange`: Callback on viewport changes (zoom, pan, W/L)
 - `syncState`: External viewport state for synchronisation
 - `onImageRefsChange`: Provides ImageRefs for evidence/AI
-- `requestedFrameIndex`: External frame jump (e.g. evidence)
+- `requestedFrame`: Jump to an image once (e.g. evidence); a new object jumps again
+- `linkedFrame`: Image the linked viewer in a comparison moved to
+- `scrollsWithKeys`: Off for the viewer that follows another one
+- `findings`: AI boxes. Each names the image it was made for and is only drawn
+  there, following zoom and pan (`useImagePlacement`)
 - `showAnnotationPanel`: Show annotation panel in annotation mode
 
 ## MPRViewer
@@ -157,7 +161,9 @@ Features:
 
 - **Prior study selection**: Dropdown for study and series
 - **Swap views**: Toggle layout (current ↔ prior)
-- **Frame sync**: Proportional frame synchronisation
+- **Frame sync**: Scrolling one viewer moves the other to the image at the same
+  share of its series (`useLinkedFrames`). This is **not** a match by anatomical
+  position: with a different scan range the two images show different levels
 - **Viewport sync**: Optional synchronisation of:
   - Zoom (parallelScale)
   - Pan (focal point)

@@ -67,9 +67,7 @@
     "confirmExport": "Möchten Sie {{count}} Befunde exportieren?",
     "processing": "Verarbeite {{current}} von {{total}}...",
     "completed": "{{count}} Befunde erfolgreich verarbeitet",
-    "failed": "{{count}} Befunde fehlgeschlagen",
-    "deleteConfirm_one": "{{count}} Report wird dauerhaft gelöscht.",
-    "deleteConfirm_other": "{{count}} Reports werden dauerhaft gelöscht."
+    "failed": "{{count}} Befunde fehlgeschlagen"
   },
   "empty": {
     "title": "Keine Befunde",

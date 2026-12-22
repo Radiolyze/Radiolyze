@@ -8,6 +8,7 @@ import type { ReportField, ReportStore, ReportTexts } from "@/hooks/reporting/us
 import { inferenceClient } from "@/services/inferenceClient";
 import { extractInferenceFindings, pollInferenceResult } from "@/hooks/reporting/inferenceHelpers";
 import { logger } from "@/lib/logger";
+import { isSameImage } from "@/lib/imageRefs";
 import { isFinalStatus } from "@/lib/reportStatus";
 
 interface UseWorkspaceInferenceOptions {
@@ -218,15 +219,22 @@ export function useWorkspaceInference({
           throw new Error("Keine Job-ID erhalten");
         }
         const result = await pollInferenceResult(jobId, (status) => setStatus(reportId, status));
-        const newFindings = extractInferenceFindings(result);
-        if (newFindings && newFindings.length > 0) {
-          updateReport(reportId, (prev) => ({
-            ...prev,
-            inferenceFindings: [...(prev.inferenceFindings ?? []), ...newFindings],
-          }));
-          toast.success(`${newFindings.length} Befund(e) lokalisiert`);
+        const newFindings = extractInferenceFindings(result, imageRef) ?? [];
+        // A new run on an image replaces the boxes of the previous one.
+        updateReport(reportId, (prev) => ({
+          ...prev,
+          inferenceFindings: [
+            ...(prev.inferenceFindings ?? []).filter(({ image }) => !isSameImage(image, imageRef)),
+            ...newFindings,
+          ],
+        }));
+        const where = { image: imageRef.stackIndex + 1, series: imageRef.seriesDescription ?? "" };
+        if (newFindings.length > 0) {
+          toast.success(
+            i18n.t("viewer:findings.localized", { count: newFindings.length, ...where }),
+          );
         } else {
-          toast.info("Keine Befunde in diesem Frame erkannt");
+          toast.info(i18n.t("viewer:findings.noneLocalized", where));
         }
       } catch (error) {
         logger.warn("Frame-Lokalisierung fehlgeschlagen", error);

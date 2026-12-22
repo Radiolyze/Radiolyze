@@ -73,6 +73,26 @@ for the full history.
   images belong to another study than its report.
 - Reopening a report shows the text saved last, not the one from when the
   worklist was loaded.
+- Every organ in the 3D view has its own id. The ids came from a random hash, so
+  two organs could share one and show each other's model, name and volume.
+  Segmentations made before this are not corrected; run them again.
+- **Changed:** segmentation orders slices along their own normal and measures the
+  slice distance, so volumes are right in sagittal, coronal and oblique series.
+  Series without a regular grid (missing or uneven slices, tilted gantry,
+  multi-frame) fail with the reason instead of giving a wrong volume. Volumes
+  made before this are not corrected.
+- The 3D view no longer keeps the model of the previous series or patient.
+- An AI box is drawn only on the image it was made for, and at the right place
+  with zoom, pan and images that are not square. It used to be on every image. A
+  new run on an image replaces its boxes.
+- The prompt for volume analysis names the real slice order. It said superior to
+  inferior while the slices were sent the other way round.
+- Images whose last pixel byte looked like a line end or a hyphen lost it in the
+  segmenter.
+- Comparison: scrolling, zoom, position and window are linked, in both
+  directions. The options had no effect or the wrong one.
+- Changing the window no longer goes back to the first image, and an evidence
+  image can be scrolled away from.
 
 ### Added
 
@@ -544,6 +564,7 @@ for the full history.
 
 ### Removed
 
+- The "Delete" button in batch processing, which confirmed and deleted nothing.
 - `ANNOTATION_SEVERITIES` and `ANNOTATION_LATERALITIES` from
   `src/types/annotations.ts` (#117). The first was imported into
   `AnnotationPanel` and never used, the second read by nothing at all.

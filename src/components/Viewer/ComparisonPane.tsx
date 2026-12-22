@@ -1,6 +1,6 @@
 import type { FindingBox, ImageRef, Series } from "@/types/radiology";
 import type { ViewerProgress } from "./DicomViewer";
-import type { ViewportState } from "@/types/viewerSync";
+import type { FrameChangeHandler, FrameRequest, ViewportState } from "@/types/viewerSync";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { DicomViewer } from "./DicomViewer";
@@ -15,11 +15,13 @@ interface ComparisonPaneProps {
   date?: string;
   badgeVariant: BadgeVariant;
   progress?: ViewerProgress;
-  onFrameChange?: (frame: number, total: number) => void;
+  onFrameChange?: FrameChangeHandler;
   onViewportChange?: (state: Partial<ViewportState>) => void;
   syncState?: Partial<ViewportState>;
   onImageRefsChange?: (refs: ImageRef[]) => void;
-  requestedFrameIndex?: number | null;
+  requestedFrame?: FrameRequest | null;
+  linkedFrame?: FrameRequest | null;
+  scrollsWithKeys?: boolean;
   emptyMessage: string;
   className?: string;
   /** AI-detected bounding-box findings to overlay on the image */
@@ -45,7 +47,9 @@ export function ComparisonPane({
   onViewportChange,
   syncState,
   onImageRefsChange,
-  requestedFrameIndex,
+  requestedFrame,
+  linkedFrame,
+  scrollsWithKeys,
   emptyMessage,
   className,
   findings = [],
@@ -69,7 +73,9 @@ export function ComparisonPane({
             onViewportChange={onViewportChange}
             syncState={syncState}
             onImageRefsChange={onImageRefsChange}
-            requestedFrameIndex={requestedFrameIndex}
+            requestedFrame={requestedFrame}
+            linkedFrame={linkedFrame}
+            scrollsWithKeys={scrollsWithKeys}
             findings={findings}
             onAnalyzeFrame={onAnalyzeFrame}
             isAnalyzingFrame={isAnalyzingFrame}

@@ -145,22 +145,30 @@ def test_segment_total_resamples_mismatched_grid(tmp_path):
     assert spleen.image.GetSpacing() == reference.GetSpacing()
 
 
-def test_label_id_is_stable_for_same_name(tmp_path):
-    """Re-running the pipeline on the same label set must yield identical
-    label IDs, otherwise the frontend cache invalidates on every poll."""
+def test_every_organ_has_its_own_id_in_every_patient(tmp_path):
+    """Meshes are stored by id: two organs with one id show one under the name
+    of the other. TotalSegmentator writes empty files for organs it did not
+    find, so an organ keeps its id even if others are missing."""
     reference = _reference_volume()
     sphere = _binary_sphere(reference.GetSize()[::-1], (8, 16, 16), 3)
+    names = [f"organ_{i:03}" for i in range(117)]
 
-    def _runner(**kwargs):
-        out = Path(kwargs["output"])
-        out.mkdir(parents=True, exist_ok=True)
-        _write_mask(out / "spleen.nii.gz", sphere, reference)
+    def _ids(job: str, *, absent: set[str]) -> dict[str, int]:
+        def _runner(**kwargs):
+            for name in names:
+                mask = np.zeros_like(sphere) if name in absent else sphere
+                _write_mask(Path(kwargs["output"]) / f"{name}.nii.gz", mask, reference)
 
-    _set_runner_for_testing(_runner)
-    first = run_segment_total(reference, job_dir=tmp_path / "a")
-    _set_runner_for_testing(_runner)
-    second = run_segment_total(reference, job_dir=tmp_path / "b")
-    assert first[0].label_id == second[0].label_id
+        _set_runner_for_testing(_runner)
+        labels = run_segment_total(reference, job_dir=tmp_path / job)
+        return {label.name: label.label_id for label in labels}
+
+    everything = _ids("a", absent=set())
+    assert len(set(everything.values())) == len(names)
+
+    partial = _ids("b", absent={"organ_000", "organ_050"})
+    assert len(partial) == 115
+    assert all(everything[name] == label_id for name, label_id in partial.items())
 
 
 def test_color_palette_handles_unknown_labels():

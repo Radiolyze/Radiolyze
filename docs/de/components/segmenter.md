@@ -65,6 +65,21 @@ Der MeshViewer ist ein eigener Viewer-Modus:
 | `/api/v1/segmentation/jobs/{id}/push-to-pacs` | POST | DICOM SEG in Orthanc hochladen (opt-in) |
 | `/api/v1/segmentation/jobs/{id}` | DELETE | Job-Row + Artefakte löschen |
 
+## Welche Serien segmentiert werden können
+
+Volumen und Positionen stimmen nur, wenn die Schichten ein regelmäßiges Gitter bilden.
+Schichten werden entlang der Normalen ihrer Ebene sortiert, in jeder Orientierung, und der
+Schichtabstand wird aus ihren Positionen bestimmt; `SliceThickness` und `SpacingBetweenSlices`
+werden dafür nicht verwendet. Ein Job **schlägt mit Begründung fehl**, wenn
+
+- Position, Orientierung oder Pixelabstand fehlen oder ungültig sind,
+- Schichten fehlen, ungleichmäßig verteilt sind oder an derselben Position liegen,
+- Orientierung, Matrixgröße oder Pixelabstand innerhalb der Serie wechseln,
+- die Gantry gekippt war,
+- die Serie ein Multi-Frame-Objekt ist.
+
+Die 2D-Schichten für MedGemma brauchen das Gitter nicht und funktionieren weiterhin.
+
 ## Manifest (Artefakt-Index)
 
 Der Worker schreibt `manifest.json` pro Job. Beispiel:
@@ -93,6 +108,10 @@ Der Worker schreibt `manifest.json` pro Job. Beispiel:
   ]
 }
 ```
+
+Die `id` eines Labels ist innerhalb eines Jobs eindeutig. Bei `total` ist sie die Position der
+Klasse in der sortierten Liste der TotalSegmentator-Klassen. Ein Organ behält also seine ID,
+solange sich die Klassen von TotalSegmentator nicht ändern.
 
 `volume.{spacing, origin, direction}` spiegeln die DICOM-Geometrie, damit ein DICOM-SEG Writer
 den Frame of Reference rekonstruieren kann, ohne die Originalserie erneut zu lesen.

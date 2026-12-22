@@ -42,6 +42,7 @@ const manifestOf = (jobId: string, labels: SegmentationLabel[]): SegmentationMan
 
 const scene = {
   loadVtp: vi.fn(),
+  clear: vi.fn(),
   setVisibility: vi.fn(),
   setOpacity: vi.fn(),
   setColor: vi.fn(),
@@ -285,6 +286,28 @@ describe("useMeshLabels", () => {
       await waitFor(() => expect(mocks.fetchMesh).toHaveBeenCalledTimes(4));
       expect(result.current.labelErrors).toEqual({});
     });
+  });
+
+  it("never shows a mesh of the last job under a label of the next one", async () => {
+    // The same id is another organ in another job.
+    let finishOld!: (data: ArrayBuffer) => void;
+    mocks.fetchMesh.mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)));
+    const first = options({ manifest: manifestOf("job-1", [label(1, "bone", 500)]) });
+    const { result, rerender } = renderHook((props) => useMeshLabels(props), {
+      initialProps: first,
+    });
+    await waitFor(() => expect(mocks.fetchMesh).toHaveBeenCalledWith("job-1", 1, "vtp"));
+
+    act(() => result.current.reset());
+    expect(scene.clear).toHaveBeenCalled();
+    rerender(options({ manifest: null, jobId: null }));
+    const newMesh = new ArrayBuffer(16);
+    mocks.fetchMesh.mockResolvedValue(newMesh);
+    rerender(options({ manifest: manifestOf("job-2", [label(1, "aorta", 90)]), jobId: "job-2" }));
+    await waitFor(() => expect(scene.loadVtp).toHaveBeenCalledWith(1, newMesh));
+
+    await act(async () => finishOld(new ArrayBuffer(8)));
+    expect(scene.loadVtp).toHaveBeenLastCalledWith(1, newMesh);
   });
 
   it("does nothing without a job id", async () => {
