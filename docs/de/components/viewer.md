@@ -43,7 +43,11 @@ Props:
 - `onViewportChange`: Callback bei Viewport-Änderungen (Zoom, Pan, W/L)
 - `syncState`: Externer Viewport-State für Synchronisierung
 - `onImageRefsChange`: Liefert ImageRefs fuer Evidenz/AI
-- `requestedFrameIndex`: Externes Frame-Springen (z.B. Evidence)
+- `requestedFrame`: Einmaliger Sprung zu einem Bild (z.B. Evidenz); ein neues Objekt springt erneut
+- `linkedFrame`: Bild, zu dem der gekoppelte Viewer im Vergleich gewechselt hat
+- `scrollsWithKeys`: Aus für den Viewer, der einem anderen folgt
+- `findings`: KI-Boxen. Jede nennt das Bild, für das sie erzeugt wurde, wird nur dort
+  gezeichnet und folgt Zoom und Pan (`useImagePlacement`)
 - `showAnnotationPanel`: AnnotationPanel anzeigen bei Annotation-Modus
 
 ## MPRViewer
@@ -157,7 +161,9 @@ Features:
 
 - **Prior Study Auswahl**: Dropdown für Studie und Serie
 - **Swap Views**: Layout tauschen (Aktuell ↔ Prior)
-- **Frame Sync**: Proportionale Frame-Synchronisierung
+- **Frame Sync**: Scrollen in einem Viewer bewegt den anderen zum Bild mit demselben Anteil
+  an seiner Serie (`useLinkedFrames`). Das ist **keine** Zuordnung nach anatomischer Position:
+  Bei anderem Scanbereich zeigen die beiden Bilder verschiedene Höhen
 - **Viewport Sync**: Optionale Synchronisierung von:
   - Zoom (parallelScale)
   - Pan (Focal Point)

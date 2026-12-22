@@ -55,8 +55,20 @@ FastAPI orchestrator   ──RQ enqueue──▶  Worker
 | `/api/v1/segmentation/jobs/{id}/push-to-pacs` | POST | Upload the multi-class DICOM SEG to Orthanc; persists Orthanc URL on the job row |
 | `/api/v1/segmentation/jobs/{id}` | DELETE | Drop row + on-disk artifacts |
 
-The `total` preset returns 501 in M1; remove that gate when the M2
-TotalSegmentator dependency lands in `services/segmenter/requirements.txt`.
+## Which series can be segmented
+
+Volumes and positions are only right if the slices form a regular grid. Slices
+are ordered along the normal of their plane, in any orientation, and the slice
+distance is measured from their positions; `SliceThickness` and
+`SpacingBetweenSlices` are not used for it. A job **fails with the reason** if
+
+- a position, orientation or pixel spacing is missing or invalid,
+- slices are missing, unevenly spaced or at the same position,
+- orientation, matrix size or pixel spacing differ within the series,
+- the gantry was tilted,
+- the series is a multi-frame object.
+
+The 2D slices for MedGemma do not need the grid and still work.
 
 ## Manifest
 
@@ -84,6 +96,10 @@ TotalSegmentator dependency lands in `services/segmenter/requirements.txt`.
   ]
 }
 ```
+
+A label's `id` is unique within a job. For `total` it is the position of the
+class in the sorted list of TotalSegmentator classes, so an organ keeps its id
+unless the TotalSegmentator version changes its classes.
 
 `volume.{spacing, origin, direction}` mirror the source DICOM exactly so a
 downstream DICOM-SEG writer can reconstruct the frame of reference without
