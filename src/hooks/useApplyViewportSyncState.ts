@@ -37,19 +37,8 @@ export const useApplyViewportSyncState = ({
         }
       }
 
-      // Apply pan using panWorld method (Cornerstone3D approach)
       if (syncState.pan !== undefined) {
-        // Pan is applied via camera focal point offset - we use viewport methods
-        // For stack viewports, pan is controlled via the camera's focalPoint
-        const worldDelta: [number, number, number] = [syncState.pan.x, syncState.pan.y, 0];
-        viewport.setCamera({
-          ...camera,
-          focalPoint: [
-            (camera.focalPoint?.[0] ?? 0) + worldDelta[0],
-            (camera.focalPoint?.[1] ?? 0) + worldDelta[1],
-            camera.focalPoint?.[2] ?? 0,
-          ] as [number, number, number],
-        });
+        viewport.setPan([syncState.pan.x, syncState.pan.y]);
         needsRender = true;
       }
 

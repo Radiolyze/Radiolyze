@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Columns2, Box, Loader2, View, Boxes } from "lucide-react";
 import type { FindingBox, ImageRef, Series } from "@/types/radiology";
+import type { FrameRequest } from "@/types/viewerSync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -30,7 +31,7 @@ interface ComparisonSingleViewProps {
   progress?: ViewerProgress;
   onFrameChange?: (frame: number, total: number) => void;
   onImageRefsChange?: (refs: ImageRef[]) => void;
-  evidenceSelection?: { seriesId: string; stackIndex: number } | null;
+  requestedFrame?: FrameRequest | null;
   priorStudiesCount: number;
   onEnableCompare: () => void;
   /** AI-detected bounding-box findings to overlay on the image */
@@ -48,7 +49,7 @@ export function ComparisonSingleView({
   progress,
   onFrameChange,
   onImageRefsChange,
-  evidenceSelection,
+  requestedFrame,
   priorStudiesCount,
   onEnableCompare,
   findings = [],
@@ -59,10 +60,6 @@ export function ComparisonSingleView({
   const { t } = useTranslation("viewer");
   const [viewerMode, setViewerMode] = useState<ViewerMode>("stack");
 
-  const requestedFrameIndex =
-    evidenceSelection && currentSeries?.id === evidenceSelection.seriesId
-      ? evidenceSelection.stackIndex
-      : null;
   const showToggle = priorStudiesCount > 0 && currentSeries;
 
   // Check if series supports MPR/VRT (CT/MR/PT with sufficient frames)
@@ -80,7 +77,7 @@ export function ComparisonSingleView({
             progress={progress}
             onFrameChange={onFrameChange}
             onImageRefsChange={onImageRefsChange}
-            requestedFrameIndex={requestedFrameIndex}
+            requestedFrame={requestedFrame}
             findings={findings}
             onAnalyzeFrame={onAnalyzeFrame}
             isAnalyzingFrame={isAnalyzingFrame}
@@ -104,7 +101,12 @@ export function ComparisonSingleView({
       {viewerMode === "mesh" && (
         <ViewerErrorBoundary label={t("mesh.title")}>
           <Suspense fallback={<ViewerLoadingFallback />}>
-            <MeshViewer series={currentSeries} studyUid={studyUid ?? null} />
+            {/* Keyed: a model must not outlive the series it was made from. */}
+            <MeshViewer
+              key={currentSeries?.id}
+              series={currentSeries}
+              studyUid={studyUid ?? null}
+            />
           </Suspense>
         </ViewerErrorBoundary>
       )}

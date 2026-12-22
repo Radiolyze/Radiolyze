@@ -82,6 +82,9 @@
     "hideFindings": "KI-Befunde ausblenden ({{count}})"
   },
   "findings": {
+    "localized_one": "{{count}} KI-Befund auf Bild {{image}} der Serie „{{series}}“ markiert",
+    "localized_other": "{{count}} KI-Befunde auf Bild {{image}} der Serie „{{series}}“ markiert",
+    "noneLocalized": "Keine KI-Befunde auf Bild {{image}} der Serie „{{series}}“",
     "overlayLabel_one": "{{count}} KI-Befund",
     "overlayLabel_other": "{{count}} KI-Befunde",
     "boxTitle": "{{label}} — {{category}}",

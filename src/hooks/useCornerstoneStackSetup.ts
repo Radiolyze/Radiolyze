@@ -1,5 +1,5 @@
 import i18n from "@/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { StackViewport } from "@cornerstonejs/core";
 import type { AllToolId } from "@/types/viewer";
@@ -11,15 +11,9 @@ interface UseCornerstoneStackSetupOptions {
   stackViewportRef: MutableRefObject<StackViewport | null>;
   initialParallelScaleRef: MutableRefObject<number | null>;
   activeToolRef: RefObject<AllToolId>;
-  selectedPresetId: string;
   applyToolSelection: (tool: AllToolId) => void;
-  applyWindowLevelPreset: (presetId: string) => void;
-  /**
-   * Optional override for the initial window/level applied after the stack is
-   * loaded. When provided it replaces the default preset application, allowing
-   * a persisted (per-modality) window/level to take precedence on load.
-   */
-  applyInitialWindowLevel?: () => void;
+  /** Window/level to start with once the stack is loaded. */
+  applyInitialWindowLevel: () => void;
   onError?: (message: string | null) => void;
 }
 
@@ -29,13 +23,19 @@ export const useCornerstoneStackSetup = ({
   stackViewportRef,
   initialParallelScaleRef,
   activeToolRef,
-  selectedPresetId,
   applyToolSelection,
-  applyWindowLevelPreset,
   applyInitialWindowLevel,
   onError,
 }: UseCornerstoneStackSetupOptions) => {
   const [isInitializing, setIsInitializing] = useState(false);
+  const [loadedImageIds, setLoadedImageIds] = useState<string[] | null>(null);
+
+  // Loading the stack goes back to the first image, so only new images may
+  // trigger it, not a changed window setting.
+  const latest = useRef({ applyToolSelection, applyInitialWindowLevel, onError });
+  useEffect(() => {
+    latest.current = { applyToolSelection, applyInitialWindowLevel, onError };
+  });
 
   useEffect(() => {
     const viewport = stackViewportRef.current;
@@ -47,28 +47,25 @@ export const useCornerstoneStackSetup = ({
 
     const setupStack = async () => {
       setIsInitializing(true);
-      onError?.(null);
+      latest.current.onError?.(null);
 
       try {
         if (activeToolRef.current) {
-          applyToolSelection(activeToolRef.current);
+          latest.current.applyToolSelection(activeToolRef.current);
         }
         await viewport.setStack(imageIds, 0);
         viewport.render();
-        if (applyInitialWindowLevel) {
-          applyInitialWindowLevel();
-        } else {
-          applyWindowLevelPreset(selectedPresetId);
-        }
+        latest.current.applyInitialWindowLevel();
 
         const camera = viewport.getCamera();
         if (isActive) {
           initialParallelScaleRef.current = camera?.parallelScale ?? null;
+          setLoadedImageIds(imageIds);
         }
       } catch (error) {
         logger.warn("Cornerstone stack setup failed", error);
         if (isActive) {
-          onError?.(i18n.t("errors:viewer.initFailed"));
+          latest.current.onError?.(i18n.t("errors:viewer.initFailed"));
         }
       } finally {
         if (isActive) {
@@ -81,19 +78,9 @@ export const useCornerstoneStackSetup = ({
 
     return () => {
       isActive = false;
+      setLoadedImageIds(null);
     };
-  }, [
-    activeToolRef,
-    applyToolSelection,
-    applyWindowLevelPreset,
-    applyInitialWindowLevel,
-    imageIds,
-    isReady,
-    initialParallelScaleRef,
-    onError,
-    selectedPresetId,
-    stackViewportRef,
-  ]);
+  }, [activeToolRef, imageIds, isReady, initialParallelScaleRef, stackViewportRef]);
 
-  return { isInitializing };
+  return { isInitializing, isLoaded: imageIds.length > 0 && loadedImageIds === imageIds };
 };

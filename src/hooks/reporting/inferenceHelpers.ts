@@ -275,7 +275,8 @@ const parseFindingCategory = (value: unknown): FindingCategory | undefined =>
     : undefined;
 
 export const extractInferenceFindings = (
-  result?: Record<string, unknown> | null,
+  result: Record<string, unknown> | null | undefined,
+  { seriesId, instanceId, frameIndex }: FindingBox["image"],
 ): FindingBox[] | undefined => {
   if (!result) return undefined;
   const raw = result.findings;
@@ -290,6 +291,7 @@ export const extractInferenceFindings = (
     if (!Array.isArray(box) || box.length !== 4 || box.some((c) => typeof c !== "number")) continue;
     if (typeof label !== "string" || !label.trim()) continue;
     findings.push({
+      image: { seriesId, instanceId, frameIndex },
       box_2d: box as [number, number, number, number],
       label: label.trim(),
       confidence: typeof confidence === "number" ? confidence : undefined,

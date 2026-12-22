@@ -8,7 +8,6 @@ import {
   extractInferenceCompletedAt,
   extractInferenceConfidence,
   extractInferenceEvidenceIndices,
-  extractInferenceFindings,
   extractInferenceImageRefs,
   extractInferenceMetadata,
   extractInferenceModel,
@@ -142,7 +141,6 @@ export function useInference({
         const inferredModel = extractInferenceModel(result);
         const inferredImageRefs = extractInferenceImageRefs(result);
         const evidenceIndices = extractInferenceEvidenceIndices(result);
-        const inferenceFindings = extractInferenceFindings(result);
         const inferenceMetadata = extractInferenceMetadata(result);
         const confidence = extractInferenceConfidence(result);
         const completedAt = extractInferenceCompletedAt(result);
@@ -156,7 +154,6 @@ export function useInference({
           inferenceCompletedAt: completedAt,
           inferenceImageRefs: inferredImageRefs ?? prev.inferenceImageRefs ?? selectedImageRefs,
           inferenceEvidenceIndices: evidenceIndices ?? prev.inferenceEvidenceIndices,
-          inferenceFindings: inferenceFindings ?? prev.inferenceFindings,
           inferenceMetadata: inferenceMetadata ?? prev.inferenceMetadata,
         }));
 

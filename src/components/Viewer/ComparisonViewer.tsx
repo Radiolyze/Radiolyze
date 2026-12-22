@@ -1,7 +1,8 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { SyncOptions, ViewportState } from "@/types/viewerSync";
+import type { FrameChangeHandler, SyncOptions, ViewportState } from "@/types/viewerSync";
 import type { FindingBox, ImageRef, Series, Study } from "@/types/radiology";
+import { useLinkedFrames } from "@/hooks/useLinkedFrames";
 import { useViewportSync } from "@/hooks/useViewportSync";
 import type { ViewerProgress } from "./DicomViewer";
 import type { PriorStudy } from "./comparisonTypes";
@@ -19,7 +20,7 @@ interface ComparisonViewerProps {
   onImageRefsChange?: (refs: ImageRef[]) => void;
   onPriorImageRefsChange?: (refs: ImageRef[]) => void;
   evidenceSelection?: { seriesId: string; stackIndex: number } | null;
-  /** AI-detected bounding-box findings for the current series (from report.inferenceFindings) */
+  /** AI bounding boxes; each is only drawn on the image it was made for */
   findings?: FindingBox[];
   /** Callback to analyze current frame (on-demand localization) */
   onAnalyzeFrame?: (imageRef: ImageRef) => Promise<void>;
@@ -51,8 +52,6 @@ export function ComparisonViewer({
     pan: false,
     windowLevel: false,
   });
-  const [currentFrame, setCurrentFrame] = useState(0);
-  const [priorFrame, setPriorFrame] = useState(0);
 
   // Viewport sync state - what gets passed to the "other" viewer
   const [currentViewerSyncState, setCurrentViewerSyncState] = useState<Partial<ViewportState>>({});
@@ -68,37 +67,28 @@ export function ComparisonViewer({
 
   const hasSyncEnabled = syncOptions.zoom || syncOptions.pan || syncOptions.windowLevel;
 
-  // Toggle individual sync options
-  const toggleSyncOption = useCallback((option: keyof SyncOptions) => {
-    setSyncOptions((prev) => ({ ...prev, [option]: !prev[option] }));
-  }, []);
+  const linkedFrames = useLinkedFrames({
+    currentSeriesId: currentSeries?.id,
+    priorSeriesId: selectedPriorSeries?.id,
+    isLinked: syncOptions.frames,
+  });
+  const { alignPrior, onCurrentFrameChange, reset: resetLinkedFrames } = linkedFrames;
 
-  // Handle frame sync when linked
-  const handleCurrentFrameChange = useCallback(
-    (frame: number, total: number) => {
-      setCurrentFrame(frame);
-      if (syncOptions.frames && selectedPriorSeries) {
-        // Sync prior frame proportionally
-        const priorTotal = selectedPriorSeries.frameCount || 1;
-        const syncedFrame = Math.round((frame / total) * priorTotal);
-        setPriorFrame(Math.min(syncedFrame, priorTotal - 1));
-      }
-      onFrameChange?.(frame, total);
+  // Toggle individual sync options
+  const toggleSyncOption = useCallback(
+    (option: keyof SyncOptions) => {
+      if (option === "frames" && !syncOptions.frames) alignPrior();
+      setSyncOptions((prev) => ({ ...prev, [option]: !prev[option] }));
     },
-    [syncOptions.frames, selectedPriorSeries, onFrameChange],
+    [alignPrior, syncOptions.frames],
   );
 
-  const handlePriorFrameChange = useCallback(
-    (frame: number, total: number) => {
-      setPriorFrame(frame);
-      if (syncOptions.frames && currentSeries) {
-        // Sync current frame proportionally
-        const currentTotal = currentSeries.frameCount || 1;
-        const syncedFrame = Math.round((frame / total) * currentTotal);
-        setCurrentFrame(Math.min(syncedFrame, currentTotal - 1));
-      }
+  const handleCurrentFrameChange = useCallback<FrameChangeHandler>(
+    (frame, total, isFollowing) => {
+      onCurrentFrameChange(frame, total, isFollowing);
+      onFrameChange?.(frame, total);
     },
-    [syncOptions.frames, currentSeries],
+    [onCurrentFrameChange, onFrameChange],
   );
 
   // Handle viewport state changes from current viewer and sync to prior
@@ -120,6 +110,7 @@ export function ComparisonViewer({
   const handleEnableCompare = useCallback(() => {
     setIsCompareMode(true);
     setIsSwapped(false);
+    resetLinkedFrames();
     // Reset sync states
     setCurrentViewerSyncState({});
     setPriorViewerSyncState({});
@@ -131,7 +122,7 @@ export function ComparisonViewer({
         setSelectedPriorSeriesId(firstPrior.study.series[0].id);
       }
     }
-  }, [priorStudies, selectedPriorStudyId]);
+  }, [priorStudies, resetLinkedFrames, selectedPriorStudyId]);
 
   const handleDisableCompare = useCallback(() => {
     setIsCompareMode(false);
@@ -141,8 +132,9 @@ export function ComparisonViewer({
   }, []);
 
   const handleSwapViews = useCallback(() => {
+    resetLinkedFrames();
     setIsSwapped((prev) => !prev);
-  }, []);
+  }, [resetLinkedFrames]);
 
   const handleSelectPriorStudy = useCallback(
     (studyId: string) => {
@@ -162,6 +154,12 @@ export function ComparisonViewer({
     [priorStudies, currentSeries],
   );
 
+  // Keeps its identity until another image is selected: every object is a new jump.
+  const evidenceFrame = useMemo(
+    () => evidenceSelection && { index: evidenceSelection.stackIndex },
+    [evidenceSelection],
+  );
+
   // Determine which series goes where based on swap state
   const leftSeries = isSwapped ? selectedPriorSeries : currentSeries;
   const rightSeries = isSwapped ? currentSeries : selectedPriorSeries;
@@ -171,20 +169,16 @@ export function ComparisonViewer({
   const rightDate = isSwapped ? undefined : selectedPriorStudy?.date;
   const leftProgress = isSwapped ? undefined : progress;
   const rightProgress = isSwapped ? progress : undefined;
-  const leftFrameHandler = isSwapped ? handlePriorFrameChange : handleCurrentFrameChange;
-  const rightFrameHandler = isSwapped ? handleCurrentFrameChange : handlePriorFrameChange;
+  const leftFrameHandler = isSwapped ? linkedFrames.onPriorFrameChange : handleCurrentFrameChange;
+  const rightFrameHandler = isSwapped ? handleCurrentFrameChange : linkedFrames.onPriorFrameChange;
+  const leftLinkedFrame = isSwapped ? linkedFrames.priorRequest : linkedFrames.currentRequest;
+  const rightLinkedFrame = isSwapped ? linkedFrames.currentRequest : linkedFrames.priorRequest;
   const leftViewportHandler = isSwapped ? handlePriorViewportChange : handleCurrentViewportChange;
   const rightViewportHandler = isSwapped ? handleCurrentViewportChange : handlePriorViewportChange;
-  const leftSyncState = isSwapped ? currentViewerSyncState : priorViewerSyncState;
-  const rightSyncState = isSwapped ? priorViewerSyncState : currentViewerSyncState;
-  const leftEvidenceFrame =
-    evidenceSelection && leftSeries?.id === evidenceSelection.seriesId
-      ? evidenceSelection.stackIndex
-      : null;
-  const rightEvidenceFrame =
-    evidenceSelection && rightSeries?.id === evidenceSelection.seriesId
-      ? evidenceSelection.stackIndex
-      : null;
+  const leftSyncState = isSwapped ? priorViewerSyncState : currentViewerSyncState;
+  const rightSyncState = isSwapped ? currentViewerSyncState : priorViewerSyncState;
+  const evidenceFor = (series?: Series | null) =>
+    evidenceSelection && series?.id === evidenceSelection.seriesId ? evidenceFrame : null;
   const leftImageRefsChange = !isSwapped ? onImageRefsChange : undefined;
   const rightImageRefsChange = isSwapped ? onImageRefsChange : undefined;
   const leftPriorImageRefsChange = isSwapped ? onPriorImageRefsChange : undefined;
@@ -192,9 +186,6 @@ export function ComparisonViewer({
   const leftBadgeVariant = isSwapped ? "secondary" : "primary";
   const rightBadgeVariant = isSwapped ? "primary" : "secondary";
   const showSyncIndicator = Boolean(selectedPriorSeries) && (syncOptions.frames || hasSyncEnabled);
-  // Findings apply to current series: left when not swapped, right when swapped
-  const leftFindings = !isSwapped ? findings : [];
-  const rightFindings = isSwapped ? findings : [];
 
   // Single viewer mode
   if (!isCompareMode) {
@@ -204,7 +195,7 @@ export function ComparisonViewer({
         progress={progress}
         onFrameChange={onFrameChange}
         onImageRefsChange={onImageRefsChange}
-        evidenceSelection={evidenceSelection}
+        requestedFrame={evidenceFor(currentSeries)}
         priorStudiesCount={priorStudies.length}
         onEnableCompare={handleEnableCompare}
         findings={findings}
@@ -248,9 +239,11 @@ export function ComparisonViewer({
           onViewportChange={leftViewportHandler}
           syncState={leftSyncState}
           onImageRefsChange={leftImageRefsChange ?? leftPriorImageRefsChange}
-          requestedFrameIndex={leftEvidenceFrame}
+          requestedFrame={evidenceFor(leftSeries)}
+          linkedFrame={leftLinkedFrame}
+          scrollsWithKeys={!isSwapped || !syncOptions.frames}
           emptyMessage={t("comparison.noStudySelected")}
-          findings={leftFindings}
+          findings={findings}
           onAnalyzeFrame={!isSwapped ? onAnalyzeFrame : undefined}
           isAnalyzingFrame={isAnalyzingFrame}
         />
@@ -266,9 +259,11 @@ export function ComparisonViewer({
           onViewportChange={rightViewportHandler}
           syncState={rightSyncState}
           onImageRefsChange={rightImageRefsChange ?? rightPriorImageRefsChange}
-          requestedFrameIndex={rightEvidenceFrame}
+          requestedFrame={evidenceFor(rightSeries)}
+          linkedFrame={rightLinkedFrame}
+          scrollsWithKeys={isSwapped || !syncOptions.frames}
           emptyMessage={t("comparison.noStudySelected")}
-          findings={rightFindings}
+          findings={findings}
           onAnalyzeFrame={isSwapped ? onAnalyzeFrame : undefined}
           isAnalyzingFrame={isAnalyzingFrame}
         />

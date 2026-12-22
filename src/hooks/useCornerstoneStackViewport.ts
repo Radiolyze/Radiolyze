@@ -79,11 +79,9 @@ export const useCornerstoneStackViewport = ({
   }, []);
 
   const handleCameraModified = useCallback((event: Event) => {
-    const detail = (event as CustomEvent<{ camera?: { parallelScale?: number; pan?: number[] } }>)
-      .detail;
+    const detail = (event as CustomEvent<{ camera?: { parallelScale?: number } }>).detail;
     const initialScale = initialParallelScaleRef.current;
     const currentScale = detail?.camera?.parallelScale;
-    const panValues = detail?.camera?.pan;
 
     if (initialScale && currentScale) {
       const nextZoom = initialScale / currentScale;
@@ -91,8 +89,8 @@ export const useCornerstoneStackViewport = ({
         onZoomChangeRef.current?.(nextZoom);
 
         if (!syncingRef.current && onViewportChangeRef.current) {
-          const pan = panValues ? { x: panValues[0] || 0, y: panValues[1] || 0 } : { x: 0, y: 0 };
-          onViewportChangeRef.current({ zoom: nextZoom, pan });
+          const [x, y] = stackViewportRef.current?.getPan() ?? [0, 0];
+          onViewportChangeRef.current({ zoom: nextZoom, pan: { x, y } });
         }
       }
     }

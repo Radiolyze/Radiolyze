@@ -82,6 +82,9 @@
     "hideFindings": "Hide AI findings ({{count}})"
   },
   "findings": {
+    "localized_one": "{{count}} AI finding marked on image {{image}} of series “{{series}}”",
+    "localized_other": "{{count}} AI findings marked on image {{image}} of series “{{series}}”",
+    "noneLocalized": "No AI findings on image {{image}} of series “{{series}}”",
     "overlayLabel_one": "{{count}} AI finding",
     "overlayLabel_other": "{{count}} AI findings",
     "boxTitle": "{{label}} — {{category}}",

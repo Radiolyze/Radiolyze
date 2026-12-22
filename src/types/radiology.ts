@@ -15,6 +15,8 @@ export type FindingCategory = (typeof FINDING_CATEGORY_VALUES)[number];
  * box_2d = [y_min, x_min, y_max, x_max]
  */
 export interface FindingBox {
+  /** The image the model was shown. The box means nothing on any other. */
+  image: Pick<ImageRef, "seriesId" | "instanceId" | "frameIndex">;
   box_2d: [number, number, number, number];
   label: string;
   confidence?: number;
