@@ -27,6 +27,7 @@ from ..schemas import (
     ReportUpdateRequest,
 )
 from ..utils.time import utc_now
+from .critical_finding_service import CriticalFindingService
 from .exceptions import ConflictError, NotFoundError, ValidationError
 from .qa_service import QAService
 from .report_lock import is_final, load_for_write
@@ -389,6 +390,8 @@ class ReportService:
         QA runs here on that text. A verdict from an earlier run says nothing,
         because the client chooses what it sends to ``/qa-check``.
 
+        Critical findings in the text must have been acknowledged.
+
         The signer must have had this version open. Without a login there is
         nobody to ask that of.
         """
@@ -419,9 +422,16 @@ class ReportService:
             )
             if not (text or "").strip()
         ]
-        problems = list(dict.fromkeys([*missing, *qa.failures]))
+        critical = CriticalFindingService(self.db)
+        critical.sync(report)
+        unacknowledged = [
+            f"Kritischer Befund nicht bestätigt: {alert.finding_type}"
+            for alert in critical.list_for_report(report_id)
+            if alert.acknowledged_at is None
+        ]
+        problems = list(dict.fromkeys([*missing, *qa.failures, *unacknowledged]))
         if problems:
-            # Keep the verdict: it tells the user what to correct.
+            # Keep the verdict and the alerts: they tell the user what to do.
             self.db.commit()
             raise ValidationError(
                 f"Report cannot be finalized: {'; '.join(problems)}", status_code=422

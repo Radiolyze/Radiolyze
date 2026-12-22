@@ -99,15 +99,20 @@
     "completedAt": "Abgeschlossen um"
   },
   "criticalFinding": {
-    "title": "KRITISCHER BEFUND",
+    "title_one": "{{count}} kritischer Befund",
+    "title_other": "{{count}} kritische Befunde",
+    "blocksSigning": "Der Bericht kann erst unterschrieben werden, wenn alle kritischen Befunde bestätigt sind.",
     "acknowledge": "Bestätigen",
-    "acknowledged": "Bestätigte kritische Befunde",
-    "ackTitle": "Kritischen Befund bestätigen",
-    "ackDescription": "Bitte bestätigen Sie die Kenntnisnahme des kritischen Befundes und dokumentieren Sie Ihren Namen.",
-    "findingType": "Befundtyp",
-    "signaturePlaceholder": "Dr. Name",
+    "acknowledgedBy": "{{finding}}: bestätigt von {{name}}, {{date}}",
+    "ackTitle": "Kritischen Befund bestätigen: {{finding}}",
+    "ackDescription": "Sie bestätigen, dass Sie diesen Befund kennen. Es wird niemand benachrichtigt: Informieren Sie die zuweisende Praxis oder Station selbst.",
+    "ackAs": "Sie bestätigen als {{name}}.",
     "cancel": "Abbrechen",
-    "confirmAck": "Kenntnisnahme bestätigen"
+    "confirmAck": "Kenntnisnahme bestätigen",
+    "unchecked": "Der Bericht konnte nicht auf kritische Befunde geprüft werden.",
+    "recheck": "Erneut prüfen",
+    "acknowledgeFirst": "Nicht unterschrieben: Bestätigen Sie zuerst die kritischen Befunde.",
+    "acknowledgeFailed": "Die Bestätigung wurde nicht gespeichert."
   },
   "peerReview": {
     "title": "Zweitmeinungen",

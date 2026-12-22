@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { CriticalFindingBanner } from "./CriticalFindingBanner";
 import { FindingsPanel } from "./FindingsPanel";
 import { ImpressionPanel } from "./ImpressionPanel";
 import { QAChecklist } from "./QAChecklist";
@@ -9,7 +10,9 @@ import { TemplatesPanel } from "./TemplatesPanel";
 import { GuidelinesPanel } from "./GuidelinesPanel";
 import { ReportDiffPanel } from "./ReportDiffPanel";
 import type { ReportField, ReportTexts } from "@/hooks/reporting/useReportStore";
+import { isOpenAlert } from "@/hooks/reporting/useCriticalFindings";
 import { isFinalStatus } from "@/lib/reportStatus";
+import type { CriticalAlert } from "@/services/reportClient";
 import type { SuggestionMode } from "@/hooks/workspace/useWorkspaceInference";
 import type { AutoSaveStatus } from "@/hooks/useAutoSave";
 import type { ImageRef, Report, QACheck, ReportTemplate } from "@/types/radiology";
@@ -31,6 +34,11 @@ interface RightPanelProps {
   isReadOnly?: boolean;
   isSaving?: boolean;
   qaChecks: QACheck[];
+  criticalAlerts?: CriticalAlert[];
+  /** The saved text could not be checked for critical findings. */
+  isCriticalUnchecked?: boolean;
+  onRecheckCritical?: () => void;
+  onAcknowledgeCritical?: (alertId: string, name?: string) => void;
   isGeneratingImpression: boolean;
   isAnalyzingImages?: boolean;
   autoSaveStatus?: AutoSaveStatus;
@@ -65,6 +73,7 @@ const AUTO_SAVE_COLORS: Record<AutoSaveStatus, string> = {
 };
 
 const NOTHING_UNSAVED: Partial<ReportTexts> = {};
+const NO_ALERTS: CriticalAlert[] = [];
 
 export function RightPanel({
   report,
@@ -77,6 +86,10 @@ export function RightPanel({
   isReadOnly = false,
   isSaving = false,
   qaChecks,
+  criticalAlerts = NO_ALERTS,
+  isCriticalUnchecked,
+  onRecheckCritical,
+  onAcknowledgeCritical,
   isGeneratingImpression,
   isAnalyzingImages,
   autoSaveStatus,
@@ -119,6 +132,13 @@ export function RightPanel({
           {t(`autoSave.${autoSaveStatus}`)}
         </div>
       )}
+      <CriticalFindingBanner
+        key={report.id}
+        alerts={criticalAlerts}
+        isUnchecked={isCriticalUnchecked}
+        onRecheck={() => onRecheckCritical?.()}
+        onAcknowledge={(alertId, name) => onAcknowledgeCritical?.(alertId, name)}
+      />
       <DraftNotice
         unsaved={unsaved}
         saved={{ findings: report.findingsText, impression: report.impressionText }}
@@ -169,6 +189,7 @@ export function RightPanel({
           onGenerateImpression={onGenerateImpression}
           onTakeSuggestion={onTakeSuggestion}
           onApprove={onApprove}
+          hasOpenCriticalFindings={criticalAlerts.some(isOpenAlert)}
           onSave={onSave}
           hasUnsavedChanges={Object.keys(unsaved).length > 0}
           isSaving={isSaving}

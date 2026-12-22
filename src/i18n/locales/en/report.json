@@ -99,15 +99,20 @@
     "completedAt": "Completed at"
   },
   "criticalFinding": {
-    "title": "CRITICAL FINDING",
+    "title_one": "{{count}} critical finding",
+    "title_other": "{{count}} critical findings",
+    "blocksSigning": "The report can only be signed once every critical finding has been acknowledged.",
     "acknowledge": "Acknowledge",
-    "acknowledged": "Acknowledged critical findings",
-    "ackTitle": "Acknowledge Critical Finding",
-    "ackDescription": "Please acknowledge the critical finding and document your name.",
-    "findingType": "Finding type",
-    "signaturePlaceholder": "Dr. Name",
+    "acknowledgedBy": "{{finding}}: acknowledged by {{name}}, {{date}}",
+    "ackTitle": "Acknowledge critical finding: {{finding}}",
+    "ackDescription": "You confirm that you know about this finding. This does not notify anyone: inform the referring physician yourself.",
+    "ackAs": "You are acknowledging as {{name}}.",
     "cancel": "Cancel",
-    "confirmAck": "Confirm Acknowledgement"
+    "confirmAck": "Confirm",
+    "unchecked": "The report could not be checked for critical findings.",
+    "recheck": "Check again",
+    "acknowledgeFirst": "Not signed: acknowledge the critical findings first.",
+    "acknowledgeFailed": "The acknowledgement was not saved."
   },
   "peerReview": {
     "title": "Peer Reviews",

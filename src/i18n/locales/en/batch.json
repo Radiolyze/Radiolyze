@@ -67,7 +67,9 @@
     "confirmExport": "Do you want to export {{count}} reports?",
     "processing": "Processing {{current}} of {{total}}...",
     "completed": "{{count}} reports processed successfully",
-    "failed": "{{count}} reports failed"
+    "failed": "{{count}} reports failed",
+    "refused_one": "{{count}} report was not signed. Open it: a check failed or a critical finding is not acknowledged.",
+    "refused_other": "{{count}} reports were not signed. Open them: a check failed or a critical finding is not acknowledged."
   },
   "empty": {
     "title": "No Reports",

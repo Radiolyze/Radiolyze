@@ -198,3 +198,43 @@ test("the AI neither starts by itself nor replaces what was written", async ({ p
       impression_text: "Normal chest.",
     });
 });
+
+test("a critical finding is acknowledged before the report is signed", async ({ page }) => {
+  const backend = await mockWorkflowBackend(page, {
+    reportOverrides: drafted,
+    criticalWord: "Pneumothorax",
+  });
+  await page.goto("/");
+  await waitForWorkspace(page);
+
+  // Signing saves the correction first, so only then the backend sees it.
+  await editText(page, "Impression", "Pneumothorax on the right.");
+  const approval = await approve(page);
+  await approval.getByLabel("Signature").fill("Dr. Jane Doe");
+  await approval.getByRole("button", { name: "Approve & Finalize" }).click();
+
+  const warning = reportPanel(page).getByTestId("critical-findings");
+  await expect(warning).toContainText("1 critical finding");
+  await expect(page.getByText("acknowledge the critical findings first")).toBeVisible();
+  const approveButton = reportPanel(page).getByRole("button", { name: "Approve & Finalize" });
+  await expect(approveButton).toBeDisabled();
+  expect(backend.reports.get(CT_REPORT)?.status).toBe("draft");
+
+  // It stays with its patient.
+  await openPatient(page, STUDY_CR);
+  await expect(warning).toHaveCount(0);
+  await openPatient(page, STUDY_CT);
+
+  await warning.getByRole("button", { name: "Acknowledge: Pneumothorax" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel("Signature").fill("Dr. Jane Doe");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(reportPanel(page)).toContainText("Pneumothorax: acknowledged by Dr. Jane Doe");
+  await expect(warning).toHaveCount(0);
+
+  await expect(approveButton).toBeEnabled();
+  const second = await approve(page);
+  await second.getByLabel("Signature").fill("Dr. Jane Doe");
+  await second.getByRole("button", { name: "Approve & Finalize" }).click();
+  await expect(reportPanel(page).getByTestId("impression-finalized-notice")).toBeVisible();
+});

@@ -60,6 +60,8 @@ interface ImpressionPanelProps {
   onGenerateImpression: () => Promise<void>;
   onTakeSuggestion?: (field: ReportField, mode: SuggestionMode) => void;
   onApprove: (signature?: string) => void;
+  /** Critical findings nobody has acknowledged; the backend refuses to sign them. */
+  hasOpenCriticalFindings?: boolean;
   /** Saves both texts. Resolves to whether they are saved now. */
   onSave?: () => Promise<boolean>;
   hasUnsavedChanges?: boolean;
@@ -95,6 +97,7 @@ export function ImpressionPanel({
   onGenerateImpression,
   onTakeSuggestion,
   onApprove,
+  hasOpenCriticalFindings = false,
   onSave,
   hasUnsavedChanges = false,
   isSaving = false,
@@ -198,6 +201,7 @@ export function ImpressionPanel({
   const canApprove =
     Boolean(findings.trim() && impression.trim()) &&
     qaStatus !== "fail" &&
+    !hasOpenCriticalFindings &&
     !isGenerating &&
     !isSaving &&
     !isFinalized;
@@ -476,6 +480,9 @@ export function ImpressionPanel({
             <CheckCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
             <span>{finalizedNotice}</span>
           </div>
+        )}
+        {hasOpenCriticalFindings && !isFinalized && (
+          <p className="text-xs text-destructive">{t("criticalFinding.blocksSigning")}</p>
         )}
         <ApprovalDialog
           key={reportId}

@@ -1,147 +1,138 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Check, Clock } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { AlertTriangle, Check } from "lucide-react";
+import { SignerNameField } from "@/components/Forms/SignerNameField";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
-
-export interface CriticalAlert {
-  id: string;
-  report_id: string;
-  finding_type: string;
-  severity: string;
-  matched_text?: string;
-  notified_at: string;
-  acknowledged_by?: string;
-  acknowledged_at?: string;
-}
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { isOpenAlert } from "@/hooks/reporting/useCriticalFindings";
+import { useDateFormat } from "@/hooks/useDateFormat";
+import { useSigner } from "@/hooks/useSigner";
+import type { CriticalAlert } from "@/services/reportClient";
 
 interface CriticalFindingBannerProps {
   alerts: CriticalAlert[];
-  onAcknowledge: (alertId: string, acknowledgedBy: string) => void;
+  /** The text could not be checked. */
+  isUnchecked?: boolean;
+  onRecheck: () => void;
+  onAcknowledge: (alertId: string, name?: string) => void;
 }
 
-export function CriticalFindingBanner({ alerts, onAcknowledge }: CriticalFindingBannerProps) {
+/** Critical findings in the saved report. The open ones block signing. */
+export function CriticalFindingBanner({
+  alerts,
+  isUnchecked = false,
+  onRecheck,
+  onAcknowledge,
+}: CriticalFindingBannerProps) {
   const { t } = useTranslation("report");
-  const [ackDialogAlert, setAckDialogAlert] = useState<CriticalAlert | null>(null);
-  const [signature, setSignature] = useState("");
+  const { formatDateTime } = useDateFormat();
+  const { signer, isLoggedIn, name, setName } = useSigner();
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
-  const unacknowledged = alerts.filter((a) => !a.acknowledged_at);
-  const acknowledged = alerts.filter((a) => a.acknowledged_at);
+  const open = alerts.filter(isOpenAlert);
+  const acknowledged = alerts.filter((alert) => !isOpenAlert(alert));
+  // Gone as soon as the alert is, so it is never confirmed for another report.
+  const confirming = open.find((alert) => alert.id === confirmingId);
 
-  if (alerts.length === 0) return null;
-
-  const handleAcknowledge = () => {
-    if (ackDialogAlert && signature.trim()) {
-      onAcknowledge(ackDialogAlert.id, signature.trim());
-      setAckDialogAlert(null);
-      setSignature("");
-    }
+  const confirm = () => {
+    if (!confirming || !signer) return;
+    onAcknowledge(confirming.id, isLoggedIn ? undefined : signer);
+    setConfirmingId(null);
+    setName("");
   };
 
   return (
     <>
-      {unacknowledged.length > 0 && (
-        <div className="rounded-lg border-2 border-red-500 bg-red-950/30 p-3 mb-3 animate-pulse">
-          <div className="flex items-center gap-2 mb-2">
-            <AlertTriangle className="h-5 w-5 text-red-400" />
-            <span className="font-bold text-red-300 text-sm">
-              {t("criticalFinding.title", "KRITISCHER BEFUND")}
-            </span>
-            <Badge variant="destructive" className="text-xs">
-              {unacknowledged.length}
-            </Badge>
+      {isUnchecked && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span className="flex-1">{t("criticalFinding.unchecked")}</span>
+          <Button size="sm" variant="outline" onClick={onRecheck}>
+            {t("criticalFinding.recheck")}
+          </Button>
+        </div>
+      )}
+
+      {open.length > 0 && (
+        <div
+          role="alert"
+          data-testid="critical-findings"
+          className="border-b-2 border-destructive bg-destructive/10 px-4 py-3"
+        >
+          <div className="flex items-center gap-2 text-sm font-bold text-destructive">
+            <AlertTriangle className="h-5 w-5 shrink-0" />
+            {t("criticalFinding.title", { count: open.length })}
           </div>
-          <div className="space-y-2">
-            {unacknowledged.map((alert) => (
-              <div key={alert.id} className="flex items-center justify-between gap-2">
-                <div className="flex-1">
-                  <span className="text-red-200 text-sm font-medium">{alert.finding_type}</span>
-                  <span className="text-red-400 text-xs ml-2">
-                    <Clock className="h-3 w-3 inline mr-1" />
-                    {new Date(alert.notified_at).toLocaleTimeString()}
-                  </span>
-                </div>
+          <p className="mt-1 text-xs text-muted-foreground">{t("criticalFinding.blocksSigning")}</p>
+          <ul className="mt-2 space-y-2">
+            {open.map((alert) => (
+              <li key={alert.id} className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-medium">{alert.finding_type}</span>
                 <Button
                   size="sm"
                   variant="destructive"
-                  onClick={() => setAckDialogAlert(alert)}
-                  className="text-xs"
+                  aria-label={`${t("criticalFinding.acknowledge")}: ${alert.finding_type}`}
+                  onClick={() => setConfirmingId(alert.id)}
                 >
-                  {t("criticalFinding.acknowledge", "Bestätigen")}
+                  {t("criticalFinding.acknowledge")}
                 </Button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
       {acknowledged.length > 0 && (
-        <div className="rounded-lg border border-yellow-700/50 bg-yellow-950/20 p-2 mb-3">
-          <div className="flex items-center gap-2 mb-1">
-            <Check className="h-4 w-4 text-yellow-500" />
-            <span className="text-yellow-400 text-xs font-medium">
-              {t("criticalFinding.acknowledged", "Bestätigte kritische Befunde")}
-            </span>
-          </div>
-          <div className="space-y-1">
-            {acknowledged.map((alert) => (
-              <div key={alert.id} className="text-xs text-muted-foreground">
-                {alert.finding_type} — {alert.acknowledged_by} (
-                {new Date(alert.acknowledged_at!).toLocaleString()})
-              </div>
-            ))}
-          </div>
-        </div>
+        <ul className="space-y-1 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          {acknowledged.map((alert) => (
+            <li key={alert.id} className="flex items-start gap-2">
+              <Check className="mt-0.5 h-3 w-3 shrink-0" />
+              {t("criticalFinding.acknowledgedBy", {
+                finding: alert.finding_type,
+                name: alert.acknowledged_by,
+                date: formatDateTime(alert.acknowledged_at!),
+              })}
+            </li>
+          ))}
+        </ul>
       )}
 
-      <Dialog open={!!ackDialogAlert} onOpenChange={(open) => !open && setAckDialogAlert(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-red-400 flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5" />
-              {t("criticalFinding.ackTitle", "Kritischen Befund bestätigen")}
-            </DialogTitle>
-            <DialogDescription>
-              {t(
-                "criticalFinding.ackDescription",
-                "Bitte bestätigen Sie die Kenntnisnahme des kritischen Befundes und dokumentieren Sie Ihren Namen.",
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          {ackDialogAlert && (
-            <div className="py-2">
-              <p className="text-sm font-medium mb-3">
-                {t("criticalFinding.findingType", "Befundtyp")}:{" "}
-                <strong>{ackDialogAlert.finding_type}</strong>
-              </p>
-              <Input
-                placeholder={t("criticalFinding.signaturePlaceholder", "Dr. Name")}
-                value={signature}
-                onChange={(e) => setSignature(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleAcknowledge()}
-              />
-            </div>
+      <AlertDialog
+        open={Boolean(confirming)}
+        onOpenChange={(isOpen) => !isOpen && setConfirmingId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("criticalFinding.ackTitle", { finding: confirming?.finding_type })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("criticalFinding.ackDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {isLoggedIn ? (
+            <p className="text-sm">{t("criticalFinding.ackAs", { name: signer })}</p>
+          ) : (
+            <SignerNameField id="critical-finding-name" value={name} onChange={setName} />
           )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAckDialogAlert(null)}>
-              {t("criticalFinding.cancel", "Abbrechen")}
-            </Button>
-            <Button variant="destructive" onClick={handleAcknowledge} disabled={!signature.trim()}>
-              {t("criticalFinding.confirmAck", "Kenntnisnahme bestätigen")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("criticalFinding.cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={confirm} disabled={!signer}>
+              {t("criticalFinding.confirmAck")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

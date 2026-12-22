@@ -518,15 +518,19 @@ async def check_critical_findings(
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
 ) -> list[CriticalFindingAlertResponse]:
-    """Scan a report for critical findings and create alerts."""
-    try:
-        created = CriticalFindingService(db).detect_and_record(report_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="Report not found") from None
+    """Check the saved text for critical findings and return all alerts of the report."""
 
-    alerts = [CriticalFindingService.serialize(a) for a in created]
+    # In a worker thread, because it may wait for another writer's row lock.
+    def _check_sync() -> tuple[list[CriticalFindingAlertResponse], bool]:
+        try:
+            found, has_new = CriticalFindingService(db).check(report_id)
+        except NotFoundError:
+            raise HTTPException(status_code=404, detail="Report not found") from None
+        return [CriticalFindingService.serialize(a) for a in found], has_new
 
-    if alerts:
+    alerts, has_new = await run_in_threadpool(_check_sync)
+
+    if has_new:
         await broadcast_status(
             report_id,
             {"criticalAlerts": [a.model_dump() for a in alerts]},
@@ -564,16 +568,15 @@ def acknowledge_critical_alert(
         alert = CriticalFindingService(db).acknowledge(
             report_id,
             alert_id,
-            acknowledged_by=payload.acknowledged_by,
-            # Audit actor is the authenticated caller; payload.acknowledged_by
-            # (stored on the alert itself) is a separate, client-supplied
-            # display name and isn't trusted as the audit identity.
-            actor_id=current_user.id if current_user is not None else None,
+            user=current_user,
+            claimed_name=payload.acknowledged_by,
         )
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Alert not found") from None
     except ConflictError:
         raise HTTPException(status_code=409, detail="Alert already acknowledged") from None
+    except ValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     return CriticalFindingService.serialize(alert)
 

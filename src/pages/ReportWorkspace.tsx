@@ -7,6 +7,7 @@ import { LeftSidebar } from "@/components/Sidebar/LeftSidebar";
 import { ComparisonViewer } from "@/components/Viewer/ComparisonViewer";
 import { RightPanel } from "@/components/RightPanel/RightPanel";
 import { WorkspacePlaceholder } from "@/components/Workspace/WorkspacePlaceholder";
+import { useCriticalFindings } from "@/hooks/reporting/useCriticalFindings";
 import { useReport } from "@/hooks/useReport";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useUserPreferences } from "@/hooks/useUserPreferences";
@@ -125,15 +126,19 @@ export const ReportWorkspace = () => {
     liveAiStatus: liveStatus?.aiStatus,
   });
 
-  const { approve, save, addAddendum, exportStructuredReport } = useReportActions({
-    report: liveReport,
-    hasConflict: reporting.hasConflict,
-    getReport: reporting.getReport,
-    saveReport: reporting.saveReport,
-    approveReport: reporting.approveReport,
-    addAddendum: reporting.addAddendum,
-    runQAChecks: reporting.runQAChecks,
-  });
+  const critical = useCriticalFindings(reportId, report?.version);
+
+  const { approve, acknowledgeCritical, save, addAddendum, exportStructuredReport } =
+    useReportActions({
+      critical,
+      report: liveReport,
+      hasConflict: reporting.hasConflict,
+      getReport: reporting.getReport,
+      saveReport: reporting.saveReport,
+      approveReport: reporting.approveReport,
+      addAddendum: reporting.addAddendum,
+      runQAChecks: reporting.runQAChecks,
+    });
 
   const setFindings = useCallback(
     (text: string) => reportId && editText(reportId, "findings", text),
@@ -215,6 +220,10 @@ export const ReportWorkspace = () => {
           hasConflict={reporting.hasConflict}
           isSaving={reporting.isSaving}
           qaChecks={reporting.qaChecks}
+          criticalAlerts={critical.alerts}
+          isCriticalUnchecked={critical.isUnchecked}
+          onRecheckCritical={() => void critical.recheck()}
+          onAcknowledgeCritical={acknowledgeCritical}
           isGeneratingImpression={inference.isGenerating}
           isAnalyzingImages={inference.isAnalyzingImages}
           onFindingsChange={setFindings}

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import type { ImageRef, QueueItem, Report, ReportStatus, Series } from "@/types/radiology";
@@ -127,6 +128,7 @@ vi.mock("@/services/reportClient", () => ({
     updateReport: vi.fn(),
     createComparison: vi.fn(),
     recordView: vi.fn().mockResolvedValue(undefined),
+    checkCriticalFindings: vi.fn().mockResolvedValue([]),
   },
 }));
 vi.mock("@/services/qaClient", () => ({
@@ -210,10 +212,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 // MainLayout renders the app header, which reads the current route.
+let queryClient: QueryClient;
+beforeEach(() => {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
 const workspace = (path = "/") => (
-  <MemoryRouter initialEntries={[path]}>
-    <ReportWorkspace />
-  </MemoryRouter>
+  <QueryClientProvider client={queryClient}>
+    <MemoryRouter initialEntries={[path]}>
+      <ReportWorkspace />
+    </MemoryRouter>
+  </QueryClientProvider>
 );
 
 const renderWorkspace = () => render(workspace());
