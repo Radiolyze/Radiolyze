@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .audit import add_audit_event
 from .db import SessionLocal
+from .dicom_client import retrieve_and_cache_frame
 from .inference_clients import (
     generate_comparison_text,
     generate_inference_summary_text,
@@ -291,10 +292,6 @@ def run_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
     image_urls = payload.get("image_urls") or []
     image_paths = payload.get("image_paths") or []
     image_refs = payload.get("image_refs") or []
-    if not image_urls and image_refs:
-        from .dicom_client import retrieve_and_cache_frame
-
-        image_urls = [retrieve_and_cache_frame(ref) for ref in image_refs]
     requested_by = payload.get("requested_by") or "system"
     requested_model_version = payload.get("model_version") or "mock-medgemma-0.1"
     input_hash = payload.get("input_hash")
@@ -338,6 +335,12 @@ def run_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
             source="worker",
         )
         db.commit()
+
+        # In here, so that an unreachable PACS fails the job instead of leaving
+        # it "queued" forever.
+        if not image_urls and image_refs:
+            image_urls = [retrieve_and_cache_frame(ref) for ref in image_refs]
+            image_metadata = build_image_metadata(image_urls, image_paths, image_refs)
 
         with get_tracer(__name__).start_as_current_span("inference.llm_call"):
             summary, confidence, resolved_model, metadata = generate_inference_summary_text(
