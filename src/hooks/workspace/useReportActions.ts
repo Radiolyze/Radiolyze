@@ -3,6 +3,7 @@ import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import type { Report } from "@/types/radiology";
 import type { QaCheckInput, QaCheckOutcome } from "@/hooks/reporting/useQaChecks";
+import type { UseCriticalFindingsResult } from "@/hooks/reporting/useCriticalFindings";
 import type { UseReportMutationsReturn } from "@/hooks/reporting/useReportMutations";
 import type { ReportStore } from "@/hooks/reporting/useReportStore";
 import { ApiError } from "@/services/apiClient";
@@ -20,11 +21,14 @@ interface UseReportActionsOptions {
   approveReport: UseReportMutationsReturn["approveReport"];
   addAddendum: UseReportMutationsReturn["addAddendum"];
   runQAChecks: (input?: QaCheckInput) => Promise<QaCheckOutcome>;
+  /** The report's critical findings; signing needs them acknowledged. */
+  critical: Pick<UseCriticalFindingsResult, "recheck" | "acknowledge">;
 }
 
 export interface UseReportActionsResult {
   /** `signature` only counts without a login; otherwise the session signs. */
   approve: (signature?: string) => Promise<void>;
+  acknowledgeCritical: (alertId: string, name?: string) => Promise<void>;
   /** Save findings and impression. Resolves to whether the text is saved now. */
   save: () => Promise<boolean>;
   /** Resolves to whether the addendum was added. */
@@ -48,6 +52,7 @@ export function useReportActions({
   approveReport,
   addAddendum,
   runQAChecks,
+  critical: { recheck, acknowledge },
 }: UseReportActionsOptions): UseReportActionsResult {
   const reportId = report?.id;
   const studyId = report?.studyId;
@@ -93,10 +98,30 @@ export function useReportActions({
         );
       } catch (error) {
         logger.warn("Report finalize failed", error);
+        // Signing saves the text first, so it may be the first check of it.
+        const isRefused = error instanceof ApiError && error.status === 422;
+        if (isRefused && (await recheck()).length > 0) {
+          toast.error(i18n.t("report:criticalFinding.acknowledgeFirst"));
+          return;
+        }
         toast.error(describeFailure(reportId, error, "errors:report.approveFailed"));
       }
     },
-    [approveReport, describeFailure, getReport, reportId],
+    [approveReport, describeFailure, getReport, recheck, reportId],
+  );
+
+  const acknowledgeCritical = useCallback(
+    async (alertId: string, name?: string) => {
+      try {
+        await acknowledge(alertId, name);
+      } catch (error) {
+        // Refused because somebody else already did: the list shows who.
+        if (error instanceof ApiError && error.status === 409) return;
+        logger.warn("Acknowledging the critical finding failed", error);
+        toast.error(i18n.t("report:criticalFinding.acknowledgeFailed"));
+      }
+    },
+    [acknowledge],
   );
 
   const save = useCallback(async () => {
@@ -161,5 +186,11 @@ export function useReportActions({
     [reportId],
   );
 
-  return { approve, save, addAddendum: supplement, exportStructuredReport };
+  return {
+    approve,
+    acknowledgeCritical,
+    save,
+    addAddendum: supplement,
+    exportStructuredReport,
+  };
 }

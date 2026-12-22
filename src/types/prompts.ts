@@ -1,4 +1,6 @@
-export type PromptType = "system" | "summary" | "impression";
+export const PROMPT_TYPES = ["system", "summary", "impression", "comparison"] as const;
+
+export type PromptType = (typeof PROMPT_TYPES)[number];
 
 export type PromptSource = "db" | "env" | "default";
 

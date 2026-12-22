@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.models import AuditEvent, CriticalFindingAlert, PeerReview, Report
+from app.models import AuditEvent, CriticalFindingAlert, PeerReview, Report, User
 from app.schemas import PeerReviewRequest, PeerReviewSubmitRequest
 from app.services import CriticalFindingService, PeerReviewService
 from app.services.exceptions import ConflictError, NotFoundError
@@ -27,69 +27,7 @@ def _audit_events(db, event_type: str) -> list[AuditEvent]:
 # ---------------------------------------------------------------------------
 
 
-def test_detect_and_record_rejects_unknown_report(db):
-    with pytest.raises(NotFoundError):
-        CriticalFindingService(db).detect_and_record("does-not-exist")
-
-
-def test_detect_and_record_returns_only_the_alerts_it_created(db, sample_report):
-    """A second scan reports its own hits, not the ones already on the report."""
-    report_id = sample_report["id"]
-    report = db.get(Report, report_id)
-    report.findings_text = "Pneumothorax rechts"
-    db.commit()
-
-    service = CriticalFindingService(db)
-    first = service.detect_and_record(report_id)
-    assert first, "expected the seeded finding to match a rule"
-
-    second = service.detect_and_record(report_id)
-    assert len(second) == len(first)
-    assert {a.id for a in second}.isdisjoint({a.id for a in first})
-
-    # Both scans persisted, so the report now carries the union of the two.
-    assert len(service.list_for_report(report_id)) == len(first) + len(second)
-
-
-def test_acknowledge_rejects_an_alert_from_another_report(db, sample_report):
-    report_id = sample_report["id"]
-    alert = CriticalFindingAlert(
-        report_id=report_id,
-        finding_type="Pneumothorax",
-        severity="high",
-        notified_at=utc_now(),
-    )
-    db.add(alert)
-    db.commit()
-
-    with pytest.raises(NotFoundError):
-        CriticalFindingService(db).acknowledge(
-            "some-other-report", alert.id, acknowledged_by="dr-a"
-        )
-
-
-def test_acknowledge_is_not_repeatable(db, sample_report):
-    report_id = sample_report["id"]
-    alert = CriticalFindingAlert(
-        report_id=report_id,
-        finding_type="Pneumothorax",
-        severity="high",
-        notified_at=utc_now(),
-    )
-    db.add(alert)
-    db.commit()
-
-    service = CriticalFindingService(db)
-    acknowledged = service.acknowledge(report_id, alert.id, acknowledged_by="dr-a")
-    assert acknowledged.acknowledged_at is not None
-
-    with pytest.raises(ConflictError):
-        service.acknowledge(report_id, alert.id, acknowledged_by="dr-b")
-
-
-def test_acknowledge_audits_the_caller_not_the_supplied_name(db, sample_report):
-    """The client-supplied display name must not become the audit identity."""
-    report_id = sample_report["id"]
+def _alert(db, report_id: str) -> CriticalFindingAlert:
     alert = CriticalFindingAlert(
         report_id=report_id,
         finding_type="Aortendissektion",
@@ -98,37 +36,33 @@ def test_acknowledge_audits_the_caller_not_the_supplied_name(db, sample_report):
     )
     db.add(alert)
     db.commit()
+    return alert
 
+
+def test_check_rejects_unknown_report(db):
+    with pytest.raises(NotFoundError):
+        CriticalFindingService(db).check("does-not-exist")
+
+
+def test_acknowledge_rejects_an_alert_from_another_report(db, sample_report):
+    alert = _alert(db, sample_report["id"])
+    with pytest.raises(NotFoundError):
+        CriticalFindingService(db).acknowledge(
+            "some-other-report", alert.id, user=None, claimed_name="dr-a"
+        )
+
+
+def test_the_session_decides_who_acknowledges(db, sample_report):
+    alert = _alert(db, sample_report["id"])
     CriticalFindingService(db).acknowledge(
-        report_id,
+        sample_report["id"],
         alert.id,
-        acknowledged_by="Dr. Someone Else",
-        actor_id="user-42",
+        user=User(id="user-42", username="dr.meier"),
+        claimed_name="Dr. Someone Else",
     )
 
-    events = _audit_events(db, "critical_finding_acknowledged")
-    assert len(events) == 1
-    assert events[0].actor_id == "user-42"
-    # The supplied name is still what the alert displays.
-    assert db.get(CriticalFindingAlert, alert.id).acknowledged_by == "Dr. Someone Else"
-
-
-def test_acknowledge_falls_back_to_the_supplied_name_without_a_caller(db, sample_report):
-    """Unauthenticated deployments (AUTH_REQUIRED=false) have no caller identity."""
-    report_id = sample_report["id"]
-    alert = CriticalFindingAlert(
-        report_id=report_id,
-        finding_type="Pneumothorax",
-        severity="high",
-        notified_at=utc_now(),
-    )
-    db.add(alert)
-    db.commit()
-
-    CriticalFindingService(db).acknowledge(report_id, alert.id, acknowledged_by="dr-a")
-
-    events = _audit_events(db, "critical_finding_acknowledged")
-    assert [e.actor_id for e in events] == ["dr-a"]
+    assert [e.actor_id for e in _audit_events(db, "critical_finding_acknowledged")] == ["user-42"]
+    assert db.get(CriticalFindingAlert, alert.id).acknowledged_by == "dr.meier"
 
 
 # ---------------------------------------------------------------------------

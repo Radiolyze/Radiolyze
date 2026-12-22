@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .models import PromptTemplate
+from .schemas import PromptType
 from .utils.time import utc_now
 
-PromptType = Literal["system", "summary", "impression", "comparison"]
 PromptSource = Literal["db", "env", "default"]
 
 PROMPT_TYPES: tuple[PromptType, ...] = ("system", "summary", "impression", "comparison")

@@ -61,6 +61,8 @@ export interface MockBackendOptions {
   inference?: InferenceOptions;
   qa?: QaOptions;
   asr?: AsrOptions;
+  /** A word that makes a report critical; signing then needs an acknowledgement. */
+  criticalWord?: string;
   /** Who is logged in; signs whatever name a request carries. */
   sessionUser?: string;
 }
@@ -218,6 +220,22 @@ export async function mockWorkflowBackend(
     return ifMatch && ifMatch !== `"${version(report)}"`
       ? "Conflict: Report was modified by another user"
       : null;
+  };
+  const alerts = new Map<string, Record<string, unknown>>();
+  const checkCritical = (report: ReportPayload) => {
+    const word = options.criticalWord;
+    const text = `${report.findings_text} ${report.impression_text}`;
+    if (word && text.includes(word) && !alerts.has(report.id)) {
+      alerts.set(report.id, {
+        id: "alert-1",
+        report_id: report.id,
+        finding_type: word,
+        severity: "critical",
+        notified_at: "2026-07-21T10:50:00+00:00",
+        acknowledged_at: null,
+      });
+    }
+    return [alerts.get(report.id)].filter((alert) => alert !== undefined);
   };
   let writes = 0;
   const nextTimestamp = () => new Date(Date.UTC(2026, 6, 21, 11, 0, ++writes)).toISOString();
@@ -380,6 +398,9 @@ export async function mockWorkflowBackend(
         if (options.sessionUser && viewed.get(report.id) !== version(report)) {
           return json(route, { detail: "Open the report before signing it" }, 409);
         }
+        if (checkCritical(report).some((alert) => !alert.acknowledged_at)) {
+          return json(route, { detail: "Report cannot be finalized" }, 422);
+        }
         const claimed = typeof body.signature === "string" ? body.signature : null;
         const signature = options.sessionUser ?? claimed;
         const updated: ReportPayload = {
@@ -391,6 +412,20 @@ export async function mockWorkflowBackend(
         };
         reports.set(updated.id, updated);
         return json(route, withVersion(updated));
+      }
+
+      const criticalMatch = tail.match(/^([^/]+)\/(check-critical|critical-alerts\/.+)$/);
+      if (criticalMatch) {
+        const report = reports.get(criticalMatch[1]);
+        if (!report) return json(route, { detail: "Report not found" }, 404);
+        if (criticalMatch[2] === "check-critical") return json(route, checkCritical(report));
+        const acknowledged = {
+          ...alerts.get(report.id),
+          acknowledged_by: options.sessionUser ?? readBody(route)?.acknowledgedBy,
+          acknowledged_at: "2026-07-21T10:55:00+00:00",
+        };
+        alerts.set(report.id, acknowledged);
+        return json(route, acknowledged);
       }
 
       const viewsMatch = tail.match(/^(.+)\/views$/);

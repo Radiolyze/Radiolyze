@@ -93,6 +93,24 @@ for the full history.
   directions. The options had no effect or the wrong one.
 - Changing the window no longer goes back to the first image, and an evidence
   image can be scrolled away from.
+- **Changed:** a report with a critical finding can only be signed once somebody
+  has acknowledged it, in bulk as well. The warning existed in the code, but no
+  screen showed it. The backend checks the saved text when signing, so API
+  clients have to acknowledge too. Nobody is notified; informing the referring
+  physician stays with the radiologist.
+- Critical findings are recognised by their synonyms ("Lungenarterienembolie",
+  "Subarachnoidalblutung", "Hirnblutung"), and "Kein Pneumothorax" is none.
+  Checking again no longer repeats alerts. The logged-in user acknowledges, not
+  a name in the request.
+- "Analyze frame" sends the model a picture. It sent the address of the raw pixel
+  data, which a vision model cannot read.
+- An AI job whose images cannot be fetched from the PACS fails with the reason.
+  It used to stay "queued" forever. This and the next point only affect API
+  clients that send `image_refs` without `image_urls`.
+- `frame_index` counts from 1, as documented. The worker added 1 and fetched the
+  next image, or none.
+- The prompt settings work again. `GET /api/v1/prompts` always answered 500, and
+  the comparison prompt could not be edited.
 
 ### Added
 

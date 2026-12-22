@@ -201,6 +201,8 @@ Only read without a login; otherwise the logged-in user signs.
 }
 ```
 
+`frame_index` counts from 1, like the frame number in the DICOMweb URL.
+
 ## InferenceQueueResponse
 
 ```json

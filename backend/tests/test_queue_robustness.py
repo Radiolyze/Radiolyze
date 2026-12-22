@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import pytest
 from rq.job import Job
 
 from app.models import InferenceJob
@@ -260,3 +261,21 @@ def test_handle_segmentation_failure_retries_left_resets_to_queued(db, monkeypat
 
     dlq = get_dead_letter_queue(get_queue_name())
     assert dlq.count == 0
+
+
+def test_an_unreachable_pacs_fails_the_job(db, monkeypatch):
+    from app import tasks
+
+    def _unreachable(_ref):
+        raise RuntimeError("PACS unreachable")
+
+    monkeypatch.setattr(tasks, "retrieve_and_cache_frame", _unreachable)
+    _seed_inference_job(db, job_id="job-no-pacs", status="queued")
+
+    with pytest.raises(RuntimeError, match="PACS unreachable"):
+        tasks.run_inference_job({"job_id": "job-no-pacs", "image_refs": [{"study_id": "1"}]})
+
+    db.expire_all()
+    job = db.get(InferenceJob, "job-no-pacs")
+    assert job.status == "failed"
+    assert job.error_message == "PACS unreachable"

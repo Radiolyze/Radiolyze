@@ -103,7 +103,8 @@ def retrieve_and_cache_frame(image_ref: dict) -> str:
     study = image_ref["study_id"]
     series = image_ref["series_id"]
     instance = image_ref["instance_id"]
-    frame = image_ref.get("frame_index", 0) + 1  # frame_index is 0-based; WADO-RS is 1-based
+    # Counted from 1, like the frame number in DICOMweb and in the ref's own URLs.
+    frame = max(int(image_ref.get("frame_index") or 1), 1)
     cache_key = f"frame:{study}:{series}:{instance}:{frame}"
 
     redis_client = get_redis()

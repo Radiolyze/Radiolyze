@@ -50,6 +50,7 @@ const setup = (initial: Report | null, hasConflict = false) => {
     approveReport: vi.fn().mockResolvedValue(undefined),
     addAddendum: vi.fn().mockResolvedValue(undefined),
     runQAChecks: vi.fn().mockResolvedValue({ status: "pass", checks: [], warnings: [] }),
+    critical: { recheck: vi.fn().mockResolvedValue([]), acknowledge: vi.fn() },
   };
   const view = renderHook(
     (props) => useReportActions({ report: props.value, hasConflict: props.hasConflict, ...mocks }),
@@ -265,5 +266,40 @@ describe("useReportActions — export", () => {
 
     expect(toast.error).toHaveBeenCalledWith("Export failed");
     expect(revokeObjectURL).not.toHaveBeenCalled();
+  });
+});
+
+describe("useReportActions — critical findings", () => {
+  const refuseWith = async (status: number, openAlerts: unknown[]) => {
+    const view = setup(report());
+    view.approveReport.mockRejectedValue(new ApiError("refused", status));
+    view.critical.recheck.mockResolvedValue(openAlerts);
+    await act(() => view.result.current.approve("Dr. Doe"));
+    return view;
+  };
+
+  it("says that they have to be acknowledged when signing was refused over them", async () => {
+    await refuseWith(422, [{ id: "alert-1" }]);
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Not signed: acknowledge the critical findings first.",
+    );
+  });
+
+  it("does not blame them for another refusal", async () => {
+    await refuseWith(422, []);
+    expect(toast.error).toHaveBeenLastCalledWith("Approval failed");
+  });
+
+  it("reports a failed acknowledgement, but not one that somebody else made first", async () => {
+    const { result, critical } = setup(report());
+    vi.mocked(toast.error).mockClear();
+
+    critical.acknowledge.mockRejectedValueOnce(new ApiError("done", 409));
+    await act(() => result.current.acknowledgeCritical("alert-1"));
+    expect(toast.error).not.toHaveBeenCalled();
+
+    critical.acknowledge.mockRejectedValueOnce(new ApiError("down", 500));
+    await act(() => result.current.acknowledgeCritical("alert-1"));
+    expect(toast.error).toHaveBeenCalledWith("The acknowledgement was not saved.");
   });
 });

@@ -11,11 +11,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { promptClient } from "@/services/promptClient";
-import type { PromptList, PromptTemplate, PromptType } from "@/types/prompts";
+import {
+  PROMPT_TYPES,
+  type PromptList,
+  type PromptTemplate,
+  type PromptType,
+} from "@/types/prompts";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
-
-const promptOrder: PromptType[] = ["system", "summary", "impression"];
 
 const renderPreview = (templateText: string, findingsSample: string) =>
   templateText.replace(/{{\s*findings_text\s*}}/g, findingsSample || "");
@@ -54,6 +57,7 @@ export function PromptSettings() {
       system: null,
       summary: null,
       impression: null,
+      comparison: null,
     };
     promptData?.prompts.forEach((prompt) => {
       map[prompt.promptType] = prompt;
@@ -161,14 +165,14 @@ export function PromptSettings() {
         </div>
 
         <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as PromptType)}>
-          <TabsList className="grid grid-cols-3 w-full">
-            {promptOrder.map((promptType) => (
+          <TabsList className="grid grid-cols-4 w-full">
+            {PROMPT_TYPES.map((promptType) => (
               <TabsTrigger key={promptType} value={promptType}>
                 {t(`prompts.types.${promptType}`)}
               </TabsTrigger>
             ))}
           </TabsList>
-          {promptOrder.map((promptType) => (
+          {PROMPT_TYPES.map((promptType) => (
             <TabsContent key={promptType} value={promptType} className="space-y-4">
               {promptsByType[promptType] ? (
                 <>

@@ -68,7 +68,7 @@ IMAGE_REF = {
     "study_id": "1.2.3",
     "series_id": "4.5.6",
     "instance_id": "7.8.9",
-    "frame_index": 0,
+    "frame_index": 1,
 }
 
 
@@ -99,12 +99,12 @@ def test_retrieve_and_cache_frame_hit(mock_retrieve):
 
 
 @patch("app.dicom_client.retrieve_rendered_frame", return_value=FAKE_JPEG)
-def test_frame_index_offset(mock_retrieve):
-    """frame_index 0 must map to WADO-RS frame=1 (1-based)."""
+def test_frame_index_is_the_dicomweb_frame_number(mock_retrieve):
+    """Both count from 1, so the reference must reach the PACS unchanged."""
     from app.dicom_client import retrieve_and_cache_frame
 
-    ref = {**IMAGE_REF, "frame_index": 2}
+    ref = {**IMAGE_REF, "frame_index": 3}
     retrieve_and_cache_frame(ref)
 
     _, _, _, frame_arg = mock_retrieve.call_args[0]
-    assert frame_arg == 3  # 0-based index 2 → 1-based frame 3
+    assert frame_arg == 3

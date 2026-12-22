@@ -201,6 +201,8 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
 }
 ```
 
+`frame_index` zählt ab 1, wie die Frame-Nummer in der DICOMweb-URL.
+
 ## InferenceQueueResponse
 
 ```json

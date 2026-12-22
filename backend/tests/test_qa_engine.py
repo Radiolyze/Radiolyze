@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.models import QARule
-from app.qa_engine import detect_critical_findings, evaluate_rules
+from app.qa_engine import evaluate_rules
 
 
 def _make_rule(
@@ -132,39 +132,3 @@ class TestScoring:
         )
         _, _, _, score = evaluate_rules([rule], "", "")
         assert score == 0.0
-
-
-class TestCriticalFindings:
-    def test_detect_pneumothorax_german(self):
-        results = detect_critical_findings("Pneumothorax rechts", "")
-        assert any(r["finding_type"] == "Pneumothorax" for r in results)
-
-    def test_detect_stroke_english(self):
-        results = detect_critical_findings("Acute stroke detected", "")
-        assert any(r["finding_type"] == "Stroke" for r in results)
-
-    def test_detect_from_impression(self):
-        results = detect_critical_findings("", "Lungenembolie nicht ausgeschlossen")
-        assert any(r["finding_type"] == "Lungenembolie" for r in results)
-
-    def test_no_critical_findings(self):
-        results = detect_critical_findings("Normalbefund", "Unauffällig")
-        assert results == []
-
-    def test_custom_rule_detection(self):
-        rule = _make_rule(
-            "critical_finding", {"keyword": "fraktur"}, name="Fraktur", severity="critical"
-        )
-        results = detect_critical_findings("Fraktur des Femurs", "", rules=[rule])
-        assert any(r["finding_type"] == "Fraktur" for r in results)
-
-    def test_no_duplicate_when_rule_and_default_match(self):
-        rule = _make_rule(
-            "critical_finding",
-            {"keyword": "pneumothorax"},
-            name="Custom Pneumothorax",
-            severity="critical",
-        )
-        results = detect_critical_findings("Pneumothorax rechts", "", rules=[rule])
-        pneumothorax_matches = [r for r in results if "pneumothorax" in r["matched_text"].lower()]
-        assert len(pneumothorax_matches) == 1

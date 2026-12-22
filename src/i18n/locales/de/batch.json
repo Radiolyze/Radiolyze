@@ -67,7 +67,9 @@
     "confirmExport": "Möchten Sie {{count}} Befunde exportieren?",
     "processing": "Verarbeite {{current}} von {{total}}...",
     "completed": "{{count}} Befunde erfolgreich verarbeitet",
-    "failed": "{{count}} Befunde fehlgeschlagen"
+    "failed": "{{count}} Befunde fehlgeschlagen",
+    "refused_one": "{{count}} Bericht wurde nicht unterschrieben. Öffnen Sie ihn: Eine Prüfung ist fehlgeschlagen oder ein kritischer Befund ist nicht bestätigt.",
+    "refused_other": "{{count}} Berichte wurden nicht unterschrieben. Öffnen Sie sie: Eine Prüfung ist fehlgeschlagen oder ein kritischer Befund ist nicht bestätigt."
   },
   "empty": {
     "title": "Keine Befunde",

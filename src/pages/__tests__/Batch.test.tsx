@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import "@/i18n";
 import { AUTH_USER_KEY } from "@/lib/authStorage";
+import { toast } from "sonner";
+import { ApiError } from "@/services/apiClient";
 import { reportClient, type ReportResponsePayload } from "@/services/reportClient";
 import Batch from "../Batch";
 
@@ -81,6 +83,17 @@ describe("Batch — approving several reports", () => {
     await waitFor(() => expect(finalizeReport).toHaveBeenCalledTimes(1));
     expect(finalizeReport).toHaveBeenCalledWith("opened", "dr.doe", "v2");
     await waitFor(() => expect(screen.getAllByText("Finalized").length).toBeGreaterThan(0));
+  });
+
+  it("says why the backend refused to sign one", async () => {
+    finalizeReport.mockRejectedValue(new ApiError("critical finding", 422));
+    await renderBatch();
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("button", { name: /^Approve/ }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^1 report was not signed/)),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("does not sign what a filter hides, because the dialog does not show it either", async () => {

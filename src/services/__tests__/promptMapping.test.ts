@@ -92,6 +92,7 @@ describe("mapPromptListResponse", () => {
         system: ["a"],
         summary: ["b", "c"],
         impression: [],
+        comparison: [],
       },
       prompts: [
         { prompt_type: "system", name: "sys" },
@@ -107,6 +108,7 @@ describe("mapPromptListResponse", () => {
       system: ["a"],
       summary: ["b", "c"],
       impression: [],
+      comparison: [],
     });
     expect(result.prompts).toHaveLength(2);
     expect(result.prompts[0].name).toBe("sys");
@@ -118,7 +120,12 @@ describe("mapPromptListResponse", () => {
 
     expect(result.editable).toBe(false);
     expect(result.maxLength).toBe(4000);
-    expect(result.allowedVariables).toEqual({ system: [], summary: [], impression: [] });
+    expect(result.allowedVariables).toEqual({
+      system: [],
+      summary: [],
+      impression: [],
+      comparison: [],
+    });
     expect(result.prompts).toEqual([]);
   });
 

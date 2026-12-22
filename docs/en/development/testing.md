@@ -245,7 +245,6 @@ These need real pixel data or services the mocked harness deliberately doesn't s
 | Test scenario | Why | What it needs |
 |---|---|---|
 | DICOM viewer: scroll a stack, window/level | Core viewing UX | Seeded Orthanc with real DICOM |
-| Critical finding alert appears | Safety-critical | Inference output with a critical label |
 | Keyboard shortcut `Ctrl+Enter` opens approval dialog | Core UX | — |
 | Batch queue: approve → auto-advance to next study | Batch workflow | — |
 

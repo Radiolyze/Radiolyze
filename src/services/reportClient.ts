@@ -33,6 +33,18 @@ export interface ReportAddendumResponsePayload {
   created_at: string;
 }
 
+/** A finding in the saved text that somebody has to know about at once. */
+export interface CriticalAlert {
+  id: string;
+  report_id: string;
+  finding_type: string;
+  severity: string;
+  matched_text?: string | null;
+  notified_at: string;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
+}
+
 export interface ReportResponsePayload {
   id: string;
   /** Hash of the report's text; send it back as `If-Match`. */
@@ -137,6 +149,21 @@ export const reportClient = {
   /** Tell the backend that this version of the text is on screen. */
   async recordView(reportId: string, version: string): Promise<void> {
     await apiClient.post(`${REPORTS_ENDPOINT}/${reportId}/views`, { version });
+  },
+  /** Have the saved text checked. Answers with all alerts of the report. */
+  async checkCriticalFindings(reportId: string): Promise<CriticalAlert[]> {
+    return apiClient.post<CriticalAlert[]>(`${REPORTS_ENDPOINT}/${reportId}/check-critical`);
+  },
+  /** The backend takes the name from the session; `name` only counts without one. */
+  async acknowledgeCriticalAlert(
+    reportId: string,
+    alertId: string,
+    name?: string,
+  ): Promise<CriticalAlert> {
+    return apiClient.patch<CriticalAlert>(
+      `${REPORTS_ENDPOINT}/${reportId}/critical-alerts/${alertId}/acknowledge`,
+      { acknowledgedBy: name },
+    );
   },
   /**
    * Sign the saved report. The backend takes the signer from the session;

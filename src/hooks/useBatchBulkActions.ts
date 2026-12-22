@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { ApiError } from "@/services/apiClient";
 import { reportClient, type ReportResponsePayload } from "@/services/reportClient";
 import { logger } from "@/lib/logger";
 import type { BatchReport } from "@/hooks/useBatchReports";
@@ -34,6 +35,7 @@ export function useBatchBulkActions({
 
       let processed = 0;
       let failed = 0;
+      let refused = 0;
 
       for (const { id, version } of approvable) {
         try {
@@ -42,7 +44,8 @@ export function useBatchBulkActions({
           updateReport(id, await reportClient.finalizeReport(id, signature, version));
         } catch (error) {
           logger.warn("Failed to finalize report", error);
-          failed++;
+          if (error instanceof ApiError && error.status === 422) refused++;
+          else failed++;
         } finally {
           processed++;
           setProcessProgress((processed / approvable.length) * 100);
@@ -53,8 +56,12 @@ export function useBatchBulkActions({
       setProcessProgress(0);
       setSelectedIds(new Set());
 
-      if (processed > failed) {
-        toast.success(t("bulk.completed", { count: processed - failed }));
+      const signed = processed - failed - refused;
+      if (signed > 0) {
+        toast.success(t("bulk.completed", { count: signed }));
+      }
+      if (refused > 0) {
+        toast.error(t("bulk.refused", { count: refused }));
       }
       if (failed > 0) {
         toast.error(t("bulk.failed", { count: failed }));
