@@ -26,6 +26,13 @@ export interface ReportPayload {
   approved_by: string | null;
   qa_status: string;
   qa_warnings: string[];
+  addenda?: {
+    id: string;
+    report_id: string;
+    text: string;
+    author_name: string;
+    created_at: string;
+  }[];
 }
 
 /** DICOM JSON: a tag entry is `{ vr, Value: [...] }`. */
