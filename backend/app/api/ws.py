@@ -8,7 +8,9 @@ import os
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from ..auth import AUTH_COOKIE_NAME, decode_access_token
+from ..auth import AUTH_COOKIE_NAME
+from ..db import SessionLocal
+from ..deps import user_from_token
 from ..ws_manager import manager
 
 router = APIRouter()
@@ -28,14 +30,19 @@ WS_CLOSE_IDLE_TIMEOUT = 4408
 
 
 def _authenticate_ws(token: str | None) -> str | None:
-    """Validate a JWT token and return the user_id, or None if invalid."""
+    """Validate a session token and return the user_id, or None if invalid.
+
+    Checks the account as well as the signature: a deactivated user or one
+    whose password was changed must not keep receiving events.
+    """
     if not token:
         return None
+    db = SessionLocal()
     try:
-        payload = decode_access_token(token)
-        return payload.get("sub")
-    except Exception:
-        return None
+        user = user_from_token(db, token)
+        return user.id if user is not None and user.is_active else None
+    finally:
+        db.close()
 
 
 def _env_seconds(name: str, default: float) -> float:
@@ -96,7 +103,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str | None = None) -> 
     if token and query_token is None:
         logger.warning("Rejected WS `?token=` query param: WS_ALLOW_QUERY_TOKEN is off")
 
-    user_id = _authenticate_ws(cookie_token or query_token)
+    user_id = await asyncio.to_thread(_authenticate_ws, cookie_token or query_token)
 
     if auth_required and not user_id:
         await websocket.close(code=4401, reason="Authentication required")

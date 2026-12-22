@@ -134,9 +134,7 @@ def test_session_check_is_not_rate_limited(client):
     """The proxy asks once per DICOM frame; a CT series exceeds any sane limit."""
     from app.main import RATE_LIMIT_DEFAULT
 
-    codes = {
-        client.get("/api/v1/auth/session").status_code for _ in range(RATE_LIMIT_DEFAULT + 20)
-    }
+    codes = {client.get("/api/v1/auth/session").status_code for _ in range(RATE_LIMIT_DEFAULT + 20)}
     assert codes == {204}
 
 

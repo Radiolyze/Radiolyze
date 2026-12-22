@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 from sqlalchemy.orm import Session
 
+from ..audit import add_audit_event
 from ..auth import (
     clear_auth_cookie,
-    create_access_token,
+    create_user_token,
     hash_password,
     set_auth_cookie,
+    validate_new_password,
     verify_password,
 )
-from ..deps import get_current_user, get_db
+from ..deps import get_current_user, get_db, require_admin
 from ..models import User
 from ..utils.time import IsoDateTime, utc_now
 
 router = APIRouter()
+
+NewPassword = Annotated[str, AfterValidator(validate_new_password)]
 
 
 class LoginRequest(BaseModel):
@@ -43,8 +49,30 @@ class UserResponse(BaseModel):
 
 class UserCreateRequest(BaseModel):
     username: str
-    password: str
+    password: NewPassword
     role: str = "radiologist"
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: NewPassword
+
+
+class UserUpdateRequest(BaseModel):
+    """Both fields are optional; only the ones sent are changed."""
+
+    password: NewPassword | None = None
+    is_active: bool | None = None
+
+
+def _to_response(user: User) -> UserResponse:
+    return UserResponse(
+        id=user.id,
+        username=user.username,
+        role=user.role,
+        is_active=user.is_active,
+        created_at=user.created_at,
+    )
 
 
 @router.post("/api/v1/auth/login", response_model=LoginResponse)
@@ -56,8 +84,7 @@ def login(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
-    token = create_access_token({"sub": user.id, "username": user.username, "role": user.role})
-    set_auth_cookie(response, token)
+    set_auth_cookie(response, create_user_token(user))
     return LoginResponse(user_id=user.id, username=user.username, role=user.role)
 
 
@@ -69,13 +96,7 @@ def logout(response: Response) -> dict[str, bool]:
 
 @router.get("/api/v1/auth/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
-    return UserResponse(
-        id=current_user.id,
-        username=current_user.username,
-        role=current_user.role,
-        is_active=current_user.is_active,
-        created_at=current_user.created_at,
-    )
+    return _to_response(current_user)
 
 
 @router.get("/api/v1/auth/session", status_code=status.HTTP_204_NO_CONTENT)
@@ -110,10 +131,77 @@ def create_user(
     db.add(user)
     db.commit()
     db.refresh(user)
-    return UserResponse(
-        id=user.id,
-        username=user.username,
-        role=user.role,
-        is_active=user.is_active,
-        created_at=user.created_at,
+    return _to_response(user)
+
+
+@router.post("/api/v1/auth/me/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_own_password(
+    payload: PasswordChangeRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
+) -> None:
+    """Change the caller's password and end every other session they have open."""
+    if current_user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    if not verify_password(payload.current_password, current_user.password_hash):
+        # Not 401: the session is fine, and clients treat 401 as "logged out".
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    current_user.password_hash = hash_password(payload.new_password)
+    add_audit_event(
+        db,
+        event_type="user_password_changed",
+        actor_id=current_user.id,
+        metadata={"user_id": current_user.id},
+        source="api",
     )
+    db.commit()
+    db.refresh(current_user)
+    # The old cookie died with the old password; keep this session going.
+    set_auth_cookie(response, create_user_token(current_user))
+
+
+@router.get("/api/v1/auth/users", response_model=list[UserResponse])
+def list_users(_: None = require_admin, db: Session = Depends(get_db)) -> list[UserResponse]:
+    return [_to_response(user) for user in db.query(User).order_by(User.username).all()]
+
+
+@router.patch("/api/v1/auth/users/{user_id}", response_model=UserResponse)
+def update_user(
+    user_id: str,
+    payload: UserUpdateRequest,
+    _: None = require_admin,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
+) -> UserResponse:
+    """Reset a user's password and/or (de)activate the account.
+
+    Either one takes effect immediately, sessions that are already open
+    included.
+    """
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    actor_id = current_user.id if current_user is not None else None
+    events: list[str] = []
+    if payload.is_active is not None and payload.is_active != user.is_active:
+        # Whoever is calling is an active admin, so refusing self-deactivation
+        # is enough to never end up without one.
+        if user.id == actor_id:
+            raise HTTPException(status_code=409, detail="You cannot deactivate your own account")
+        user.is_active = payload.is_active
+        events.append("user_activated" if payload.is_active else "user_deactivated")
+    if payload.password is not None:
+        user.password_hash = hash_password(payload.password)
+        events.append("user_password_reset")
+    for event_type in events:
+        add_audit_event(
+            db,
+            event_type=event_type,
+            actor_id=actor_id,
+            metadata={"user_id": user.id},
+            source="api",
+        )
+    db.commit()
+    db.refresh(user)
+    return _to_response(user)

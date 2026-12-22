@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hmac
+import os
 from collections.abc import Iterator
 from typing import Any
 
@@ -7,8 +9,9 @@ from fastapi import Cookie, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from .auth import AUTH_COOKIE_NAME
+from .auth import AUTH_COOKIE_NAME, decode_access_token, password_fingerprint
 from .db import SessionLocal
+from .models import User
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -19,6 +22,26 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def user_from_token(db: Session, token: str) -> User | None:
+    """Return the user a session token belongs to, or None if it is not valid.
+
+    Does not look at ``is_active``; callers decide how to answer for a disabled
+    account. Shared by the HTTP dependency and the WebSocket handshake, so a
+    revoked session cannot live on in one of them.
+    """
+    try:
+        payload = decode_access_token(token)
+    except Exception:
+        return None
+    user = db.query(User).filter(User.id == payload.get("sub", "")).first()
+    if user is None:
+        return None
+    expected = password_fingerprint(user.password_hash)
+    if not hmac.compare_digest(str(payload.get("pwf", "")).encode(), expected.encode()):
+        return None
+    return user
 
 
 def get_current_user(
@@ -36,11 +59,6 @@ def get_current_user(
     If AUTH_REQUIRED is not set to 'true', returns None to allow
     unauthenticated access during development.
     """
-    import os
-
-    from .auth import decode_access_token
-    from .models import User
-
     auth_required = os.getenv("AUTH_REQUIRED", "true").lower() == "true"
 
     token = auth_cookie or (credentials.credentials if credentials else None)
@@ -52,15 +70,9 @@ def get_current_user(
             )
         return None
 
-    try:
-        payload = decode_access_token(token)
-        user_id: str = payload.get("sub", "")
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-
-    user = db.query(User).filter(User.id == user_id).first()
+    user = user_from_token(db, token)
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
     return user
@@ -90,7 +102,6 @@ def require_role(*roles: str) -> Any:
     Annotating it ``Callable`` -- which it is not; ``params.Depends`` has no
     ``__call__`` -- made every one of those defaults a type error.
     """
-    import os
 
     def _check(user=Depends(get_current_user)) -> None:
         auth_required = os.getenv("AUTH_REQUIRED", "true").lower() == "true"

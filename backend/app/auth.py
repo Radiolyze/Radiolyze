@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import os
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import bcrypt
 import jwt
 from fastapi import Response
+
+if TYPE_CHECKING:
+    from .models import User
 
 _DEV_SECRET = "medgemma-dev-secret-change-in-production"
 
@@ -20,6 +25,10 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "480"))
 # by the browser's cookie jar, not by page scripts, which closes off XSS
 # token exfiltration.
 AUTH_COOKIE_NAME = "radiolyze_token"
+
+# bcrypt only takes 72 bytes; the library raises on anything longer.
+PASSWORD_MAX_BYTES = 72
+PASSWORD_MIN_LENGTH = 12
 
 _logger = logging.getLogger(__name__)
 
@@ -68,7 +77,18 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
+def validate_new_password(password: str) -> str:
+    """Return ``password`` if it may be set, raise ``ValueError`` otherwise."""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        raise ValueError(f"Password must be at least {PASSWORD_MIN_LENGTH} characters long")
+    if len(password.encode("utf-8")) > PASSWORD_MAX_BYTES:
+        raise ValueError(f"Password must not exceed {PASSWORD_MAX_BYTES} bytes")
+    return password
+
+
 def verify_password(plain: str, hashed: str) -> bool:
+    if len(plain.encode("utf-8")) > PASSWORD_MAX_BYTES:
+        return False
     return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
 
 
@@ -77,6 +97,28 @@ def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = 
     expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def password_fingerprint(password_hash: str) -> str:
+    """Short keyed digest that ties a token to the password it was issued for.
+
+    Carried in the token as ``pwf`` and compared on every request, so changing
+    a password ends all sessions opened with the old one. Keyed with the JWT
+    secret, so the claim says nothing about the hash to whoever reads it.
+    """
+    return hmac.new(SECRET_KEY.encode(), password_hash.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def create_user_token(user: User) -> str:
+    """Issue the session token for ``user``."""
+    return create_access_token(
+        {
+            "sub": user.id,
+            "username": user.username,
+            "role": user.role,
+            "pwf": password_fingerprint(user.password_hash),
+        }
+    )
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
