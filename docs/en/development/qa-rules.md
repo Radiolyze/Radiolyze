@@ -43,7 +43,7 @@ class QARule(Base):
 | `max_length` | Text must not exceed N characters | `max_length`, `target`, `message` |
 | `regex_match` | Text must match a regex pattern | `pattern`, `target`, `message` |
 | `field_present` | Field must not be empty | `target`, `message` |
-| `critical_finding` | Keyword triggers a critical finding alert | `keyword`, `finding_type` |
+| `critical_finding` | Keyword triggers a critical finding alert named after the rule | `keyword` |
 
 **`target` values:**
 - `"findings"` — evaluates `findings_text`
@@ -158,11 +158,10 @@ docker compose exec postgres psql -U postgres radiolyze \
 ```json
 {
   "rule_type": "critical_finding",
-  "name": "Tension pneumothorax alert",
+  "name": "Spinal cord compression",
   "severity": "critical",
   "config_json": {
-    "keyword": "tension pneumothorax",
-    "finding_type": "Tension Pneumothorax"
+    "keyword": "spinal cord compression"
   }
 }
 ```
@@ -171,22 +170,24 @@ docker compose exec postgres psql -U postgres radiolyze \
 
 ## Critical Finding Detection
 
-The QA engine has a separate function, `detect_critical_findings()`, that scans both findings and impression text for keywords indicating findings that require immediate communication to the referring physician.
+`detect_critical_findings()` in `backend/app/critical_findings.py` looks for findings in the saved findings and impression text that somebody has to know about at once. Always active, each with its common German and English synonyms:
 
-**Default critical finding keywords** (hardcoded in `qa_engine.py`, always active):
-
-| Keyword | Finding type |
+| Finding type (German / English) | Also recognised, for example |
 |---|---|
-| `pneumothorax` | Pneumothorax |
-| `tension pneumothorax` / `spannungspneumothorax` | Tension Pneumothorax |
-| `pulmonary embolism` / `lungenembolie` | Pulmonary Embolism |
-| `aortic dissection` / `aortendissektion` | Aortic Dissection |
-| `intracranial hemorrhage` / `intrakranielle blutung` | Intracranial Hemorrhage |
-| `stroke` / `schlaganfall` | Stroke |
-| `pericardial effusion` / `perikarderguss` | Pericardial Effusion |
-| `free air` / `freie luft` | Free Abdominal Air |
+| Spannungspneumothorax / Tension Pneumothorax | |
+| Pneumothorax | `PTX`, Hämatopneumothorax |
+| Lungenembolie / Pulmonary Embolism | Lungenarterienembolie, `LAE`, saddle embolus |
+| Aortendissektion / Aortic Dissection | Typ-A-Dissektion, aortic rupture |
+| Intrakranielle Blutung / Intracranial Hemorrhage | Hirnblutung, Subarachnoidalblutung, subdural hematoma, `SAB`, `SAH`, `ICB`, `ICH` |
+| Schlaganfall / Stroke | Mediainfarkt, ischämischer Insult, cerebral infarction |
+| Perikarderguss / Pericardial Effusion | Herzbeuteltamponade, cardiac tamponade |
+| Freie abdominelle Luft / Free Abdominal Air | Pneumoperitoneum, Hohlorganperforation |
 
-Additional critical finding patterns can be added via the `qa_rules` table with `rule_type = "critical_finding"`. DB-configured rules are checked first; default patterns cover any keyword not already matched by a DB rule.
+**Negation.** "Kein Pneumothorax", "no effusion or pneumothorax" and "Pneumothorax ausgeschlossen" raise no alert. Every doubt does: "nicht auszuschließen", "no large pneumothorax", "keine Zunahme des Pneumothorax". Old and suspected findings count as well. This is a word list, not an understanding of the text: a finding in other words is missed, and `PE` is not recognised because it is ambiguous.
+
+**Alerts.** The text is checked when a report is opened, after every save and again when it is signed. A finding type is reported once per report. An open alert disappears when the corrected text no longer has the finding. A report with an open alert cannot be signed (422). Whoever is logged in acknowledges it. The audit log records `critical_finding_detected`, `critical_finding_withdrawn` and `critical_finding_acknowledged`. **Nobody is notified**: informing the referring physician stays with the radiologist.
+
+Further findings can be added in the `qa_rules` table with `rule_type = "critical_finding"`. They are checked first, with the same negation rules.
 
 ---
 

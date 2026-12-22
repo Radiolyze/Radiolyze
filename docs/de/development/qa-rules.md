@@ -41,7 +41,7 @@ class QARule(Base):
 | `max_length` | Text darf N Zeichen nicht überschreiten | `max_length`, `target`, `message` |
 | `regex_match` | Text muss Regex-Muster entsprechen | `pattern`, `target`, `message` |
 | `field_present` | Feld darf nicht leer sein | `target`, `message` |
-| `critical_finding` | Keyword löst Kritischer-Befund-Alarm aus | `keyword`, `finding_type` |
+| `critical_finding` | Keyword löst eine Warnung mit dem Namen der Regel aus | `keyword` |
 
 **`target`-Werte:** `"findings"` oder `"impression"`
 
@@ -122,22 +122,24 @@ docker compose exec postgres psql -U postgres radiolyze \
 
 ## Kritische Befunde
 
-Die Funktion `detect_critical_findings()` scannt Befund- und Impressionstext auf Keywords, die sofortige Kommunikation mit dem überweisenden Arzt erfordern.
+`detect_critical_findings()` in `backend/app/critical_findings.py` sucht im gespeicherten Befund- und Beurteilungstext nach Befunden, von denen sofort jemand wissen muss. Immer aktiv, jeweils mit den gängigen deutschen und englischen Synonymen:
 
-**Standard-Kritische-Befund-Keywords** (immer aktiv, hardcodiert):
-
-| Keyword | Befundtyp |
+| Befundtyp (deutsch / englisch) | Wird auch erkannt, zum Beispiel |
 |---|---|
-| `pneumothorax` | Pneumothorax |
-| `spannungspneumothorax` | Spannungspneumothorax |
-| `lungenembolie` | Lungenembolie |
-| `aortendissektion` | Aortendissektion |
-| `intrakranielle blutung` | Intrakranielle Blutung |
-| `schlaganfall` | Schlaganfall |
-| `perikarderguss` | Perikarderguss |
-| `freie luft` | Freie abdominelle Luft |
+| Spannungspneumothorax / Tension Pneumothorax | |
+| Pneumothorax | `PTX`, Hämatopneumothorax |
+| Lungenembolie / Pulmonary Embolism | Lungenarterienembolie, `LAE`, saddle embolus |
+| Aortendissektion / Aortic Dissection | Typ-A-Dissektion, aortic rupture |
+| Intrakranielle Blutung / Intracranial Hemorrhage | Hirnblutung, Subarachnoidalblutung, subdural hematoma, `SAB`, `SAH`, `ICB`, `ICH` |
+| Schlaganfall / Stroke | Mediainfarkt, ischämischer Insult, cerebral infarction |
+| Perikarderguss / Pericardial Effusion | Herzbeuteltamponade, cardiac tamponade |
+| Freie abdominelle Luft / Free Abdominal Air | Pneumoperitoneum, Hohlorganperforation |
 
-Zusätzliche kritische Befundmuster via `qa_rules`-Tabelle mit `rule_type = "critical_finding"` hinzufügbar.
+**Verneinung.** „Kein Pneumothorax“, „no effusion or pneumothorax“ und „Pneumothorax ausgeschlossen“ lösen keine Warnung aus. Jeder Zweifel schon: „nicht auszuschließen“, „kein großer Pneumothorax“, „keine Zunahme des Pneumothorax“. Auch alte und vermutete Befunde zählen. Das ist eine Wortliste, kein Textverständnis: Ein anders formulierter Befund wird übersehen, und `PE` wird nicht erkannt, weil es mehrdeutig ist.
+
+**Warnungen.** Geprüft wird beim Öffnen eines Berichts, nach jedem Speichern und noch einmal beim Unterschreiben. Ein Befundtyp wird pro Bericht einmal gemeldet. Eine offene Warnung verschwindet, wenn der korrigierte Text den Befund nicht mehr enthält. Ein Bericht mit offener Warnung kann nicht unterschrieben werden (422). Bestätigt wird als angemeldete Person. Das Audit-Log hält `critical_finding_detected`, `critical_finding_withdrawn` und `critical_finding_acknowledged` fest. **Es wird niemand benachrichtigt**: Die zuweisende Praxis oder Station zu informieren bleibt Aufgabe der befundenden Person.
+
+Weitere Befunde lassen sich in der Tabelle `qa_rules` mit `rule_type = "critical_finding"` ergänzen. Sie werden zuerst geprüft, mit denselben Regeln für Verneinungen.
 
 ---
 

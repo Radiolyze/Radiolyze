@@ -72,7 +72,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 - Sign-off; sets status to `finalized`. The text can no longer be changed afterwards
 - The logged-in user signs. `approvedBy`/`signature` only count with `AUTH_REQUIRED=false`
-- Runs the QA checks on the saved text. `422` if a check fails or findings or impression are empty
+- Runs the QA checks on the saved text. `422` if a check fails, findings or impression are empty, or a critical finding is not acknowledged
 - Send `If-Match` with the version you showed the user, so that they sign that text or nothing (`409`)
 - `409` as well if the logged-in user has not opened this version (see `views`). Not checked with `AUTH_REQUIRED=false`
 
@@ -114,7 +114,8 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/{report_id}/check-critical`
 
-- Check for critical findings, create alerts
+- Check the saved text for critical findings and bring the alerts in line with it: new findings get one, open alerts the text no longer has are dropped. Can be repeated; a signed report keeps the alerts it has
+- Answers with all alerts of the report
 
 `GET /api/v1/reports/{report_id}/critical-alerts`
 
@@ -122,7 +123,8 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `PATCH /api/v1/reports/{report_id}/critical-alerts/{alert_id}/acknowledge`
 
-- Acknowledge an alert
+- Acknowledge an alert. The logged-in user does; `acknowledgedBy` only counts with `AUTH_REQUIRED=false`
+- `409` if it already is
 
 `POST /api/v1/reports/{report_id}/request-review`
 

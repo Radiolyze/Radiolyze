@@ -72,7 +72,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 - Freigabe, Status `finalized`. Der Text laesst sich danach nicht mehr aendern
 - Es unterschreibt der angemeldete Benutzer. `approvedBy`/`signature` zaehlen nur bei `AUTH_REQUIRED=false`
-- Prueft den gespeicherten Text mit den QA-Regeln. `422`, wenn eine Pruefung fehlschlaegt oder Befund oder Beurteilung leer sind
+- Prueft den gespeicherten Text mit den QA-Regeln. `422`, wenn eine Pruefung fehlschlaegt, Befund oder Beurteilung leer sind oder ein kritischer Befund nicht quittiert ist
 - `If-Match` mit der angezeigten Version mitsenden: dann wird genau dieser Text unterschrieben oder keiner (`409`)
 - `409` auch, wenn der angemeldete Benutzer diese Version nicht geoeffnet hatte (siehe `views`). Entfaellt bei `AUTH_REQUIRED=false`
 
@@ -114,7 +114,8 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/{report_id}/check-critical`
 
-- Kritische Befunde pruefen, Alerts anlegen
+- Prueft den gespeicherten Text auf kritische Befunde und gleicht die Alerts an: neue Befunde bekommen einen, offene Alerts ohne Befund im Text entfallen. Wiederholbar; ein unterschriebener Bericht behaelt seine Alerts
+- Antwortet mit allen Alerts des Berichts
 
 `GET /api/v1/reports/{report_id}/critical-alerts`
 
@@ -122,7 +123,8 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `PATCH /api/v1/reports/{report_id}/critical-alerts/{alert_id}/acknowledge`
 
-- Alert quittieren
+- Alert quittieren. Es zaehlt der angemeldete Benutzer; `acknowledgedBy` nur bei `AUTH_REQUIRED=false`
+- `409`, wenn er schon quittiert ist
 
 `POST /api/v1/reports/{report_id}/request-review`
 
