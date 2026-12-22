@@ -34,6 +34,7 @@ def _build_volume_prompt(
     total_count: int,
     slice_thickness: float | None,
     pixel_spacing: list[float] | None,
+    slice_order: str | None = None,
 ) -> str:
     spacing_str = ""
     if pixel_spacing and len(pixel_spacing) >= 2:
@@ -47,7 +48,8 @@ def _build_volume_prompt(
         f"Task: Interpret the {modality} volume below.\n"
         f"Volume: {selected_count} axial slices sampled from {total_count} total"
         f"{thickness_str}{spacing_str}, window={window_preset}.\n"
-        "The slices are presented in superior→inferior order; each image is\n"
+        f"{f'The slices are presented in {slice_order} order. ' if slice_order else ''}"
+        "Each image is\n"
         "indexed starting at 1 (use the index for evidence_indices).\n"
         "If findings text is provided, align with it and correct only obvious conflicts.\n"
         "If findings text is empty, rely solely on the images.\n"
@@ -60,6 +62,15 @@ def _build_volume_prompt(
         "Return only valid JSON. No markdown or code fences.\n\n"
         f"Findings (optional):\n{(findings_text or '').strip()}"
     )
+
+
+def _slice_order(slices: list[Any]) -> str | None:
+    """Direction of the slices along the body axis, if their positions tell."""
+    z = [item.get("z_position") for item in slices if isinstance(item, dict)]
+    known = [value for value in z if isinstance(value, (int, float))]
+    if len(known) < 2 or len(known) < len(z) or known[0] == known[-1]:
+        return None
+    return "inferior→superior" if known[0] < known[-1] else "superior→inferior"
 
 
 def generate_volume_inference_summary(
@@ -128,6 +139,7 @@ def generate_volume_inference_summary(
             total_count=int(preprocess.get("total_count", len(image_urls))),
             slice_thickness=preprocess.get("slice_thickness"),
             pixel_spacing=preprocess.get("pixel_spacing"),
+            slice_order=_slice_order(slices),
         )
         raw_text = vllm_client._vllm_chat_completion(
             prompt_text,

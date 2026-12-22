@@ -322,3 +322,28 @@ def test_localize_anatomy_mode_defaults_the_category(monkeypatch) -> None:
         )
 
     assert [f["category"] for f in findings] == ["anatomical"]
+
+
+@pytest.mark.parametrize(
+    ("positions", "expected"),
+    [
+        ([10.0, 12.0, 14.0], "inferior→superior order"),
+        ([14.0, 12.0, 10.0], "superior→inferior order"),
+        ([10.0, 10.0], None),
+        ([10.0, None], None),
+    ],
+)
+def test_volume_prompt_names_the_real_slice_order(positions, expected) -> None:
+    from app.inference_clients.volume import _build_volume_prompt, _slice_order
+
+    prompt = _build_volume_prompt(
+        None,
+        modality="CT",
+        window_preset="lung",
+        selected_count=len(positions),
+        total_count=len(positions),
+        slice_thickness=None,
+        pixel_spacing=None,
+        slice_order=_slice_order([{"z_position": z} for z in positions]),
+    )
+    assert expected in prompt if expected else "→" not in prompt
