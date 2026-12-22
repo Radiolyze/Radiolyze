@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Download, Search, Send, Trash2 } from "lucide-react";
+import { Download, Search, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -44,7 +44,6 @@ interface BatchFilterBarProps {
   processProgress: number;
   onBulkApprove: (signature: string) => void;
   onBulkExport: () => void;
-  onBulkDelete: () => void;
 }
 
 const ALL_STATUSES: ReportStatus[] = ["pending", "in_progress", "draft", "approved", "finalized"];
@@ -64,7 +63,6 @@ export function BatchFilterBar({
   processProgress,
   onBulkApprove,
   onBulkExport,
-  onBulkDelete,
 }: BatchFilterBarProps) {
   const { t } = useTranslation("batch");
   const { t: tCommon } = useTranslation("common");
@@ -169,32 +167,6 @@ export function BatchFilterBar({
                 <Download className="h-4 w-4 mr-1" />
                 {tCommon("actions.export")}
               </Button>
-
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="outline" size="sm" className="text-destructive">
-                    <Trash2 className="h-4 w-4 mr-1" />
-                    {tCommon("actions.delete")}
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>{tCommon("actions.delete")}?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {t("bulk.deleteConfirm", { count: selectedCount })}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>{tCommon("actions.cancel")}</AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={onBulkDelete}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      {tCommon("actions.delete")}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
             </div>
           )}
         </div>

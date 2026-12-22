@@ -41,7 +41,7 @@ export default function Batch() {
     unopenedCount,
   } = useBatchSelection(filteredReports);
 
-  const { isProcessing, processProgress, handleBulkApprove, handleBulkExport, handleBulkDelete } =
+  const { isProcessing, processProgress, handleBulkApprove, handleBulkExport } =
     useBatchBulkActions({ approvable, selectedIds, updateReport, setSelectedIds });
 
   const hasActiveFilters =
@@ -101,7 +101,6 @@ export default function Batch() {
           processProgress={processProgress}
           onBulkApprove={handleBulkApprove}
           onBulkExport={handleBulkExport}
-          onBulkDelete={handleBulkDelete}
         />
 
         <Card>
