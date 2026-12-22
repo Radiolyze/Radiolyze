@@ -156,7 +156,8 @@
     "schemaError": "Schema-Fehler: {{error}}",
     "promptSystem": "Prompt (System)",
     "promptTask": "Prompt (Task)",
-    "evidenceMissing": "Evidenz fehlt"
+    "evidenceMissing": "Evidenz fehlt",
+    "mockResult": "Demo-Text, kein KI-Ergebnis. Er wurde nicht aus diesen Bildern erzeugt und darf nicht in den Befund."
   },
   "priorComparison": {
     "title": "Vorbefund vergleichen",

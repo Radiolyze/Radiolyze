@@ -34,9 +34,8 @@ def _required_str(payload: dict[str, Any], key: str) -> str:
     The API schemas that enqueue these jobs declare the DICOM UIDs as required with
     ``min_length=1``, but the payload arrives here as a plain dict, so a job replayed or
     enqueued by hand can carry ``None``. That used to travel several layers down into
-    ``preprocess_for_medgemma``, where the segmenter call fails and the broad ``except``
-    turns it into a mock summary recorded as a successful inference. Fail here instead,
-    naming the key.
+    ``preprocess_for_medgemma``, where it fails as an unrelated-looking segmenter error.
+    Fail here instead, naming the key.
     """
     value = payload.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -373,7 +372,7 @@ def run_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
             study_id=study_id,
             metadata={
                 "job_id": job.id,
-                "model_version": requested_model_version,
+                "model_version": resolved_model,
                 "requested_model": requested_model_version,
                 "resolved_model": resolved_model,
                 "input_hash": input_hash,
@@ -518,7 +517,8 @@ def run_localize_job(payload: dict[str, Any]) -> dict[str, Any]:
             metadata={
                 "job_id": job.id,
                 "job_type": "localize",
-                "model_version": requested_model_version,
+                "model_version": resolved_model,
+                "requested_model": requested_model_version,
                 "findings_count": len(findings),
                 "image_ref": image_ref,
             },
@@ -651,7 +651,8 @@ def run_volume_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
             metadata={
                 "job_id": job.id,
                 "job_type": "volume_inference",
-                "model_version": requested_model_version,
+                "model_version": resolved_model,
+                "requested_model": requested_model_version,
                 "resolved_model": resolved_model,
                 "study_uid": study_uid,
                 "series_uid": series_uid,
@@ -804,7 +805,8 @@ def run_comparison_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
             metadata={
                 "job_id": job.id,
                 "job_type": "comparison_inference",
-                "model_version": requested_model_version,
+                "model_version": resolved_model,
+                "requested_model": requested_model_version,
                 "resolved_model": resolved_model,
                 "study_uid": study_uid,
                 "series_uid": series_uid,

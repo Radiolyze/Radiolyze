@@ -8,7 +8,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..inference_utils import _schema_strict
+from ..inference_utils import _env_flag, _schema_strict
+
+
+def _mock_fallback_enabled() -> bool:
+    """Whether a failed model call may be answered with mock text instead.
+
+    Off unless ``VLLM_FALLBACK_TO_MOCK`` says otherwise: the mock invents
+    findings, so an outage has to fail the job rather than fill the report.
+    Mock text without this flag only exists where no model is configured at all
+    (``VLLM_ENABLED=false``). Either way it is recorded under a ``mock-`` model
+    name, never under the model that was asked for.
+    """
+    return _env_flag("VLLM_FALLBACK_TO_MOCK", False)
 
 
 def _raise_if_schema_invalid(metadata: dict[str, Any]) -> None:
@@ -16,8 +28,8 @@ def _raise_if_schema_invalid(metadata: dict[str, Any]) -> None:
 
     ``VLLM_SCHEMA_STRICT`` turns a model answer that does not match the declared
     schema into an error instead of a best-effort parse. The caller decides what
-    happens next -- every task family catches this and falls back to the mock
-    when ``VLLM_FALLBACK_TO_MOCK`` is set.
+    happens next -- every task family catches this and fails the job, or falls
+    back to the mock when ``VLLM_FALLBACK_TO_MOCK`` is set.
     """
     if _schema_strict() and not metadata.get("json_schema_valid"):
         raise RuntimeError(f"Schema validation failed: {metadata.get('json_error', 'unknown')}")

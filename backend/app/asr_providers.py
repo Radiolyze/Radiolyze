@@ -205,7 +205,7 @@ async def transcribe_audio(
         return text, confidence, used_model, meta
     except Exception as exc:
         logger.warning("ASR transcription failed (%s): %s", mode, exc)
-        if _env_flag("MEDASR_FALLBACK_TO_MOCK", True):
+        if _env_flag("MEDASR_FALLBACK_TO_MOCK", False):
             text, confidence = generate_asr_transcript()
             return (
                 text,

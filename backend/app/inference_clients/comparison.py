@@ -19,9 +19,11 @@ from ..inference_utils import _compact_metadata, _env_flag, _env_float, _format_
 from ..mock_logic import generate_inference_summary
 from ..prompts import render_prompt_with_metadata
 from ..schema_validator import _parse_json_response
-from ._common import _raise_if_schema_invalid
+from ._common import _mock_fallback_enabled, _raise_if_schema_invalid
 
 logger = logging.getLogger(__name__)
+
+MOCK_MODEL = "mock-medgemma-comparison-0.1"
 
 
 def _format_slice_manifest(slices: list[dict[str, Any]], offset: int = 0) -> str:
@@ -64,7 +66,7 @@ def generate_comparison_text(
         return (
             text,
             confidence,
-            model_name or "mock-medgemma-comparison-0.1",
+            MOCK_MODEL,
             {
                 "provider": "mock",
                 "comparison": {"skipped": True, "reason": "vllm_disabled"},
@@ -88,12 +90,12 @@ def generate_comparison_text(
         )
     except Exception as exc:
         logger.warning("Comparison preprocess failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             text, confidence = generate_inference_summary(findings_text)
             return (
                 text,
                 confidence,
-                model_name or "mock-medgemma-comparison-0.1",
+                MOCK_MODEL,
                 {"provider": "mock", "error": f"preprocess_failed: {exc}"},
             )
         raise RuntimeError(f"Comparison preprocess failed: {exc}") from exc
@@ -175,12 +177,12 @@ def generate_comparison_text(
         )
     except Exception as exc:
         logger.warning("vLLM comparison failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             text, confidence = generate_inference_summary(findings_text)
             return (
                 text,
                 confidence,
-                model_name or "mock-medgemma-comparison-0.1",
+                MOCK_MODEL,
                 {"provider": "mock", "error": str(exc)},
             )
         raise RuntimeError("vLLM comparison failed") from exc

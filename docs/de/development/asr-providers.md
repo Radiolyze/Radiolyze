@@ -31,7 +31,7 @@ Audio wird **ausschließlich im Arbeitsspeicher** verarbeitet. Kein Audio wird a
 | `MEDASR_MODEL` | `google/medasr` | Modellname in der Anfrage |
 | `MEDASR_REQUEST_TIMEOUT` | `60` | Anfrage-Timeout in Sekunden |
 | `MEDASR_API_KEY` | *(keiner)* | Optionaler Bearer-Token für MedASR |
-| `MEDASR_FALLBACK_TO_MOCK` | `true` | Bei ASR-Fehler auf Mock-Transkript zurückfallen |
+| `MEDASR_FALLBACK_TO_MOCK` | `false` | Bei ASR-Fehler auf Mock-Transkript zurückfallen |
 | `ASR_OPENAI_BASE_URL` | *(nutzt MEDASR_BASE_URL)* | Überschreibt Basis-URL für Whisper/OpenAI-kompatiblen Provider |
 | `ASR_OPENAI_MODEL` | *(nutzt MEDASR_MODEL)* | Überschreibt Modellname für OpenAI-kompatiblen Provider |
 | `ASR_OPENAI_API_KEY` | *(nutzt MEDASR_API_KEY)* | Überschreibt API-Schlüssel |
@@ -118,10 +118,9 @@ Keine Code-Änderungen erforderlich für standard OpenAI-kompatible Provider.
 Bei ASR-Fehler (Netzwerkfehler, Service nicht verfügbar, Timeout):
 
 1. Warnung mit Fehlerdetails wird geloggt
-2. Fallback auf Mock-Transkript (wenn `MEDASR_FALLBACK_TO_MOCK=true`)
-3. Mock-Text an Frontend zurückgegeben
+2. Antwort mit `502`; das Frontend zeigt einen Fehler, der Befund lässt sich weiter tippen
 
-Der Workflow wird durch ASR-Ausfall nie blockiert.
+Für Demos ohne ASR-Dienst liefert `MEDASR_FALLBACK_TO_MOCK=true` stattdessen ein vorgefertigtes Transkript. Es ist ein erfundener Befund und darf nie gesetzt sein, wo echte Befunde diktiert werden.
 
 ---
 
