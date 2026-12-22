@@ -46,7 +46,7 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 |---|---|
 | „KI-Dienst nicht verfügbar" | Kein GPU-Overlay konfiguriert oder vLLM-Dienst ausgefallen |
 | „Timeout" | KI-Verarbeitung dauerte zu lang (große Studie oder überlastete GPU) |
-| „Mock-Antwort" | CPU-only-Modus — KI ist deaktiviert, ein Platzhalter wird zurückgegeben |
+| „Demo-Text, kein KI-Ergebnis" | CPU-only-Modus — KI ist deaktiviert, der Text ist erfunden. Nicht in einen Befund übernehmen |
 | Keine Meldung, Ladekreis dreht sich weiter | Netzwerkverbindung prüfen; Seite neu laden |
 
 **Was tun:**

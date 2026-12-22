@@ -34,6 +34,12 @@ from app.db import Base, engine  # noqa: E402
 from app.deps import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 
+# An in-memory URL gets SQLAlchemy's SingletonThreadPool: one connection per
+# thread, and beyond five threads it closes one that may still be in use. The
+# test client serves requests from a thread pool, so under load a `db` fixture
+# holding an open transaction lost its connection. Sized past that pool's 40.
+engine.pool.size = 64
+
 # Re-use the app's engine so tables are shared between app and tests
 TestSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 

@@ -30,7 +30,7 @@ Complete current list: [API Endpoints](../api/endpoints.md).
 - GPU overlay: `docker/compose/gpu.yml` (vLLM MedGemma + MedASR)
 - Optional ASR overlay: `docker/compose/whisper.yml` (local OpenAI-compatible Whisper STT)
 - ASR: `ASR_ENABLED` / `ASR_PROVIDER` (`medasr` or `whisper` + `ASR_OPENAI_*`) or legacy `MEDASR_ENABLED`; otherwise mock fallback
-- Impression/inference use vLLM/MedGemma when enabled, otherwise mock fallback
+- Impression/inference use vLLM/MedGemma when `VLLM_ENABLED=true`. Without it they return demo text, recorded under a `mock-…` model name and marked in the UI. If vLLM is enabled but fails, the job fails; `VLLM_FALLBACK_TO_MOCK=true` substitutes the demo text instead (demos only)
 - Inference queue via RQ worker + Redis; results are persisted in Postgres
 - WebSocket status events are bridged to the API server via Redis PubSub
 

@@ -18,9 +18,11 @@ from ..inference_utils import _compact_metadata, _env_flag, _env_float, _format_
 from ..mock_logic import generate_inference_summary
 from ..prompts import render_prompt_with_metadata
 from ..schema_validator import _parse_structured_output
-from ._common import _evidence_metadata, _raise_if_schema_invalid
+from ._common import _evidence_metadata, _mock_fallback_enabled, _raise_if_schema_invalid
 
 logger = logging.getLogger(__name__)
+
+MOCK_MODEL = "mock-medgemma-volume-0.1"
 
 
 def _build_volume_prompt(
@@ -78,7 +80,7 @@ def generate_volume_inference_summary(
         return (
             text,
             confidence,
-            model_name or "mock-medgemma-volume-0.1",
+            MOCK_MODEL,
             {
                 "provider": "mock",
                 "volume_preprocess": {"skipped": True, "reason": "vllm_disabled"},
@@ -98,12 +100,12 @@ def generate_volume_inference_summary(
         )
     except Exception as exc:
         logger.warning("Volume preprocess failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             text, confidence = generate_inference_summary(findings_text)
             return (
                 text,
                 confidence,
-                model_name or "mock-medgemma-volume-0.1",
+                MOCK_MODEL,
                 {"provider": "mock", "error": f"preprocess_failed: {exc}"},
             )
         raise RuntimeError(f"Volume preprocess failed: {exc}") from exc
@@ -170,12 +172,12 @@ def generate_volume_inference_summary(
         )
     except Exception as exc:
         logger.warning("vLLM volume inference failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             text, confidence = generate_inference_summary(findings_text)
             return (
                 text,
                 confidence,
-                model_name or "mock-medgemma-volume-0.1",
+                MOCK_MODEL,
                 {"provider": "mock", "error": str(exc)},
             )
         raise RuntimeError("vLLM volume inference failed") from exc

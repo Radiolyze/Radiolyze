@@ -46,7 +46,7 @@ For infrastructure problems, contact your IT administrator.
 |---|---|
 | "AI service unavailable" | No GPU overlay configured, or vLLM service is down |
 | "Timeout" | AI processing took too long (large study or overloaded GPU) |
-| "Mock response" | CPU-only mode — AI is disabled, a placeholder is returned |
+| "Demo text, not an AI result" | CPU-only mode — AI is disabled, the text is invented. Do not use it in a report |
 | No message, spinner keeps spinning | Check network connection; reload the page |
 
 **What to do:**

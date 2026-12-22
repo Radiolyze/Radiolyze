@@ -3,7 +3,10 @@ import type { QueueItem, Series } from "@/types/radiology";
 
 interface UseWorkspaceSelectionOptions {
   queueItems: QueueItem[];
-  /** Called with every newly selected item, to load its report. */
+  /**
+   * Called when a different item is opened, to load its report. Not called when
+   * the open item is merely refreshed: loading replaces the unsaved draft.
+   */
   onSelectItem: (item: QueueItem) => void;
 }
 
@@ -21,6 +24,10 @@ export interface UseWorkspaceSelectionResult {
  * series, and its report — and it happens from two directions: the user
  * clicking the sidebar, and the queue arriving or changing under an existing
  * selection. Both go through `selectQueueItem` so the parts cannot drift apart.
+ *
+ * The queue is rebuilt on every status event for any report, so most changes
+ * concern the open item only in passing. Those update the item and leave the
+ * series and the draft report where the user has them.
  *
  * The selected id is mirrored in a ref so the queue effect can re-find the
  * current item without taking the selection as a dependency and re-running on
@@ -40,8 +47,19 @@ export function useWorkspaceSelection({
   }, [onSelectItem]);
 
   const selectQueueItem = useCallback((item: QueueItem) => {
-    selectedItemIdRef.current = item.id;
     setSelectedQueueItem(item);
+
+    if (item.id === selectedItemIdRef.current) {
+      setSelectedSeries(
+        (current) =>
+          item.study.series.find((series) => series.id === current?.id) ??
+          item.study.series[0] ??
+          null,
+      );
+      return;
+    }
+
+    selectedItemIdRef.current = item.id;
     setSelectedSeries(item.study.series[0] || null);
     onSelectItemRef.current(item);
   }, []);

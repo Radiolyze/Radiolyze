@@ -156,7 +156,8 @@
     "schemaError": "Schema error: {{error}}",
     "promptSystem": "Prompt (system)",
     "promptTask": "Prompt (task)",
-    "evidenceMissing": "Evidence missing"
+    "evidenceMissing": "Evidence missing",
+    "mockResult": "Demo text, not an AI result. It was not derived from these images and must not go into the report."
   },
   "priorComparison": {
     "title": "Compare prior report",

@@ -99,7 +99,7 @@ describe("useWorkspaceSelection", () => {
     expect(result.current.selectedSeries).toBeNull();
   });
 
-  it("stays on the same item when the queue is refreshed, taking the fresh copy", () => {
+  it("takes the fresh copy of the open item without reloading its report", () => {
     const first = [item("a"), item("b")];
     const { result, rerender, onSelectItem } = setup(first);
 
@@ -110,17 +110,50 @@ describe("useWorkspaceSelection", () => {
     rerender({ queueItems: refreshed });
 
     expect(result.current.selectedQueueItem?.id).toBe("b");
-    expect(onSelectItem).toHaveBeenCalledWith(refreshed[1]);
-    expect(onSelectItem.mock.calls[0][0].report.findingsText).toBe("updated findings");
+    expect(result.current.selectedQueueItem).toBe(refreshed[1]);
+    // Loading the report would replace whatever has been typed since.
+    expect(onSelectItem).not.toHaveBeenCalled();
+  });
+
+  it("keeps the chosen series when the queue is refreshed", () => {
+    const seriesIds = ["series-a1", "series-a2"];
+    const { result, rerender } = setup([item("a", seriesIds)]);
+    act(() => result.current.selectSeries(series("series-a2")));
+
+    const refreshed = item("a", seriesIds);
+    rerender({ queueItems: [refreshed] });
+
+    expect(result.current.selectedSeries).toBe(refreshed.study.series[1]);
+  });
+
+  it("falls back to the first series when the chosen one is gone", () => {
+    const { result, rerender } = setup([item("a", ["series-a1", "series-a2"])]);
+    act(() => result.current.selectSeries(series("series-a2")));
+
+    rerender({ queueItems: [item("a", ["series-a1"])] });
+
+    expect(result.current.selectedSeries?.id).toBe("series-a1");
+  });
+
+  it("does not reload the report when the open item is clicked again", () => {
+    const items = [item("a")];
+    const { result, onSelectItem } = setup(items);
+    onSelectItem.mockClear();
+
+    act(() => result.current.selectQueueItem(items[0]));
+
+    expect(onSelectItem).not.toHaveBeenCalled();
   });
 
   it("falls back to the first item when the selected one leaves the worklist", () => {
-    const { result, rerender } = setup([item("a"), item("b")]);
+    const { result, rerender, onSelectItem } = setup([item("a"), item("b")]);
 
     act(() => result.current.selectQueueItem(item("b")));
-    rerender({ queueItems: [item("c")] });
+    const next = item("c");
+    rerender({ queueItems: [next] });
 
     expect(result.current.selectedQueueItem?.id).toBe("c");
+    expect(onSelectItem).toHaveBeenLastCalledWith(next);
   });
 
   it("keeps the selection when the queue empties rather than clearing the workspace", () => {

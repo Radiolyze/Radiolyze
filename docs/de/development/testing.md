@@ -141,7 +141,7 @@ python3 -m mkdocs build --strict
 
 End-to-End-Tests steuern einen echten Browser. Zwei Stile leben nebeneinander in `e2e/`:
 
-- **Gemockte Flows** (`e2e/auth.spec.ts`, `e2e/workflow.spec.ts`, `e2e/dictation.spec.ts`) täuschen Backend-Antworten per `page.route(...)` vor, statt einen laufenden Stack vorauszusetzen. Schnell, deterministisch, laufen als blockierender CI-Job (`e2e-frontend`) bei jedem Push/PR.
+- **Gemockte Flows** (`e2e/auth.spec.ts`, `e2e/workflow.spec.ts`, `e2e/dictation.spec.ts`, `e2e/measurement.spec.ts`) täuschen Backend-Antworten per `page.route(...)` vor, statt einen laufenden Stack vorauszusetzen. Schnell, deterministisch, laufen als blockierender CI-Job (`e2e-frontend`) bei jedem Push/PR.
 - **Full-Stack-Flows** (geplant — siehe Szenarien unten) steuern das echte Backend/DB/Orthanc über `docker compose`, für Workflows, die echte Pixeldaten brauchen (DICOM-Viewer-Scrolling und -Windowing).
 
 ### Gemockte Specs
@@ -200,6 +200,7 @@ npx playwright test e2e/workflow.spec.ts
 | Fehlgeschlagener Inferenz-Job lässt den Report nicht freigebbar | `e2e/workflow.spec.ts` |
 | Diktat überträgt das Transkript in den Befund | `e2e/dictation.spec.ts` |
 | Fehlgeschlagene Transkription lässt den Befund unverändert | `e2e/dictation.spec.ts` |
+| Längen nutzen den Pixelabstand aus dem DICOM-Header | `e2e/measurement.spec.ts` |
 
 ### Noch offen
 

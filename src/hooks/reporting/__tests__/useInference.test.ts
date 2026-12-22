@@ -220,6 +220,27 @@ describe("generateImpression", () => {
     expect(state.report?.inferenceStatus).toBe("failed");
   });
 
+  it("names the model that wrote the fallback text, not the job that failed", async () => {
+    awaitResult.mockRejectedValueOnce(new Error("Inference failed"));
+    generateImpressionService.mockResolvedValueOnce({
+      text: "fallback impression",
+      model: "mock-impression-v1",
+      confidence: 0.8,
+      metadata: { provider: "mock" },
+    });
+    const state = setup(
+      report({ inferenceModelVersion: "medgemma-1", inferenceSummary: "earlier result" }),
+    );
+    await act(() => state.view.result.current.generateImpression("f"));
+
+    expect(state.report).toMatchObject({
+      inferenceSummary: "fallback impression",
+      inferenceConfidence: 0.8,
+      inferenceModelVersion: "mock-impression-v1",
+      inferenceMetadata: { provider: "mock" },
+    });
+  });
+
   it("clears the loading flag whichever way it ends", async () => {
     queueInference.mockRejectedValueOnce(new Error("timeout"));
     generateImpressionService.mockRejectedValueOnce(new Error("also down"));

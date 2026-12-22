@@ -217,6 +217,12 @@ export function useInference({
               ? {
                   ...prev,
                   impressionText: impression,
+                  // The text no longer comes from the queued job, so what is
+                  // shown about its origin may not either.
+                  inferenceSummary: impression,
+                  inferenceConfidence: response.confidence,
+                  inferenceModelVersion: response.model,
+                  inferenceMetadata: response.metadata,
                   updatedAt: new Date().toISOString(),
                   status: withDraftStatus(prev.status),
                 }
@@ -243,6 +249,10 @@ export function useInference({
               ? {
                   ...prev,
                   impressionText: impression,
+                  inferenceSummary: impression,
+                  inferenceConfidence: undefined,
+                  inferenceModelVersion: "mock-frontend",
+                  inferenceMetadata: { provider: "mock" },
                   updatedAt: new Date().toISOString(),
                   status: withDraftStatus(prev.status),
                 }

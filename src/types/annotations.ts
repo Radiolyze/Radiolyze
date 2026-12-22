@@ -32,7 +32,9 @@ export interface TrainingAnnotation {
 
   // Geometry
   toolType: AnnotationToolType;
+  /** Pixel indices on the frame: x is the column, y the row. */
   handles: Point3D[];
+  /** In pixels as well; the COCO export copies it unchanged. */
   boundingBox?: BoundingBox;
 
   // Classification

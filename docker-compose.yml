@@ -54,7 +54,7 @@ services:
       VLLM_BASE_URL: http://vllm-medgemma:8000/v1
       VLLM_MODEL_NAME: medgemma-radiology
       VLLM_REQUEST_TIMEOUT: "120"
-      VLLM_FALLBACK_TO_MOCK: "true"
+      VLLM_FALLBACK_TO_MOCK: ${VLLM_FALLBACK_TO_MOCK:-false}
       VLLM_DEFAULT_CONFIDENCE: "0.0"
       VLLM_MAX_TOKENS: "4096"
       VLLM_GUIDED_JSON: "true"
@@ -63,7 +63,7 @@ services:
       MEDASR_TRANSCRIBE_PATH: /v1/audio/transcriptions
       MEDASR_MODEL: google/medasr
       MEDASR_REQUEST_TIMEOUT: "120"
-      MEDASR_FALLBACK_TO_MOCK: "false"
+      MEDASR_FALLBACK_TO_MOCK: ${MEDASR_FALLBACK_TO_MOCK:-false}
       MEDASR_DEFAULT_CONFIDENCE: "0.0"
       DICOM_WEB_BASE_URL: http://orthanc:8042/dicom-web
       DICOM_WEB_USERNAME: ${ORTHANC_USERNAME:-orthanc}
@@ -122,7 +122,7 @@ services:
       VLLM_BASE_URL: http://vllm-medgemma:8000/v1
       VLLM_MODEL_NAME: medgemma-radiology
       VLLM_REQUEST_TIMEOUT: "120"
-      VLLM_FALLBACK_TO_MOCK: "true"
+      VLLM_FALLBACK_TO_MOCK: ${VLLM_FALLBACK_TO_MOCK:-false}
       VLLM_DEFAULT_CONFIDENCE: "0.0"
       VLLM_MAX_TOKENS: "4096"
       VLLM_GUIDED_JSON: "true"
@@ -131,7 +131,7 @@ services:
       MEDASR_TRANSCRIBE_PATH: /v1/audio/transcriptions
       MEDASR_MODEL: google/medasr
       MEDASR_REQUEST_TIMEOUT: "120"
-      MEDASR_FALLBACK_TO_MOCK: "false"
+      MEDASR_FALLBACK_TO_MOCK: ${MEDASR_FALLBACK_TO_MOCK:-false}
       MEDASR_DEFAULT_CONFIDENCE: "0.0"
       DICOM_WEB_BASE_URL: http://orthanc:8042/dicom-web
       DICOM_WEB_USERNAME: ${ORTHANC_USERNAME:-orthanc}

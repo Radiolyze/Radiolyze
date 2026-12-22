@@ -19,8 +19,11 @@ from ..image_encoder import _rewrite_image_url
 from ..inference_utils import _env_flag
 from ..prompts import render_prompt_with_metadata
 from ..schema_validator import _parse_json_response
+from ._common import _mock_fallback_enabled
 
 logger = logging.getLogger(__name__)
+
+MOCK_MODEL = "mock-localize-0.1"
 
 LOCALIZE_CXR_FINDING_PROMPT = (
     "Task: Identify and localize imaging findings in this chest radiograph.\n"
@@ -77,7 +80,8 @@ def generate_localize_findings(
     """
     wado_url = image_ref.get("wado_url") or image_ref.get("wadoUrl")
     if not isinstance(wado_url, str) or not wado_url.strip():
-        return [], model_name or "mock-localize-0.1", {"provider": "mock", "error": "no_wado_url"}
+        # An empty list would read as "no findings" on an image nobody looked at.
+        raise RuntimeError("Localization needs an image: image_ref has no wado_url")
 
     modality_raw = image_ref.get("series_modality") or image_ref.get("seriesModality")
     modality = (modality_raw or "").strip().upper() if isinstance(modality_raw, str) else ""
@@ -101,7 +105,7 @@ def generate_localize_findings(
             "category": default_category or "other",
             "confidence": 0.5,
         }
-        return [mock_finding], model_name or "mock-localize-0.1", {"provider": "mock", "mode": mode}
+        return [mock_finding], MOCK_MODEL, {"provider": "mock", "mode": mode}
 
     resolved_model = vllm_client._vllm_model_name(model_name)
     try:
@@ -167,7 +171,7 @@ def generate_localize_findings(
         return findings, resolved_model, {"provider": "vllm", **metadata}
     except Exception as exc:
         logger.warning("vLLM localize failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             mock_finding = {
                 "box_2d": [150, 150, 350, 350],
                 "label": "Fallback (vLLM error)",
@@ -176,7 +180,7 @@ def generate_localize_findings(
             }
             return (
                 [mock_finding],
-                model_name or "mock-localize-0.1",
+                MOCK_MODEL,
                 {"provider": "mock", "error": str(exc)},
             )
         raise RuntimeError("vLLM localize failed") from exc

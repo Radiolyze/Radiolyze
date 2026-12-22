@@ -121,6 +121,10 @@ export function ImpressionPanel({
   const schemaError =
     typeof inferenceMeta?.json_error === "string" ? inferenceMeta.json_error : undefined;
   const evidenceMissing = inferenceMeta?.evidence_missing === true;
+  // The backend records invented demo text under a "mock-" model name; the
+  // provider also covers results stored before it did.
+  const isMockResult =
+    inferenceMeta?.provider === "mock" || Boolean(inferenceModelVersion?.startsWith("mock-"));
   const promptMeta =
     inferenceMeta?.prompt && typeof inferenceMeta.prompt === "object"
       ? (inferenceMeta.prompt as Record<string, unknown>)
@@ -269,6 +273,15 @@ export function ImpressionPanel({
               </Badge>
             )}
           </div>
+          {isMockResult && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-xs text-warning"
+            >
+              <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+              <span>{t("inference.mockResult")}</span>
+            </div>
+          )}
           <div className="text-xs text-muted-foreground space-y-1">
             <div>{t("inference.modelVersion", { version: inferenceModelVersion || "n/a" })}</div>
             {inferenceConfidence !== undefined && (

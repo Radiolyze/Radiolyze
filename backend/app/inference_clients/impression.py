@@ -30,9 +30,11 @@ from ..inference_utils import (
 from ..mock_logic import generate_impression
 from ..prompts import render_prompt_with_metadata
 from ..schema_validator import _parse_structured_output
-from ._common import _evidence_metadata, _raise_if_schema_invalid
+from ._common import _evidence_metadata, _mock_fallback_enabled, _raise_if_schema_invalid
 
 logger = logging.getLogger(__name__)
+
+MOCK_MODEL = "mock-impression-v1"
 
 
 def _build_impression_prompt(
@@ -57,9 +59,12 @@ def generate_impression_text(
 ) -> tuple[str, float, str, dict[str, Any]]:
     findings_text = (findings_text or "").strip()
     has_images = bool(_normalize_list(image_urls) or _normalize_list(image_paths))
-    if (not findings_text and not has_images) or not _env_flag("VLLM_ENABLED", False):
+    if not _env_flag("VLLM_ENABLED", False):
         text, confidence = generate_impression(findings_text)
-        return text, confidence, "mock-impression-v1", {"provider": "mock"}
+        return text, confidence, MOCK_MODEL, {"provider": "mock"}
+
+    if not findings_text and not has_images:
+        raise RuntimeError("Nothing to summarize: neither findings text nor images")
 
     image_manifest = _build_image_manifest(image_urls, image_paths, image_refs)
     model_name = vllm_client._vllm_model_name()
@@ -101,9 +106,9 @@ def generate_impression_text(
         )
     except Exception as exc:
         logger.warning("vLLM impression failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             text, confidence = generate_impression(findings_text)
-            return text, confidence, "mock-impression-v1", {"provider": "mock", "error": str(exc)}
+            return text, confidence, MOCK_MODEL, {"provider": "mock", "error": str(exc)}
         raise RuntimeError("vLLM impression failed") from exc
 
 
@@ -115,15 +120,16 @@ async def generate_impression_stream(
 ) -> Any:
     """Async generator that yields impression text tokens via SSE.
 
-    Each yielded value is a string token chunk. The generator falls back to
-    a single-chunk mock when VLLM_ENABLED is false or vLLM is unreachable.
+    Each yielded value is a string token chunk. Without a model
+    (``VLLM_ENABLED=false``) it yields the mock as a single chunk. A failing
+    model raises; ``VLLM_FALLBACK_TO_MOCK`` substitutes the mock only while
+    nothing has been yielded, so mock text never continues a model's sentence.
     Caller should use `async for token in generate_impression_stream(...)`.
     """
     findings_text = (findings_text or "").strip()
     has_images = bool(_normalize_list(image_urls))
 
     if not _env_flag("VLLM_ENABLED", False):
-        # Mock fallback: yield the whole mock impression as a single chunk
         text, _ = generate_impression(findings_text)
         yield text
         return
@@ -156,6 +162,7 @@ async def generate_impression_stream(
         "stream": True,
     }
 
+    yielded = False
     try:
         async with httpx.AsyncClient(timeout=vllm_client._vllm_timeout()) as client:
             async with client.stream(
@@ -176,8 +183,11 @@ async def generate_impression_stream(
                     delta = chunk.get("choices", [{}])[0].get("delta", {})
                     token = delta.get("content")
                     if token:
+                        yielded = True
                         yield token
     except Exception as exc:
-        logger.warning("vLLM stream failed, falling back to mock: %s", exc)
+        logger.warning("vLLM stream failed: %s", exc)
+        if yielded or not _mock_fallback_enabled():
+            raise RuntimeError("vLLM impression stream failed") from exc
         text, _ = generate_impression(findings_text)
         yield text

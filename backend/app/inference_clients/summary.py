@@ -17,9 +17,11 @@ from ..inference_utils import _compact_metadata, _env_flag, _env_float, _normali
 from ..mock_logic import generate_inference_summary
 from ..prompts import render_prompt_with_metadata
 from ..schema_validator import _parse_structured_output
-from ._common import _evidence_metadata, _raise_if_schema_invalid
+from ._common import _evidence_metadata, _mock_fallback_enabled, _raise_if_schema_invalid
 
 logger = logging.getLogger(__name__)
+
+MOCK_MODEL = "mock-medgemma-0.1"
 
 
 def _build_summary_prompt(
@@ -45,9 +47,12 @@ def generate_inference_summary_text(
 ) -> tuple[str, float | None, str, dict[str, Any]]:
     findings_text = (findings_text or "").strip()
     has_images = bool(_normalize_list(image_urls) or _normalize_list(image_paths))
-    if (not findings_text and not has_images) or not _env_flag("VLLM_ENABLED", False):
+    if not _env_flag("VLLM_ENABLED", False):
         text, confidence = generate_inference_summary(findings_text)
-        return text, confidence, model_name or "mock-medgemma-0.1", {"provider": "mock"}
+        return text, confidence, MOCK_MODEL, {"provider": "mock"}
+
+    if not findings_text and not has_images:
+        raise RuntimeError("Nothing to summarize: neither findings text nor images")
 
     image_manifest = _build_image_manifest(image_urls, image_paths, image_refs)
     resolved_model = vllm_client._vllm_model_name(model_name)
@@ -89,12 +94,12 @@ def generate_inference_summary_text(
         )
     except Exception as exc:
         logger.warning("vLLM inference failed: %s", exc)
-        if _env_flag("VLLM_FALLBACK_TO_MOCK", True):
+        if _mock_fallback_enabled():
             text, confidence = generate_inference_summary(findings_text)
             return (
                 text,
                 confidence,
-                model_name or "mock-medgemma-0.1",
+                MOCK_MODEL,
                 {"provider": "mock", "error": str(exc)},
             )
         raise RuntimeError("vLLM inference failed") from exc

@@ -32,7 +32,7 @@ Audio is processed **in-memory only**. No audio is written to disk or stored in 
 | `MEDASR_MODEL` | `google/medasr` | Model name sent in the request |
 | `MEDASR_REQUEST_TIMEOUT` | `60` | Request timeout in seconds |
 | `MEDASR_API_KEY` | *(none)* | Optional Bearer token for the MedASR service |
-| `MEDASR_FALLBACK_TO_MOCK` | `true` | Fall back to mock transcript on ASR failure |
+| `MEDASR_FALLBACK_TO_MOCK` | `false` | Fall back to mock transcript on ASR failure |
 | `ASR_OPENAI_BASE_URL` | *(uses MEDASR_BASE_URL)* | Override base URL for Whisper/OpenAI-compatible provider |
 | `ASR_OPENAI_TRANSCRIBE_PATH` | *(uses MEDASR path)* | Override transcription path |
 | `ASR_OPENAI_MODEL` | *(uses MEDASR_MODEL)* | Override model name for OpenAI-compatible provider |
@@ -204,15 +204,12 @@ ASR_SEND_LANGUAGE=false
 If ASR fails (network error, service unavailable, timeout), the backend:
 
 1. Logs a warning with the error details
-2. Falls back to the mock transcript (if `MEDASR_FALLBACK_TO_MOCK=true`)
-3. Returns the mock text to the frontend with `provider: mock` in metadata
+2. Answers with `502`; the frontend shows an error and the findings can still be typed
 
-The radiologist sees a canned phrase in the dictation field and can type their findings manually. The workflow is never blocked by ASR failure.
-
-To disable the fallback (and surface the error to the caller instead):
+For demos without an ASR service, a canned transcript can be returned instead. It is an invented finding, so never set this where real reports are dictated:
 
 ```bash
-MEDASR_FALLBACK_TO_MOCK=false
+MEDASR_FALLBACK_TO_MOCK=true
 ```
 
 ---

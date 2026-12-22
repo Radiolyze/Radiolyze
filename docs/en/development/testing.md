@@ -177,7 +177,7 @@ Always run this before merging documentation changes.
 
 End-to-end tests drive a real browser. Two styles live side by side in `e2e/`:
 
-- **Mocked-network flows** (`e2e/auth.spec.ts`, `e2e/workflow.spec.ts`, `e2e/dictation.spec.ts`) stub backend responses with `page.route(...)` instead of requiring a live stack. These are fast, deterministic, and run as a blocking CI job (`e2e-frontend`) on every push/PR.
+- **Mocked-network flows** (`e2e/auth.spec.ts`, `e2e/workflow.spec.ts`, `e2e/dictation.spec.ts`, `e2e/measurement.spec.ts`) stub backend responses with `page.route(...)` instead of requiring a live stack. These are fast, deterministic, and run as a blocking CI job (`e2e-frontend`) on every push/PR.
 - **Full-stack flows** (planned — see the scenarios below) drive the real backend/DB/Orthanc via `docker compose`, for the workflows that need real pixel data (DICOM viewer scrolling and windowing).
 
 ### Mocked-network specs
@@ -236,6 +236,7 @@ npx playwright test e2e/workflow.spec.ts
 | A failed inference job leaves the report un-approvable | `e2e/workflow.spec.ts` |
 | Dictation transcribes the recording into the findings | `e2e/dictation.spec.ts` |
 | A failed transcription leaves the findings untouched | `e2e/dictation.spec.ts` |
+| Lengths use the pixel spacing from the DICOM header | `e2e/measurement.spec.ts` |
 
 ### Still to Cover
 

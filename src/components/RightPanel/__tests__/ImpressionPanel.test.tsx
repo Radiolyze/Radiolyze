@@ -27,6 +27,31 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+describe("ImpressionPanel mock results", () => {
+  it.each([
+    ["the model name", { inferenceModelVersion: "mock-medgemma-0.1" }],
+    [
+      "the provider",
+      { inferenceModelVersion: "medgemma-radiology", inferenceMetadata: { provider: "mock" } },
+    ],
+  ])("warns that the text is invented, going by %s", (_label, props) => {
+    renderPanel({ inferenceStatus: "finished", inferenceSummary: "Rundherd rechts.", ...props });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Demo text, not an AI result");
+  });
+
+  it("does not warn about a real model's result", () => {
+    renderPanel({
+      inferenceStatus: "finished",
+      inferenceSummary: "Rundherd rechts.",
+      inferenceModelVersion: "medgemma-radiology",
+      inferenceMetadata: { provider: "vllm" },
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
 describe("ImpressionPanel approval gating", () => {
   it("allows approval for a draft report that passed QA", () => {
     renderPanel({ reportStatus: "draft" });

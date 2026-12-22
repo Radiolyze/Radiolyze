@@ -38,16 +38,20 @@ const log = (...args: Parameters<typeof console.log>) => {
   }
 };
 
-// Fallback metadata provider for missing DICOM attributes required by Volume rendering.
-// Registered with very low priority so it only runs after all other providers.
+// Cornerstone asks providers in descending priority and takes the first answer.
+// The loaders register at 0 and the package's own bridge at -1000, so this has
+// to be lower still: ahead of them, its 1 mm spacing replaces the real one and
+// every length measurement is wrong.
+const FALLBACK_PROVIDER_PRIORITY = -10_000;
+
+// Fallback image plane for images without any registered metadata.
 const fallbackMetadataProvider = (type: string, _imageId: string) => {
-  // Only provide fallbacks for imagePlaneModule (required for Volume rendering)
   if (type !== "imagePlaneModule") {
     return undefined;
   }
 
-  // Return sensible defaults for missing fields.
-  // These will only be used if no other provider returned data.
+  // `usingDefaultValues` is what makes the viewport report lengths in px. Without
+  // it the invented spacing would be displayed as calibrated millimetres.
   return {
     pixelSpacing: [1, 1],
     imageOrientationPatient: [1, 0, 0, 0, 1, 0],
@@ -59,6 +63,7 @@ const fallbackMetadataProvider = (type: string, _imageId: string) => {
     columnCosines: [0, 1, 0],
     rowPixelSpacing: 1,
     columnPixelSpacing: 1,
+    usingDefaultValues: true,
   };
 };
 
@@ -110,9 +115,7 @@ export const initCornerstone = async () => {
       log("[cornerstone] wadouri metadata provider registered");
     }
 
-    // Register fallback provider with very low priority (high number = runs last, after DICOM loaders)
-    // This provides default values for missing metadata required by Volume rendering
-    metaData.addProvider(fallbackMetadataProvider, 10000);
+    metaData.addProvider(fallbackMetadataProvider, FALLBACK_PROVIDER_PRIORITY);
     log("[cornerstone] fallback metadata provider registered with low priority");
 
     // Register image loaders
