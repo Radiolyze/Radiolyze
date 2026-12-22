@@ -178,12 +178,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 // MainLayout renders the app header, which reads the current route.
-const renderWorkspace = () =>
-  render(
-    <MemoryRouter>
-      <ReportWorkspace />
-    </MemoryRouter>,
-  );
+const workspace = () => (
+  <MemoryRouter>
+    <ReportWorkspace />
+  </MemoryRouter>
+);
+
+const renderWorkspace = () => render(workspace());
 
 describe("ReportWorkspace — before a report is open", () => {
   it("shows the loading placeholder while the worklist is still coming", () => {
@@ -234,6 +235,21 @@ describe("ReportWorkspace — with a worklist", () => {
     await waitFor(() => expect(screen.getByTestId("report")).toHaveTextContent("report-a"));
     fireEvent.change(screen.getByLabelText("findings"), { target: { value: "Ergänzt" } });
 
+    expect(screen.getByLabelText("findings")).toHaveValue("Ergänzt");
+  });
+
+  it("keeps the unsaved draft when a status event rebuilds the worklist", async () => {
+    mockQueue([queueItem("a", "Doe^Jane", "Erster Befund")]);
+    const { rerender } = renderWorkspace();
+
+    await waitFor(() => expect(screen.getByTestId("report")).toHaveTextContent("report-a"));
+    fireEvent.change(screen.getByLabelText("findings"), { target: { value: "Ergänzt" } });
+
+    // Same report, new objects: what every WebSocket event for any report does.
+    mockQueue([queueItem("a", "Doe^Jane", "Erster Befund"), queueItem("b", "Roe^Jim")]);
+    rerender(workspace());
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "b" })).toBeInTheDocument());
     expect(screen.getByLabelText("findings")).toHaveValue("Ergänzt");
   });
 
