@@ -35,14 +35,18 @@ git --version
 
 Ensure these ports are available and, if needed, opened in your firewall:
 
-| Port | Service | Open to |
-|---|---|---|
-| 5173 | Frontend UI (dev) or 80/443 (prod) | Client workstations |
-| 8000 | Backend API | Frontend only (internal) |
-| 8042 | Orthanc DICOMweb / UI | Modalities, admin workstations |
-| 4242 | DICOM C-STORE (Orthanc) | Modalities |
-| 5432 | PostgreSQL | Internal only |
-| 6379 | Redis | Internal only |
+| Port | Service | Open to | Opened with |
+|---|---|---|---|
+| 5173 | Frontend UI (dev) or 80/443 (prod) | Client workstations | `FRONTEND_BIND` (80/443: TLS overlay) |
+| 8000 | Backend API | Frontend only (internal) | — |
+| 8042 | Orthanc DICOMweb / UI | Modalities, admin workstations | `ORTHANC_HTTP_BIND` |
+| 4242 | DICOM C-STORE (Orthanc) | Modalities | `ORTHANC_DICOM_BIND` |
+| 5432 | PostgreSQL | Internal only | — |
+| 6379 | Redis | Internal only | — |
+
+Out of the box every port listens on `127.0.0.1` only, so the stack is not
+reachable from other machines. Open what you need in `.env`, e.g.
+`ORTHANC_DICOM_BIND=0.0.0.0` for the modalities.
 
 ---
 
@@ -61,7 +65,7 @@ cd radiolyze
 cp env.example .env
 ```
 
-Edit `.env` with your settings. The four secrets below are **required** —
+Edit `.env` with your settings. The five secrets below are **required** —
 `docker-compose.yml` has no defaults for them and refuses to start (naming the
 missing variable) rather than bringing the stack up on credentials that are
 public in this repository:
@@ -72,6 +76,7 @@ POSTGRES_PASSWORD=...
 ORTHANC_PASSWORD=...          # also the DICOMweb credentials for backend/worker/segmenter
 SEGMENTER_API_KEY=...         # shared secret between backend/worker and the segmenter
 JWT_SECRET_KEY=...            # >= 32 chars; signs the auth cookie
+ADMIN_PASSWORD=...            # >= 12 chars; first login (ADMIN_USERNAME, default `admin`)
 
 # Production hardening
 ENVIRONMENT=production        # makes the backend reject a weak JWT_SECRET_KEY at startup
@@ -277,6 +282,37 @@ Either way, use [Certbot](https://certbot.eff.org/) for free Let's Encrypt certi
 
 ---
 
+## Managing user accounts
+
+The first start creates one admin from `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+Changing these in `.env` later has no effect. There is no user interface for
+accounts yet, so use the API:
+
+```bash
+API=http://localhost:8000/api/v1/auth
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<current>"}' $API/login
+
+# Change your own password (at least 12 characters)
+curl -b cookies.txt -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"current_password":"<current>","new_password":"<new>"}' $API/me/password
+
+# Find a user's id, then disable the account or reset its password
+curl -b cookies.txt $API/users
+curl -b cookies.txt -X PATCH -H 'Content-Type: application/json' \
+  -d '{"is_active":false}' $API/users/<id>
+curl -b cookies.txt -X PATCH -H 'Content-Type: application/json' \
+  -d '{"password":"<new>"}' $API/users/<id>
+
+rm cookies.txt
+```
+
+With `ENVIRONMENT=production` the cookie is only sent over HTTPS; use the
+public `https://` address instead of `localhost:8000` there. Either change
+takes effect at once, including for sessions that are already open.
+
+---
+
 ## Updating Radiolyze
 
 ```bash
@@ -294,6 +330,11 @@ curl http://localhost:8000/api/v1/health
 For GPU deployments, include the same overlay files used during initial deployment.
 
 Database migrations run automatically on backend startup.
+
+**Upgrading to loopback-only ports and required `ADMIN_PASSWORD`:** compose
+refuses to start until `ADMIN_PASSWORD` is in `.env` (existing accounts are not
+touched), all ports close to other machines until opened with the `*_BIND`
+variables above, and everyone has to log in again once.
 
 **Upgrading from a pre-hardening deployment:** the backend/worker/segmenter
 images now run as a non-root `appuser` (uid 1000) instead of root. If your

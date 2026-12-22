@@ -10,6 +10,23 @@ for the full history.
 
 ## [Unreleased]
 
+### Security
+
+- **Breaking for existing deployments.** `ADMIN_PASSWORD` is now a required
+  variable, all published ports listen on `127.0.0.1` until opened with
+  `FRONTEND_BIND`, `ORTHANC_HTTP_BIND` or `ORTHANC_DICOM_BIND`, and everyone
+  has to log in again once. See `docs/en/admin/deployment.md`.
+- The `/dicom-web` proxy (nginx and Vite) forwards only read requests on
+  DICOMweb paths and only for logged-in users. It used to add Orthanc's
+  credentials to any request.
+- Every API route needs a session except the health check, login and logout.
+  Segmentation jobs, inference status, training stats, QA rules, guidelines
+  and prompts used to answer without one.
+- Passwords can be changed, reset by an admin, and accounts disabled; each ends
+  the sessions that are already open, WebSocket handshakes included. New
+  passwords need at least 12 characters.
+- `python-jose` replaced by `PyJWT`; OpenTelemetry updated past its advisory.
+
 ### Added
 
 - `category` (`pathological` / `anatomical` / `other`) on every localization

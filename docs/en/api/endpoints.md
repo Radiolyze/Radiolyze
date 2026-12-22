@@ -16,7 +16,7 @@ All routes are served by the FastAPI orchestrator under the prefix `/api/v1` (ex
 
 `POST /api/v1/auth/login`
 
-- Login; returns JWT
+- Login; sets the session token as an HttpOnly cookie
 
 `GET /api/v1/auth/me`
 
@@ -24,9 +24,25 @@ All routes are served by the FastAPI orchestrator under the prefix `/api/v1` (ex
 
 `POST /api/v1/auth/users`
 
-- Create user (protected)
+- Create user (admin); passwords need 12 characters and at most 72 bytes
 
-Auth behavior: environment variable `AUTH_REQUIRED` (default `true`). When set to `false`, role checks are bypassed for development.
+`GET /api/v1/auth/users`
+
+- List users (admin)
+
+`PATCH /api/v1/auth/users/{user_id}`
+
+- Reset the password and/or set `is_active` (admin); ends the user's open sessions
+
+`POST /api/v1/auth/me/password`
+
+- Change your own password; ends all your other sessions
+
+`GET /api/v1/auth/session`
+
+- `204` for a valid session, `401`/`403` otherwise. Asked by the reverse proxies before they forward a `/dicom-web` request
+
+Every route except the health check, login and logout needs a session. Auth behavior: environment variable `AUTH_REQUIRED` (default `true`). When set to `false`, role checks are bypassed for development.
 
 ## Reports
 

@@ -16,7 +16,7 @@ in a hospital or private cloud environment.
 | Storage | 20 GB for stack + additional space for DICOM archive |
 | OS | Linux (any modern distribution) |
 | Docker | Engine 24.x + Compose v2 plugin |
-| Network | Ports 5173 (UI), 8000 (API), 8042 (Orthanc) accessible from clients |
+| Network | Port 5173 (UI) reachable for clients, 4242 for modalities; see [Ports](deployment.md#ports) |
 
 ### Recommended (Clinical / GPU AI)
 
@@ -45,8 +45,8 @@ in a hospital or private cloud environment.
 ## Key Configuration (Environment Variables)
 
 All commands above require a configured `.env` first — `docker-compose.yml`
-declares `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`, `SEGMENTER_API_KEY` and
-`JWT_SECRET_KEY` as required variables and refuses to start without them, so
+declares `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`, `SEGMENTER_API_KEY`,
+`JWT_SECRET_KEY` and `ADMIN_PASSWORD` as required variables and refuses to start without them, so
 that no deployment ever comes up on credentials that are public in this
 repository. (`cp env.dev .env` covers a throwaway local sandbox.)
 

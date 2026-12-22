@@ -17,7 +17,7 @@ services:
           cpus: "2"
           memory: 2g
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - whisper-asr-data:/var/lib/whisper
     environment:

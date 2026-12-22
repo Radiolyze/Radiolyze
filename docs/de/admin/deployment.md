@@ -25,14 +25,18 @@ git --version
 
 ### Ports
 
-| Port | Dienst | Offen für |
-|---|---|---|
-| 5173 | Frontend UI (Dev) oder 80/443 (Prod) | Client-Workstations |
-| 8000 | Backend API | Nur intern (Frontend) |
-| 8042 | Orthanc DICOMweb / UI | Modalitäten, Admin-Workstations |
-| 4242 | DICOM C-STORE (Orthanc) | Modalitäten |
-| 5432 | PostgreSQL | Nur intern |
-| 6379 | Redis | Nur intern |
+| Port | Dienst | Offen für | Freigabe über |
+|---|---|---|---|
+| 5173 | Frontend UI (Dev) oder 80/443 (Prod) | Client-Workstations | `FRONTEND_BIND` (80/443: TLS-Overlay) |
+| 8000 | Backend API | Nur intern (Frontend) | — |
+| 8042 | Orthanc DICOMweb / UI | Modalitäten, Admin-Workstations | `ORTHANC_HTTP_BIND` |
+| 4242 | DICOM C-STORE (Orthanc) | Modalitäten | `ORTHANC_DICOM_BIND` |
+| 5432 | PostgreSQL | Nur intern | — |
+| 6379 | Redis | Nur intern | — |
+
+Ohne weitere Einstellung lauschen alle Ports nur auf `127.0.0.1`, der Stack ist
+also von anderen Rechnern aus nicht erreichbar. Benötigte Ports in `.env`
+freigeben, z. B. `ORTHANC_DICOM_BIND=0.0.0.0` für die Modalitäten.
 
 ---
 
@@ -51,7 +55,7 @@ cd radiolyze
 cp env.example .env
 ```
 
-`.env` mit Ihren Einstellungen bearbeiten. Die folgenden vier Secrets sind
+`.env` mit Ihren Einstellungen bearbeiten. Die folgenden fünf Secrets sind
 **Pflicht** — `docker-compose.yml` kennt dafür keine Standardwerte und startet
 nicht (mit Nennung der fehlenden Variable), statt den Stack mit Zugangsdaten
 hochzufahren, die in diesem Repository öffentlich sind:
@@ -62,6 +66,7 @@ POSTGRES_PASSWORD=...
 ORTHANC_PASSWORD=...          # zugleich die DICOMweb-Zugangsdaten für Backend/Worker/Segmenter
 SEGMENTER_API_KEY=...         # gemeinsames Secret zwischen Backend/Worker und Segmenter
 JWT_SECRET_KEY=...            # >= 32 Zeichen; signiert das Auth-Cookie
+ADMIN_PASSWORD=...            # >= 12 Zeichen; erster Login (ADMIN_USERNAME, Standard `admin`)
 
 # Produktions-Härtung
 ENVIRONMENT=production        # das Backend weist beim Start ein schwaches JWT_SECRET_KEY zurück

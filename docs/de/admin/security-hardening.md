@@ -20,8 +20,8 @@ Das Standard-Docker-Compose-Setup ist **nicht sicher** für klinische Umgebungen
 ## Schritt 1: Alle Zugangsdaten setzen
 
 Es gibt keine Standard-Zugangsdaten mehr zu ändern: `docker-compose.yml`
-deklariert `ORTHANC_PASSWORD`, `POSTGRES_PASSWORD`, `SEGMENTER_API_KEY` und
-`JWT_SECRET_KEY` als Pflichtvariablen — der Stack startet nicht, solange einer
+deklariert `ORTHANC_PASSWORD`, `POSTGRES_PASSWORD`, `SEGMENTER_API_KEY`,
+`JWT_SECRET_KEY` und `ADMIN_PASSWORD` als Pflichtvariablen — der Stack startet nicht, solange einer
 dieser Werte in `.env` fehlt. (`env.dev` dient ausschließlich lokalen Sandboxes;
 seine Werte sind in diesem Repository öffentlich und dürfen nie in eine
 Installation gelangen.)
@@ -91,6 +91,16 @@ Siehe [Deployment-Leitfaden — HTTPS hinzufügen](deployment.md#https-hinzufuge
 Interne Dienste (PostgreSQL, Redis, Orthanc) dürfen nicht von außerhalb des Docker-Netzwerks erreichbar sein.
 
 In `docker-compose.yml` prüfen, dass diese Dienste **keine** `ports:`-Einträge haben, die nach außen exponieren.
+
+Alle Ports in `docker-compose.yml` sind an `127.0.0.1` gebunden, solange sie nicht
+über `FRONTEND_BIND`, `ORTHANC_HTTP_BIND` oder `ORTHANC_DICOM_BIND` freigegeben
+werden. Besser die Adresse des passenden Netzes angeben als `0.0.0.0`.
+
+!!! warning "ufw filtert veröffentlichte Docker-Ports nicht"
+    Dockers eigene iptables-Regeln greifen vor denen von ufw. Ein auf `0.0.0.0`
+    freigegebener Port ist von überall erreichbar, egal was die folgenden Regeln
+    sagen. Einschränken über die Bind-Adresse, die Chain `DOCKER-USER` oder eine
+    vorgelagerte Firewall.
 
 Firewall-Regeln (UFW-Beispiel):
 
