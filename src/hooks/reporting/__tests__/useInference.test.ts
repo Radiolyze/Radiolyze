@@ -270,6 +270,10 @@ describe("analyzeImages", () => {
 
     expect(result).toEqual({ findings: "AI summary", impression: "AI summary" });
     expect(state.report?.findingsText).toBe("typed");
+    expect(state.report?.isInferenceFromImages).toBe(true);
+
+    await act(() => state.view.result.current.generateImpression("f"));
+    expect(state.report?.isInferenceFromImages).toBe(false);
   });
 
   it("has no impression-service fallback — a text path cannot read images", async () => {

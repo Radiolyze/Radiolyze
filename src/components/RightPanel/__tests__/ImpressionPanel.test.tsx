@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ImpressionPanel } from "../ImpressionPanel";
 import "@/i18n";
 import { AUTH_USER_KEY } from "@/lib/authStorage";
@@ -199,23 +199,71 @@ describe("ImpressionPanel editing", () => {
     expect(screen.queryByRole("button", { name: "Insert into impression" })).toBeNull();
   });
 
-  it("adds the AI text to what is already written", () => {
-    const onImpressionChange = vi.fn();
+  it("offers to add the AI text or to replace what is written with it", () => {
+    const onTakeSuggestion = vi.fn();
     renderPanel({
       impression: "Von Hand.",
       inferenceSummary: "Rundherd rechts.",
       inferenceModelVersion: "medgemma",
-      onImpressionChange,
+      onTakeSuggestion,
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Insert into impression" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace impression" }));
 
-    expect(onImpressionChange).toHaveBeenCalledWith("Von Hand.\n\nRundherd rechts.");
+    expect(onTakeSuggestion.mock.calls).toEqual([
+      ["impression", "append"],
+      ["impression", "replace"],
+    ]);
+    // This text was written from the findings, it is none itself.
+    expect(screen.queryByRole("button", { name: /findings/i })).toBeNull();
+  });
+
+  it("offers a reading of the images for the findings too", () => {
+    const onTakeSuggestion = vi.fn();
+    renderPanel({
+      impression: "Rundherd rechts.",
+      findings: "Von Hand.",
+      inferenceSummary: "Rundherd rechts.",
+      isInferenceFromImages: true,
+      onTakeSuggestion,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Replace findings" }));
+
+    expect(onTakeSuggestion).toHaveBeenCalledWith("findings", "replace");
+    expect(screen.queryByRole("button", { name: /(into|replace) impression/i })).toBeNull();
+  });
+
+  it("only offers to insert where there is nothing to replace", () => {
+    renderPanel({ impression: "", inferenceSummary: "Rundherd rechts." });
+
+    expect(screen.getByRole("button", { name: "Insert into impression" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Replace impression" })).toBeNull();
   });
 
   it("does not offer demo text for the report", () => {
     renderPanel({ inferenceSummary: "Rundherd rechts.", inferenceModelVersion: "mock-medgemma" });
 
     expect(screen.queryByRole("button", { name: "Insert into impression" })).toBeNull();
+  });
+});
+
+describe("ImpressionPanel generation", () => {
+  it("never starts by itself", () => {
+    vi.useFakeTimers();
+    try {
+      const onGenerateImpression = vi.fn().mockResolvedValue(undefined);
+      renderPanel({ impression: "", findings: "Befund ".repeat(20), onGenerateImpression });
+
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(onGenerateImpression).not.toHaveBeenCalled();
+      expect(screen.getByText(/No impression yet/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      expect(onGenerateImpression).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

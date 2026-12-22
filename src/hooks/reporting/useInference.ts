@@ -150,6 +150,7 @@ export function useInference({
         patchReport(targetReportId, (prev) => ({
           inferenceStatus: "finished",
           inferenceSummary: summary,
+          isInferenceFromImages: !findingsText,
           inferenceConfidence: confidence,
           inferenceModelVersion: inferredModel ?? prev.inferenceModelVersion ?? modelVersion,
           inferenceCompletedAt: completedAt,
@@ -226,6 +227,7 @@ export function useInference({
 
           patchReport(targetReportId, () => ({
             inferenceSummary: impression,
+            isInferenceFromImages: false,
             inferenceConfidence: undefined,
             inferenceModelVersion: "mock-frontend",
             inferenceMetadata: { provider: "mock" },

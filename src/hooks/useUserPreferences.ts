@@ -24,7 +24,6 @@ export interface UserPreferences {
   viewportWL: Record<string, { windowWidth: number; windowCenter: number }>;
 
   // Report
-  autoGenerateImpression: boolean;
   showQAWarnings: boolean;
   defaultTemplate: string | null;
 }
@@ -41,7 +40,6 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   invertColors: false,
   showOverlays: true,
   viewportWL: {},
-  autoGenerateImpression: true,
   showQAWarnings: true,
   defaultTemplate: null,
 };
