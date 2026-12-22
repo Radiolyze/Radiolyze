@@ -25,7 +25,10 @@ vi.mock("@cornerstonejs/core", async (importOriginal) => {
     init: vi.fn(),
     isCornerstoneInitialized: () => false,
     imageLoader: { ...actual.imageLoader, registerImageLoader },
-    metaData: { ...actual.metaData, addProvider },
+    metaData: {
+      ...actual.metaData,
+      addProvider: addProvider.mockImplementation(actual.metaData.addProvider),
+    },
     getWebWorkerManager: () => ({ registerWorker }),
   };
 });
@@ -67,20 +70,39 @@ describe("initCornerstone", () => {
     }
   });
 
-  it("registers the fallback metadata provider behind every other provider", async () => {
-    const { initCornerstone } = await import("@/services/cornerstone");
+  // These two go through the real provider chain. Asserting the priority number
+  // instead is how a fallback that overruled the DICOM values stayed green.
+  it("measures with the pixel spacing from the DICOM header", async () => {
+    const { initCornerstone, metaData, cornerstoneDICOMImageLoader } =
+      await import("@/services/cornerstone");
+    await initCornerstone();
+    const imageId = "wadors:/studies/1/series/2/instances/3/frames/1";
+    cornerstoneDICOMImageLoader.wadors.metaDataManager.add(imageId, {
+      "00280030": { vr: "DS", Value: [0.7, 0.6] },
+      "00200032": { vr: "DS", Value: [-100, -120, 42] },
+      "00200037": { vr: "DS", Value: [1, 0, 0, 0, 1, 0] },
+      "00180050": { vr: "DS", Value: [2.5] },
+    } as never);
+
+    expect(metaData.get("imagePlaneModule", imageId)).toMatchObject({
+      rowPixelSpacing: 0.7,
+      columnPixelSpacing: 0.6,
+      imagePositionPatient: [-100, -120, 42],
+      sliceThickness: 2.5,
+      usingDefaultValues: false,
+    });
+  });
+
+  it("marks the fallback plane as uncalibrated", async () => {
+    const { initCornerstone, metaData } = await import("@/services/cornerstone");
     await initCornerstone();
 
-    expect(addProvider).toHaveBeenCalledTimes(1);
-    const [provider, priority] = addProvider.mock.calls[0];
-    // A low priority number would put these defaults ahead of the real DICOM
-    // metadata rather than behind it.
-    expect(priority).toBe(10000);
-    expect(provider("imagePlaneModule", "wadors:whatever")).toMatchObject({
-      pixelSpacing: [1, 1],
-      sliceThickness: 1,
+    expect(metaData.get("imagePlaneModule", "wadors:unknown")).toMatchObject({
+      rowPixelSpacing: 1,
+      columnPixelSpacing: 1,
+      usingDefaultValues: true,
     });
-    expect(provider("imagePixelModule", "wadors:whatever")).toBeUndefined();
+    expect(metaData.get("imagePixelModule", "wadors:unknown")).toBeUndefined();
   });
 
   it("registers the pre-bundled worker rather than the package's own URL", async () => {

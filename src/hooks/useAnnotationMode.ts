@@ -10,7 +10,8 @@ import type {
   BoundingBox,
 } from "@/types/annotations";
 import { createAnnotation, listAnnotationsForSeries } from "@/services/annotationClient";
-import { cornerstoneToolNames } from "@/services/cornerstone";
+import { cornerstoneToolNames, metaData } from "@/services/cornerstone";
+import { worldToPixel, type ImagePlane } from "@/lib/imageCoordinates";
 import { useQueryClient } from "@tanstack/react-query";
 import { logger } from "@/lib/logger";
 
@@ -123,12 +124,21 @@ export function useAnnotationMode({
         return;
       }
 
+      // Cornerstone draws in patient space (mm), while the training exports
+      // write these numbers out as pixel boxes.
+      const plane = metaData.get("imagePlaneModule", ann.metadata?.referencedImageId) as
+        ImagePlane | undefined;
+      if (!plane) {
+        logger.error("No image plane for annotation, cannot place it on the image:", toolName);
+        return;
+      }
+
       // Extract handles/points
       const handles: Point3D[] = [];
       const pointsData = ann.data?.handles?.points || [];
-      pointsData.forEach((point: number[]) => {
-        if (Array.isArray(point) && point.length >= 2) {
-          handles.push({ x: point[0], y: point[1], z: point[2] });
+      pointsData.forEach((point: ArrayLike<number>) => {
+        if (point && point.length >= 2) {
+          handles.push(worldToPixel(point, plane));
         }
       });
 
