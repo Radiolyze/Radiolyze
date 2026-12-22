@@ -2,7 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { createRequire } from "module";
-import { dicomWebGuard } from "./server/dicomWebGuard";
+import { dicomWebGuard } from "./server/dicomWebGuard.ts";
 
 const require = createRequire(import.meta.url);
 
