@@ -347,3 +347,18 @@ def test_volume_prompt_names_the_real_slice_order(positions, expected) -> None:
         slice_order=_slice_order([{"z_position": z} for z in positions]),
     )
     assert expected in prompt if expected else "→" not in prompt
+
+
+@pytest.mark.parametrize("suffix", ["", "/rendered"])
+def test_localize_sends_a_picture_not_raw_pixel_data(monkeypatch, suffix) -> None:
+    monkeypatch.setenv("VLLM_ENABLED", "true")
+    monkeypatch.setenv("VLLM_FALLBACK_TO_MOCK", "false")
+    url = f"https://viewer.local/dicom-web/studies/1/series/2/instances/3/frames/4{suffix}"
+
+    with patch("app.vllm_client._vllm_chat_completion", return_value='{"findings":[]}') as chat:
+        from app.inference_clients import generate_localize_findings
+
+        generate_localize_findings({"wado_url": url, "series_modality": "CR"})
+
+    [sent] = chat.call_args.kwargs["image_urls"]
+    assert sent.endswith("/instances/3/frames/4/rendered")

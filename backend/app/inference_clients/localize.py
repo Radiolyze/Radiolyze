@@ -8,6 +8,7 @@ any other modality is refused rather than answered with an untrustworthy box.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any
 
@@ -97,7 +98,9 @@ def generate_localize_findings(
     # uncategorized rather than being guessed at.
     default_category = "anatomical" if mode == "cxr_anatomy" else None
 
-    image_urls = [_rewrite_image_url(wado_url.strip())]
+    # ".../frames/3" is raw pixel data, which no vision model can read.
+    image_url = re.sub(r"(/frames/\d+)/?$", r"\1/rendered", wado_url.strip())
+    image_urls = [_rewrite_image_url(image_url)]
     if not _env_flag("VLLM_ENABLED", False):
         mock_finding = {
             "box_2d": [100, 100, 300, 300],
