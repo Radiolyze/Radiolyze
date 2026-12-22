@@ -218,6 +218,7 @@ def download_mask(
 @router.post("/jobs/{job_id}/push-to-pacs", response_model=PushToPacsResponse)
 def push_to_pacs(
     job_id: str,
+    _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_current_user),
 ) -> PushToPacsResponse:
@@ -319,7 +320,11 @@ def push_to_pacs(
 
 
 @router.delete("/jobs/{job_id}", status_code=204)
-def delete_segmentation_job(job_id: str, db: Session = Depends(get_db)) -> None:
+def delete_segmentation_job(
+    job_id: str,
+    _: None = require_radiologist_or_admin,
+    db: Session = Depends(get_db),
+) -> None:
     record = db.get(SegmentationJob, job_id)
     if not record:
         raise HTTPException(status_code=404, detail="Segmentation job not found")

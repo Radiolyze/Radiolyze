@@ -394,11 +394,19 @@ def test_queue_routes_reject_unauthenticated_requests(client, path, body) -> Non
         assert client.post(path, json={**body, "study_id": "study-001"}).status_code == 401
 
 
-def test_status_stays_reachable_without_a_role(client, db) -> None:
-    """/status is deliberately ungated — the viewer polls it. Adding a guard
-    here while moving code would break polling for every client."""
+def test_status_needs_a_login_but_no_particular_role(client, db, seed_radiologist) -> None:
+    """The viewer polls /status with its session cookie, so any logged-in user
+    may read it. Not anonymous callers: a finished job carries the findings."""
+    from app.models import User
+
     db.add(InferenceJob(id="open-job", status="queued", model_version="m1", queued_at=utc_now()))
+    db.get(User, seed_radiologist).role = "viewer"
     db.commit()
 
     with patch.dict(os.environ, {"AUTH_REQUIRED": "true"}):
+        assert client.get("/api/v1/inference/status/open-job").status_code == 401
+        client.post(
+            "/api/v1/auth/login",
+            json={"username": "testradiologist", "password": "radiopass"},
+        )
         assert client.get("/api/v1/inference/status/open-job").status_code == 200

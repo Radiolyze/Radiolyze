@@ -78,6 +78,16 @@ def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
     )
 
 
+@router.get("/api/v1/auth/session", status_code=status.HTTP_204_NO_CONTENT)
+def check_session(_: User | None = Depends(get_current_user)) -> None:
+    """Answer 204 for a valid session, 401/403 otherwise.
+
+    The reverse proxies in front of Orthanc (docker/nginx.conf.template and the
+    Vite dev server) ask this before they attach the PACS credentials to a
+    ``/dicom-web`` request.
+    """
+
+
 @router.post("/api/v1/auth/users", response_model=UserResponse)
 def create_user(
     payload: UserCreateRequest,

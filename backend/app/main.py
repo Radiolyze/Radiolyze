@@ -158,7 +158,13 @@ def _get_client_ip(request: Request) -> str:
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next: RequestResponseEndpoint) -> Response:
-    if request.url.path.startswith("/api/v1/health") or request.url.path.startswith("/api/v1/ws"):
+    if (
+        request.url.path.startswith("/api/v1/health")
+        or request.url.path.startswith("/api/v1/ws")
+        # Asked once per DICOMweb request by the reverse proxy. A single CT
+        # series is several hundred of those, all arriving from the proxy's IP.
+        or request.url.path == "/api/v1/auth/session"
+    ):
         return await call_next(request)
 
     client_ip = _get_client_ip(request)
@@ -184,19 +190,30 @@ async def rate_limit_middleware(request: Request, call_next: RequestResponseEndp
     return response
 
 
-app.include_router(qa.router)
-app.include_router(templates.router)
+# Authentication is the default, not something each route has to remember: a
+# route added to any of these routers is protected without further action, and
+# role checks are layered on top per route. `auth` (login/logout) and `ws`
+# (authenticates during the handshake) are the only routers mounted without it.
+# tests/test_authz_endpoints.py walks every route and fails on a public one
+# that is not on its explicit allowlist.
+_authenticated = [Depends(get_current_user)]
+
 app.include_router(auth.router)
-app.include_router(annotations_api.router)
-app.include_router(training.router)
-app.include_router(reports.router)
-app.include_router(inference.router)
-app.include_router(prompts.router)
-app.include_router(audit.router)
-app.include_router(monitoring.router)
-app.include_router(guidelines.router)
-app.include_router(segmentation.router)
 app.include_router(ws.router)
+for _router in (
+    qa.router,
+    templates.router,
+    annotations_api.router,
+    training.router,
+    reports.router,
+    inference.router,
+    prompts.router,
+    audit.router,
+    monitoring.router,
+    guidelines.router,
+    segmentation.router,
+):
+    app.include_router(_router, dependencies=_authenticated)
 
 
 def _get_drift_schedule_hours() -> int:
