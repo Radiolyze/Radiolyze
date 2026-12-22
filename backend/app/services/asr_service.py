@@ -77,6 +77,7 @@ class ASRService:
         content_type: str | None,
         language: str | None,
         report_id: str | None,
+        actor_id: str | None = None,
     ) -> TranscriptResult:
         """Transcribe the audio and, when a report is named, record it.
 
@@ -115,7 +116,7 @@ class ASRService:
         add_audit_event(
             self.db,
             event_type="asr_transcription",
-            actor_id=None,
+            actor_id=actor_id,
             report_id=report_id,
             study_id=report.study_id if report else None,
             metadata=self._audit_metadata(

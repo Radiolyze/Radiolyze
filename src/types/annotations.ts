@@ -73,7 +73,6 @@ export interface AnnotationCreateRequest {
   notes?: string;
   anatomicalRegion?: string;
   laterality?: AnnotationLaterality;
-  actorId?: string;
   cornerstoneAnnotationUID?: string;
 }
 
@@ -86,11 +85,6 @@ export interface AnnotationUpdateRequest {
   laterality?: AnnotationLaterality;
   handles?: Point3D[];
   boundingBox?: BoundingBox;
-  actorId?: string;
-}
-
-export interface AnnotationVerifyRequest {
-  actorId: string;
 }
 
 export interface AnnotationListParams {

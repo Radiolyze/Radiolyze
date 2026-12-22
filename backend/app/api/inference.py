@@ -10,7 +10,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ..deps import get_db, require_radiologist_or_admin
+from ..deps import get_current_user, get_db, require_radiologist_or_admin
+from ..models import User
 from ..schemas import (
     ComparisonInferenceRequest,
     InferenceQueueRequest,
@@ -48,10 +49,11 @@ async def queue_inference(
     payload: InferenceQueueRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> InferenceQueueResponse:
     """Queue an inference job over findings text and/or client-supplied images."""
     return await queue_and_broadcast(
-        db, payload, span_name="inference.queue", build=build_standard_job
+        db, payload, current_user, span_name="inference.queue", build=build_standard_job
     )
 
 
@@ -60,10 +62,11 @@ async def queue_localize(
     payload: LocalizeRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> InferenceQueueResponse:
     """Queue on-demand single-frame localization (bounding-box findings)."""
     return await queue_and_broadcast(
-        db, payload, span_name="inference.localize", build=build_localize_job
+        db, payload, current_user, span_name="inference.localize", build=build_localize_job
     )
 
 
@@ -72,10 +75,11 @@ async def queue_volume_inference(
     payload: VolumeInferenceRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> InferenceQueueResponse:
     """Queue a volume-based inference job (P0.B): segmenter preprocess + vLLM."""
     return await queue_and_broadcast(
-        db, payload, span_name="inference.volume", build=build_volume_job
+        db, payload, current_user, span_name="inference.volume", build=build_volume_job
     )
 
 
@@ -84,10 +88,11 @@ async def queue_comparison_inference(
     payload: ComparisonInferenceRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> InferenceQueueResponse:
     """Queue a longitudinal comparison job (P1.A): current vs. prior series."""
     return await queue_and_broadcast(
-        db, payload, span_name="inference.comparison", build=build_comparison_job
+        db, payload, current_user, span_name="inference.comparison", build=build_comparison_job
     )
 
 

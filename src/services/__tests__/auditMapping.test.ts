@@ -55,6 +55,12 @@ describe("resolveEventType", () => {
 });
 
 describe("resolveActorName", () => {
+  it("prefers the name of the account over anything in the metadata", () => {
+    expect(
+      resolveActorName(event({ actor_name: "dr.doe", metadata: { signature: "Dr. Else" } })),
+    ).toBe("dr.doe");
+  });
+
   it("prefers actor_name over the other metadata spellings", () => {
     expect(
       resolveActorName(

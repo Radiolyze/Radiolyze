@@ -76,9 +76,10 @@ def create_segmentation_job(
     payload: SegmentationCreateRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> SegmentationCreateResponse:
     service = SegmentationService(db)
-    job_id, queued_at = service.create_job(payload)
+    job_id, queued_at = service.create_job(payload, current_user)
     return SegmentationCreateResponse(
         job_id=job_id,
         status="queued",

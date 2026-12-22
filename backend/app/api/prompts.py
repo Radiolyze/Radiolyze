@@ -5,8 +5,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..audit import add_audit_event
-from ..deps import get_db, require_admin
+from ..audit import actor_id_of, add_audit_event
+from ..deps import get_current_user, get_db, require_admin
+from ..models import User
 from ..prompts import (
     ALLOWED_VARIABLES,
     PROMPT_TYPES,
@@ -66,6 +67,7 @@ def update_prompt(
     payload: PromptUpdateRequest,
     _: None = require_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> PromptTemplateResponse:
     if not prompt_config_enabled():
         raise HTTPException(status_code=403, detail="Prompt configuration disabled")
@@ -75,7 +77,7 @@ def update_prompt(
             prompt_type=prompt_type,
             template_text=payload.template_text,
             name=payload.name,
-            actor_id=payload.actor_id,
+            actor_id=current_user.username if current_user is not None else payload.actor_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -83,7 +85,7 @@ def update_prompt(
     add_audit_event(
         db,
         event_type="prompt_updated",
-        actor_id=payload.actor_id,
+        actor_id=actor_id_of(current_user, payload.actor_id),
         metadata={
             "prompt_type": prompt_type,
             "version": template.get("version"),

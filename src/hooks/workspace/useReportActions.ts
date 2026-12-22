@@ -55,17 +55,12 @@ export function useReportActions({
   critical: { recheck, acknowledge },
 }: UseReportActionsOptions): UseReportActionsResult {
   const reportId = report?.id;
-  const studyId = report?.studyId;
   const isFinal = isFinalStatus(report?.status);
 
   useEffect(() => {
     if (!reportId) return;
-    auditLogger.logEvent({
-      eventType: "report_opened",
-      reportId,
-      studyId,
-    });
-  }, [reportId, studyId]);
+    void auditLogger.logEvent({ eventType: "report_opened", reportId });
+  }, [reportId]);
 
   const version = report?.version;
   useEffect(() => {

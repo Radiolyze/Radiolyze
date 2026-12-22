@@ -7,6 +7,8 @@ export interface AuditEventResponse {
   id: string;
   event_type: string;
   actor_id?: string | null;
+  /** The username behind `actor_id`. */
+  actor_name?: string | null;
   report_id?: string | null;
   study_id?: string | null;
   timestamp: string;

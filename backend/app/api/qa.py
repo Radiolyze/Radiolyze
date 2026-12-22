@@ -6,8 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..deps import get_db, require_admin
-from ..models import QARule
+from ..audit import actor_id_of, add_audit_event
+from ..deps import get_current_user, get_db, require_admin
+from ..models import QARule, User
 from ..utils.time import IsoDateTime, utc_now
 
 router = APIRouter()
@@ -52,6 +53,28 @@ class QARuleResponse(BaseModel):
         from_attributes = True
 
 
+def _record(
+    db: Session, event_type: str, rule: QARule, user: User | None, **metadata: object
+) -> None:
+    """Commit a change together with its audit event: the rules decide what can be signed."""
+    db.flush()
+    add_audit_event(
+        db,
+        event_type=event_type,
+        actor_id=actor_id_of(user),
+        metadata={
+            "rule_id": rule.id,
+            "name": rule.name,
+            "rule_type": rule.rule_type,
+            "severity": rule.severity,
+            "is_active": rule.is_active,
+            **metadata,
+        },
+        source="api",
+    )
+    db.commit()
+
+
 @router.get("/api/v1/qa-rules", response_model=list[QARuleResponse])
 def list_qa_rules(
     active_only: bool = Query(default=False, alias="activeOnly"),
@@ -66,7 +89,10 @@ def list_qa_rules(
 
 @router.post("/api/v1/qa-rules", response_model=QARuleResponse, status_code=201)
 def create_qa_rule(
-    payload: QARuleCreate, _: None = require_admin, db: Session = Depends(get_db)
+    payload: QARuleCreate,
+    _: None = require_admin,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> QARuleResponse:
     valid_types = {"required_keyword", "min_length", "max_length", "regex_match", "field_present"}
     if payload.rule_type not in valid_types:
@@ -86,14 +112,18 @@ def create_qa_rule(
         updated_at=now,
     )
     db.add(rule)
-    db.commit()
+    _record(db, "qa_rule_created", rule, current_user)
     db.refresh(rule)
     return QARuleResponse.model_validate(rule)
 
 
 @router.patch("/api/v1/qa-rules/{rule_id}", response_model=QARuleResponse)
 def update_qa_rule(
-    rule_id: str, payload: QARuleUpdate, _: None = require_admin, db: Session = Depends(get_db)
+    rule_id: str,
+    payload: QARuleUpdate,
+    _: None = require_admin,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> QARuleResponse:
     rule = db.get(QARule, rule_id)
     if not rule:
@@ -111,15 +141,20 @@ def update_qa_rule(
     if payload.description is not None:
         rule.description = payload.description
     rule.updated_at = utc_now()
-    db.commit()
+    _record(db, "qa_rule_updated", rule, current_user, changed=sorted(payload.model_fields_set))
     db.refresh(rule)
     return QARuleResponse.model_validate(rule)
 
 
 @router.delete("/api/v1/qa-rules/{rule_id}", status_code=204)
-def delete_qa_rule(rule_id: str, _: None = require_admin, db: Session = Depends(get_db)) -> None:
+def delete_qa_rule(
+    rule_id: str,
+    _: None = require_admin,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
+) -> None:
     rule = db.get(QARule, rule_id)
     if not rule:
         raise HTTPException(status_code=404, detail="QA rule not found")
     db.delete(rule)
-    db.commit()
+    _record(db, "qa_rule_deleted", rule, current_user)

@@ -79,8 +79,7 @@ export function AnnotationPanel({
   });
 
   const verifyMutation = useMutation({
-    mutationFn: ({ id, actorId }: { id: string; actorId: string }) =>
-      verifyAnnotation(id, { actorId }),
+    mutationFn: (id: string) => verifyAnnotation(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["annotations", studyId, seriesId] });
     },
@@ -107,7 +106,7 @@ export function AnnotationPanel({
 
   const handleVerify = useCallback(
     (ann: TrainingAnnotation) => {
-      verifyMutation.mutate({ id: ann.id, actorId: "current-user" });
+      verifyMutation.mutate(ann.id);
     },
     [verifyMutation],
   );

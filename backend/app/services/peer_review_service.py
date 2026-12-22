@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from ..audit import add_audit_event
-from ..models import PeerReview, Report
+from ..audit import actor_id_of, add_audit_event
+from ..models import PeerReview, Report, User
 from ..schemas import PeerReviewRequest, PeerReviewResponse, PeerReviewSubmitRequest
 from ..utils.time import utc_now
 from .exceptions import ConflictError, NotFoundError
@@ -58,7 +58,7 @@ class PeerReviewService:
         report_id: str,
         payload: PeerReviewRequest,
         *,
-        requested_by: str = "system",
+        user: User | None = None,
     ) -> PeerReview:
         report = self.db.get(Report, report_id)
         if not report:
@@ -67,7 +67,7 @@ class PeerReviewService:
         now = utc_now()
         review = PeerReview(
             report_id=report_id,
-            requested_by=requested_by,
+            requested_by=user.username if user is not None else "system",
             assigned_to=payload.assigned_to,
             comment=payload.comment,
             status="requested",
@@ -77,7 +77,7 @@ class PeerReviewService:
         add_audit_event(
             self.db,
             event_type="peer_review_requested",
-            actor_id=requested_by,
+            actor_id=actor_id_of(user, "system"),
             report_id=report_id,
             study_id=report.study_id,
             metadata={
@@ -92,7 +92,12 @@ class PeerReviewService:
         return review
 
     def submit(
-        self, report_id: str, review_id: str, payload: PeerReviewSubmitRequest
+        self,
+        report_id: str,
+        review_id: str,
+        payload: PeerReviewSubmitRequest,
+        *,
+        user: User | None = None,
     ) -> PeerReview:
         """Record a reviewer's decision once; a second submission is a conflict."""
         review = self.db.get(PeerReview, review_id)
@@ -113,11 +118,12 @@ class PeerReviewService:
         add_audit_event(
             self.db,
             event_type="peer_review_submitted",
-            actor_id=review.assigned_to,
+            actor_id=actor_id_of(user, review.assigned_to),
             report_id=report_id,
             study_id=report.study_id if report else None,
             metadata={
                 "review_id": review_id,
+                "assigned_to": review.assigned_to,
                 "decision": payload.decision,
             },
             timestamp=now,

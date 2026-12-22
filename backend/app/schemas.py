@@ -400,16 +400,15 @@ class PeerReviewResponse(ApiBaseModel):
 
 
 class AuditEventRequest(ApiBaseModel):
-    event_type: str = Field(alias="eventType")
-    # Ignored server-side: the actor is always taken from the authenticated
-    # principal (see api/audit.py) so a caller cannot log events under
-    # another user's identity. Kept accepted (not rejected) for backward
-    # compatibility with existing clients that still send it.
-    actor_id: str | None = Field(default=None, alias="actorId")
-    report_id: str | None = Field(default=None, alias="reportId")
-    study_id: str | None = Field(default=None, alias="studyId")
-    timestamp: IsoDateTime | None = None
-    metadata: dict[str, Any] | None = None
+    """An event only the client knows of.
+
+    Everything else is recorded where it happens. The list is closed, so that
+    nobody can write an approval into the log. Other fields (actor, study, time,
+    metadata) are ignored if a client still sends them.
+    """
+
+    event_type: Literal["report_opened"] = Field(alias="eventType")
+    report_id: str = Field(alias="reportId")
 
 
 class AuditEventResponse(ApiBaseModel):
@@ -417,6 +416,8 @@ class AuditEventResponse(ApiBaseModel):
     seq: int
     event_type: str
     actor_id: str | None = None
+    # The username behind ``actor_id``, if it is an account that still exists.
+    actor_name: str | None = None
     report_id: str | None = None
     study_id: str | None = None
     timestamp: IsoDateTime

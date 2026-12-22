@@ -17,7 +17,8 @@ from typing import Any, Protocol
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ...models import Report
+from ...audit import actor_id_of
+from ...models import Report, User
 from ...utils.time import utc_now
 from ..inference_service import InferenceService
 
@@ -75,7 +76,7 @@ class QueueContext:
         return self.report.qa_status if self.report else "pending"
 
     @classmethod
-    def resolve(cls, db: Session, payload: QueuePayload) -> QueueContext:
+    def resolve(cls, db: Session, payload: QueuePayload, user: User | None) -> QueueContext:
         report = None
         if payload.report_id:
             report = db.get(Report, payload.report_id)
@@ -89,7 +90,7 @@ class QueueContext:
             report=report,
             report_id=payload.report_id,
             study_id=payload.study_id or (report.study_id if report else None),
-            requested_by=payload.requested_by or "system",
+            requested_by=actor_id_of(user, payload.requested_by) or "system",
             model_version=payload.model_version or InferenceService.model_version(),
             job_id=str(uuid.uuid4()),
             queued_at=utc_now(),

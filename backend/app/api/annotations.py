@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..audit import add_audit_event
-from ..deps import get_db, require_radiologist_or_admin
-from ..models import Annotation
+from ..audit import actor_id_of, add_audit_event
+from ..deps import get_current_user, get_db, require_radiologist_or_admin
+from ..models import Annotation, User
 from ..utils.time import IsoDateTime, utc_now
 
 router = APIRouter()
@@ -74,7 +74,7 @@ class AnnotationUpdateRequest(BaseModel):
 
 
 class AnnotationVerifyRequest(BaseModel):
-    actor_id: str = Field(alias="actorId")
+    actor_id: str | None = Field(default=None, alias="actorId")
 
     class Config:
         populate_by_name = True
@@ -104,6 +104,27 @@ class AnnotationResponse(BaseModel):
 
     class Config:
         populate_by_name = True
+
+
+def _record(
+    db: Session,
+    event_type: str,
+    ann: Annotation,
+    user: User | None,
+    claimed_actor: str | None,
+    **metadata: str | None,
+) -> None:
+    """Commit a change together with its audit event, so neither exists alone."""
+    db.flush()
+    add_audit_event(
+        db,
+        event_type=event_type,
+        actor_id=actor_id_of(user, claimed_actor),
+        study_id=ann.study_id,
+        metadata={"annotation_id": ann.id, **metadata},
+        source="api",
+    )
+    db.commit()
 
 
 def _serialize_annotation(ann: Annotation) -> AnnotationResponse:
@@ -142,6 +163,7 @@ def create_annotation(
     payload: AnnotationCreateRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
 ) -> AnnotationResponse:
     now = utc_now()
     geometry = {
@@ -163,21 +185,21 @@ def create_annotation(
         notes=payload.notes,
         anatomical_region=payload.anatomical_region,
         laterality=payload.laterality,
-        created_by=payload.actor_id or "anonymous",
+        created_by=user.username if user is not None else payload.actor_id or "anonymous",
         created_at=now,
         cornerstone_annotation_uid=payload.cornerstone_annotation_uid,
     )
     db.add(ann)
-    db.commit()
-    db.refresh(ann)
-
-    add_audit_event(
+    _record(
         db,
-        event_type="annotation_created",
-        actor_id=payload.actor_id,
-        study_id=payload.study_id,
-        metadata={"annotation_id": ann.id, "label": ann.label, "category": ann.category},
+        "annotation_created",
+        ann,
+        user,
+        payload.actor_id,
+        label=ann.label,
+        category=ann.category,
     )
+    db.refresh(ann)
 
     return _serialize_annotation(ann)
 
@@ -225,6 +247,7 @@ def update_annotation(
     payload: AnnotationUpdateRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
 ) -> AnnotationResponse:
     ann = db.query(Annotation).filter(Annotation.id == annotation_id).first()
     if not ann:
@@ -243,7 +266,8 @@ def update_annotation(
     if payload.laterality is not None:
         ann.laterality = payload.laterality
     if payload.handles is not None or payload.bounding_box is not None:
-        geometry = ann.geometry_json or {}
+        # A copy: a JSON column changed in place is not saved.
+        geometry = dict(ann.geometry_json or {})
         if payload.handles is not None:
             geometry["handles"] = [h.model_dump() for h in payload.handles]
         if payload.bounding_box is not None:
@@ -251,16 +275,8 @@ def update_annotation(
         ann.geometry_json = geometry
 
     ann.updated_at = utc_now()
-    db.commit()
+    _record(db, "annotation_updated", ann, user, payload.actor_id)
     db.refresh(ann)
-
-    add_audit_event(
-        db,
-        event_type="annotation_updated",
-        actor_id=payload.actor_id,
-        study_id=ann.study_id,
-        metadata={"annotation_id": ann.id},
-    )
 
     return _serialize_annotation(ann)
 
@@ -271,22 +287,14 @@ def delete_annotation(
     actor_id: str | None = None,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
 ) -> dict[str, str]:
     ann = db.query(Annotation).filter(Annotation.id == annotation_id).first()
     if not ann:
         raise HTTPException(status_code=404, detail="Annotation not found")
 
-    study_id = ann.study_id
     db.delete(ann)
-    db.commit()
-
-    add_audit_event(
-        db,
-        event_type="annotation_deleted",
-        actor_id=actor_id,
-        study_id=study_id,
-        metadata={"annotation_id": annotation_id},
-    )
+    _record(db, "annotation_deleted", ann, user, actor_id)
 
     return {"status": "deleted"}
 
@@ -297,24 +305,17 @@ def verify_annotation(
     payload: AnnotationVerifyRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    user: User | None = Depends(get_current_user),
 ) -> AnnotationResponse:
     ann = db.query(Annotation).filter(Annotation.id == annotation_id).first()
     if not ann:
         raise HTTPException(status_code=404, detail="Annotation not found")
 
     now = utc_now()
-    ann.verified_by = payload.actor_id
+    ann.verified_by = user.username if user is not None else payload.actor_id or "anonymous"
     ann.verified_at = now
     ann.updated_at = now
-    db.commit()
+    _record(db, "annotation_verified", ann, user, payload.actor_id, label=ann.label)
     db.refresh(ann)
-
-    add_audit_event(
-        db,
-        event_type="annotation_verified",
-        actor_id=payload.actor_id,
-        study_id=ann.study_id,
-        metadata={"annotation_id": ann.id, "label": ann.label},
-    )
 
     return _serialize_annotation(ann)

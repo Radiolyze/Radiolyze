@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from ..audit import actor_id_of
 from ..deps import get_current_user, get_db, require_radiologist_or_admin
 from ..models import (
     Report,
@@ -299,6 +300,7 @@ async def asr_transcript(
     ),
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> ASRResponse:
     # One byte past the limit is enough to detect an oversized upload without
     # buffering the whole file.
@@ -311,6 +313,7 @@ async def asr_transcript(
             content_type=file.content_type,
             language=language,
             report_id=report_id,
+            actor_id=actor_id_of(current_user),
         )
     except ValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -336,9 +339,10 @@ async def generate_impression_endpoint(
     payload: ImpressionRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> ImpressionResponse:
     try:
-        result = await ImpressionService(db).generate(payload)
+        result = await ImpressionService(db).generate(payload, actor_id=actor_id_of(current_user))
     except UpstreamError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except NotFoundError as exc:
@@ -398,8 +402,9 @@ async def qa_check(
     payload: QACheckRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> QAResponse:
-    result = QAService(db).run(payload)
+    result = QAService(db).run(payload, actor_id=actor_id_of(current_user))
 
     if result.persisted and payload.report_id:
         await broadcast_status(
@@ -595,9 +600,10 @@ async def request_peer_review(
     payload: PeerReviewRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> PeerReviewResponse:
     try:
-        review = PeerReviewService(db).request(report_id, payload)
+        review = PeerReviewService(db).request(report_id, payload, user=current_user)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Report not found") from None
 
@@ -629,9 +635,10 @@ async def submit_peer_review(
     payload: PeerReviewSubmitRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> PeerReviewResponse:
     try:
-        review = PeerReviewService(db).submit(report_id, review_id, payload)
+        review = PeerReviewService(db).submit(report_id, review_id, payload, user=current_user)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Review not found") from None
     except ConflictError:

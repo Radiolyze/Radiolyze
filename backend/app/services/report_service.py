@@ -226,7 +226,7 @@ class ReportService:
             view.viewed_at = utc_now()
         self.db.commit()
 
-    def create(self, payload: ReportCreateRequest, *, actor_id: str = "system") -> Report:
+    def create(self, payload: ReportCreateRequest) -> Report:
         report_id = payload.report_id or str(uuid.uuid4())
         now = utc_now()
 
@@ -247,7 +247,7 @@ class ReportService:
         add_audit_event(
             self.db,
             event_type="report_created",
-            actor_id=actor_id,
+            actor_id=self.user.id if self.user is not None else "system",
             report_id=report_id,
             study_id=payload.study_id,
             metadata={"status": report.status},
@@ -413,6 +413,7 @@ class ReportService:
             findings_text=report.findings_text,
             impression_text=report.impression_text,
             timestamp=now,
+            actor_id=actor_id,
         )
         missing = [
             label

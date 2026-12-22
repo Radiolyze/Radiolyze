@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 from pydantic import AfterValidator, BaseModel
 from sqlalchemy.orm import Session
 
 from ..audit import add_audit_event
 from ..auth import (
+    AUTH_COOKIE_NAME,
     clear_auth_cookie,
     create_user_token,
     hash_password,
@@ -15,7 +16,7 @@ from ..auth import (
     validate_new_password,
     verify_password,
 )
-from ..deps import get_current_user, get_db, require_admin
+from ..deps import get_current_user, get_db, require_admin, user_from_token
 from ..models import User
 from ..utils.time import IsoDateTime, utc_now
 
@@ -75,21 +76,48 @@ def _to_response(user: User) -> UserResponse:
     )
 
 
+def _record_failed_login(db: Session, user: User | None, reason: str) -> None:
+    """Note a refused login, without an actor: nobody has proven who they are.
+
+    What was typed as an unknown username is left out. It may be a password.
+    """
+    add_audit_event(
+        db,
+        event_type="user_login_failed",
+        metadata={"user_id": user.id if user else None, "reason": reason},
+        source="api",
+    )
+    db.commit()
+
+
 @router.post("/api/v1/auth/login", response_model=LoginResponse)
 def login(
     payload: LoginRequest, response: Response, db: Session = Depends(get_db)
 ) -> LoginResponse:
     user = db.query(User).filter(User.username == payload.username).first()
     if not user or not verify_password(payload.password, user.password_hash):
+        _record_failed_login(db, user, "wrong_password" if user else "unknown_user")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     if not user.is_active:
+        _record_failed_login(db, user, "account_disabled")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
+    add_audit_event(db, event_type="user_login", actor_id=user.id, source="api")
+    db.commit()
     set_auth_cookie(response, create_user_token(user))
     return LoginResponse(user_id=user.id, username=user.username, role=user.role)
 
 
 @router.post("/api/v1/auth/logout")
-def logout(response: Response) -> dict[str, bool]:
+def logout(
+    response: Response,
+    auth_cookie: str | None = Cookie(default=None, alias=AUTH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    # Works with an expired session too; there is just nobody to name then.
+    user = user_from_token(db, auth_cookie) if auth_cookie else None
+    if user is not None:
+        add_audit_event(db, event_type="user_logout", actor_id=user.id, source="api")
+        db.commit()
     clear_auth_cookie(response)
     return {"success": True}
 
@@ -129,6 +157,14 @@ def create_user(
         created_at=now,
     )
     db.add(user)
+    db.flush()
+    add_audit_event(
+        db,
+        event_type="user_created",
+        actor_id=current_user.id,
+        metadata={"user_id": user.id, "role": user.role},
+        source="api",
+    )
     db.commit()
     db.refresh(user)
     return _to_response(user)

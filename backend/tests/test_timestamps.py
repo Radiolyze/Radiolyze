@@ -276,16 +276,16 @@ def test_report_response_timestamps_are_iso_strings_with_utc_offset(client):
         assert datetime.fromisoformat(value).tzinfo is not None
 
 
-def test_audit_event_response_timestamp_is_an_iso_string(client):
-    response = client.post("/api/v1/audit-log", json={"eventType": "wire_check"})
+def test_audit_event_response_timestamp_is_an_iso_string(client, sample_report):
+    body = {"eventType": "report_opened", "reportId": sample_report["id"]}
+    response = client.post("/api/v1/audit-log", json=body)
     assert response.status_code == 200
     value = response.json()["timestamp"]
     assert isinstance(value, str)
     assert value.endswith("+00:00")
 
 
-def test_audit_log_listing_is_json_serializable(client):
-    client.post("/api/v1/audit-log", json={"eventType": "a", "studyId": "s"})
+def test_audit_log_listing_is_json_serializable(client, sample_report):
     response = client.get("/api/v1/audit-log")
     assert response.status_code == 200
     # Would raise if a datetime had leaked into the response body.
