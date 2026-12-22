@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from datetime import UTC, datetime
+from xml.sax.saxutils import escape
 
 from .models import Report
 
@@ -40,6 +41,10 @@ def _short_timestamp(value: datetime | None) -> str:
 
 def build_pdf_export(report: Report) -> tuple[bytes, str]:
     """Generate a PDF document for a radiology report.
+
+    ``Paragraph`` parses its input as XML-like markup, so every value that is
+    not a literal in this module goes through ``escape``: a finding like
+    "<b 5 mm" would otherwise fail the export. ``Table`` cells are drawn as is.
 
     Returns (pdf_bytes, filename).
     """
@@ -142,7 +147,7 @@ def build_pdf_export(report: Report) -> tuple[bytes, str]:
     findings = report.findings_text.strip() if report.findings_text else "Kein Befund erfasst."
     for paragraph in findings.split("\n"):
         if paragraph.strip():
-            elements.append(Paragraph(paragraph.strip(), body_style))
+            elements.append(Paragraph(escape(paragraph.strip()), body_style))
 
     elements.append(Spacer(1, 4 * mm))
 
@@ -153,7 +158,7 @@ def build_pdf_export(report: Report) -> tuple[bytes, str]:
     )
     for paragraph in impression.split("\n"):
         if paragraph.strip():
-            elements.append(Paragraph(paragraph.strip(), body_style))
+            elements.append(Paragraph(escape(paragraph.strip()), body_style))
 
     elements.append(Spacer(1, 6 * mm))
     elements.append(HRFlowable(width="100%", thickness=0.5, color=HexColor("#cccccc")))
@@ -163,13 +168,15 @@ def build_pdf_export(report: Report) -> tuple[bytes, str]:
     if report.qa_warnings:
         elements.append(Paragraph("QA-Hinweise", section_style))
         for warning in report.qa_warnings:
-            elements.append(Paragraph(f"• {warning}", meta_style))
+            elements.append(Paragraph(f"• {escape(str(warning))}", meta_style))
         elements.append(Spacer(1, 4 * mm))
 
     # Signature
     if report.approved_by:
         elements.append(Spacer(1, 10 * mm))
-        elements.append(Paragraph(f"Digital signiert von: {report.approved_by}", meta_style))
+        elements.append(
+            Paragraph(f"Digital signiert von: {escape(report.approved_by)}", meta_style)
+        )
         elements.append(
             Paragraph(
                 f"Datum: {_short_timestamp(report.approved_at) if report.approved_at else now_str}",
@@ -182,7 +189,7 @@ def build_pdf_export(report: Report) -> tuple[bytes, str]:
     elements.append(HRFlowable(width="100%", thickness=0.5, color=HexColor("#cccccc")))
     elements.append(
         Paragraph(
-            f"Generiert von Radiolyze | Report-ID: {report.id} | {now_str}",
+            f"Generiert von Radiolyze | Report-ID: {escape(report.id)} | {now_str}",
             ParagraphStyle(
                 "Footer",
                 parent=meta_style,

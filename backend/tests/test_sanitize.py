@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import time
+
+import pytest
+
 from app.utils.sanitize import sanitize_medical_text
 
 
@@ -54,13 +58,43 @@ class TestSanitizeMedicalText:
         result = sanitize_medical_text(text, max_length=50)
         assert len(result) == 50
 
-    def test_medical_abbreviations_preserved(self):
-        text = "CT: 5mm Nodule in LUL. MR: T1/T2-hyperintens. <3cm"
-        result = sanitize_medical_text(text)
-        # <3cm contains < which looks like HTML but should be kept partly
-        # The < will be stripped as part of a tag only if it has >
-        assert "CT:" in result
-        assert "MR:" in result
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "CT: 5mm Nodule in LUL. MR: T1/T2-hyperintens. <3cm",
+            "Rundherd <5 mm im Segment 2 rechts, zweiter Herd >10 mm im Segment 4 links.",
+            "LK <1cm axillär,\nmediastinal >2cm",
+            "HU <-10 bzw. >40",
+            "Abstand <b 5 mm, sonst >3 mm",
+            "p<0,05 und a>b",
+            "Verlauf: 5 mm -> 8 mm <- Voruntersuchung",
+        ],
+    )
+    def test_comparisons_are_not_markup(self, text):
+        """The old ``<[^>]+>`` silently deleted whatever stood between < and >."""
+        assert sanitize_medical_text(text) == text
+
+    @pytest.mark.parametrize(
+        "markup",
+        [
+            "<br>",
+            "<br/>",
+            "<BR />",
+            "</p>",
+            "<img src=x onerror=alert(1)>",
+            "<a href=\"https://example.org/?a>b\" class='c'>",
+            "<span\nstyle='color:red'>",
+        ],
+    )
+    def test_strips_tags_with_attributes(self, markup):
+        assert sanitize_medical_text(f"Herd <5 mm{markup} rechts") == "Herd <5 mm rechts"
+
+    def test_long_malformed_markup_stays_cheap(self):
+        """Without ``<`` excluded from bare values this took over ten seconds."""
+        text = "<b a=b" * 8_000
+        started = time.perf_counter()
+        assert sanitize_medical_text(text) == text
+        assert time.perf_counter() - started < 2
 
     def test_german_umlauts_preserved(self):
         text = "Größe des Ösophagus. Übersicht der Nüchternaufnahme."
