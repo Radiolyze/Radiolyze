@@ -315,24 +315,8 @@ export default function Settings() {
               <FileText className="h-5 w-5" />
               {t("report.title")}
             </CardTitle>
-            <CardDescription>{t("report.autoGenerateImpressionDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label>{t("report.autoGenerateImpression")}</Label>
-                <p className="text-xs text-muted-foreground">
-                  {t("report.autoGenerateImpressionDescription")}
-                </p>
-              </div>
-              <Switch
-                checked={preferences.autoGenerateImpression}
-                onCheckedChange={(v) => setPreference("autoGenerateImpression", v)}
-              />
-            </div>
-
-            <Separator />
-
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
                 <Label>{t("report.showQAWarnings")}</Label>

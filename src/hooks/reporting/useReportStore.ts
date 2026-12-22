@@ -34,6 +34,7 @@ const withLocalDetails = (incoming: Report, existing?: Report): Report =>
         aiStatus: incoming.aiStatus ?? existing.aiStatus,
         inferenceStatus: incoming.inferenceStatus ?? existing.inferenceStatus,
         inferenceSummary: incoming.inferenceSummary ?? existing.inferenceSummary,
+        isInferenceFromImages: incoming.isInferenceFromImages ?? existing.isInferenceFromImages,
         inferenceConfidence: incoming.inferenceConfidence ?? existing.inferenceConfidence,
         inferenceModelVersion: incoming.inferenceModelVersion ?? existing.inferenceModelVersion,
         inferenceJobId: incoming.inferenceJobId ?? existing.inferenceJobId,

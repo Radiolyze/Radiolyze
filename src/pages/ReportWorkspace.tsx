@@ -220,6 +220,7 @@ export const ReportWorkspace = () => {
           onFindingsChange={setFindings}
           onImpressionChange={setImpression}
           onGenerateImpression={inference.generateImpression}
+          onTakeSuggestion={inference.takeSuggestion}
           onAnalyzeImages={inference.analyzeImages}
           onApprove={approve}
           onSave={save}
