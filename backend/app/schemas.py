@@ -272,7 +272,7 @@ class ComparisonInferenceRequest(ApiBaseModel):
     model_version: str | None = None
 
 
-PromptType = Literal["system", "summary", "impression"]
+PromptType = Literal["system", "summary", "impression", "comparison"]
 
 
 class PromptTemplateResponse(ApiBaseModel):
@@ -352,7 +352,8 @@ class CriticalFindingAlertResponse(ApiBaseModel):
 
 
 class CriticalFindingAcknowledgeRequest(ApiBaseModel):
-    acknowledged_by: str = Field(alias="acknowledgedBy")
+    # Counts only without a login; otherwise the session says who it is.
+    acknowledged_by: str | None = Field(default=None, alias="acknowledgedBy", max_length=256)
 
 
 # ---------------------------------------------------------------------------

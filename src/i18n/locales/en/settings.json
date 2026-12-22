@@ -87,7 +87,8 @@
     "types": {
       "system": "System",
       "summary": "Image summary",
-      "impression": "Impression"
+      "impression": "Impression",
+      "comparison": "Comparison"
     },
     "source": "Source",
     "version": "Version",

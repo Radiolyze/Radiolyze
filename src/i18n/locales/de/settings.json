@@ -87,7 +87,8 @@
     "types": {
       "system": "System",
       "summary": "Bildanalyse",
-      "impression": "Impression"
+      "impression": "Impression",
+      "comparison": "Vergleich"
     },
     "source": "Quelle",
     "version": "Version",

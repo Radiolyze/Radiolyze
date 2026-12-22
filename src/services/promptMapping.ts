@@ -1,9 +1,13 @@
-import type { PromptList, PromptSource, PromptTemplate, PromptType } from "@/types/prompts";
-
-const promptTypes: PromptType[] = ["system", "summary", "impression"];
+import {
+  PROMPT_TYPES,
+  type PromptList,
+  type PromptSource,
+  type PromptTemplate,
+  type PromptType,
+} from "@/types/prompts";
 
 const isPromptType = (value?: string): value is PromptType =>
-  Boolean(value && promptTypes.includes(value as PromptType));
+  PROMPT_TYPES.includes(value as PromptType);
 
 const readString = (value: unknown, fallback = "") =>
   typeof value === "string" ? value : fallback;
@@ -89,6 +93,7 @@ const normalizeAllowedVariables = (
     system: [],
     summary: [],
     impression: [],
+    comparison: [],
   };
   if (!raw) return allowed;
   Object.entries(raw).forEach(([key, values]) => {
