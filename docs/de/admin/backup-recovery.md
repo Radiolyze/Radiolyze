@@ -1,196 +1,126 @@
 # Backup und Recovery
 
-Backup-Verfahren, Verifizierung und Wiederherstellung für alle Radiolyze-Datenkomponenten.
+Dieser Leitfaden beschreibt, wie eine Radiolyze-Installation gesichert und wiederhergestellt wird und wie sich beides prüfen lässt.
 
 ---
 
-## Datenkomponenten
+## Was gesichert werden muss
 
-| Komponente | Was gespeichert wird | Volume / Pfad |
+| Komponente | Was gespeichert wird | Wo |
 |---|---|---|
-| **PostgreSQL** | Berichte, Audit-Events, Modell-Metriken | Docker Volume `postgres-data` |
-| **Orthanc** | DICOM-Studien (Pixeldaten + Metadaten) | Docker Volume `orthanc-data` |
-| **Konfiguration** | `.env`, Compose-Overlays, eigene Configs | Host-Dateisystem |
+| **PostgreSQL** | Berichte, Audit-Events, Konten, Modell-Metriken | Volume `postgres-data` (Dienst `db`) |
+| **Orthanc** | DICOM-Studien (Pixeldaten und Metadaten) | Volume `orthanc-data` (Dienst `orthanc`) |
+| **Segmentierungen** | Masken und 3D-Modelle; die Datenbank verweist darauf | Volume `seg-data` (Dienst `backend`) |
+| **Konfiguration** | Zugangsdaten und Einstellungen | `.env` |
 
-!!! danger "Alle drei sichern"
-    Der Verlust einer Komponente macht das System nicht wiederherstellbar oder nicht-konform. EU AI Act Art. 12 erfordert Audit-Log-Aufbewahrung — PostgreSQL sichern.
-
----
-
-## PostgreSQL Backup
-
-### Manuelles Backup
-
-```bash
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-docker compose exec postgres pg_dump \
-  -U postgres radiolyze \
-  > /backup/radiolyze_${TIMESTAMP}.sql
-```
-
-### Backup verifizieren
-
-```bash
-head -50 /backup/radiolyze_${TIMESTAMP}.sql
-grep "CREATE TABLE" /backup/radiolyze_${TIMESTAMP}.sql
-```
-
-### Automatisiertes tägliches Backup (Cron)
-
-```bash
-# Zu root's crontab hinzufügen (crontab -e):
-0 2 * * * docker compose -f /opt/radiolyze/docker-compose.yml exec -T postgres \
-  pg_dump -U postgres radiolyze \
-  > /backup/radiolyze_$(date +\%Y\%m\%d).sql 2>> /var/log/radiolyze-backup.log
-
-# 30 Tage Backups behalten
-0 3 * * * find /backup -name "radiolyze_*.sql" -mtime +30 -delete
-```
-
-### Komprimiertes Backup
-
-```bash
-docker compose exec postgres pg_dump -U postgres radiolyze \
-  | gzip > /backup/radiolyze_$(date +%Y%m%d).sql.gz
-```
+!!! danger "Alles sichern"
+    Der Verlust einer Komponente macht das System nicht wiederherstellbar oder nicht konform. EU AI Act Art. 12 verlangt die Aufbewahrung der Audit-Logs; sie liegen in PostgreSQL.
 
 ---
 
-## Orthanc (DICOM) Backup
-
-### Option A: Volume-Backup (bevorzugt)
+## Sichern
 
 ```bash
-docker compose stop orthanc
-
-docker run --rm \
-  -v radiolyze_orthanc-data:/data \
-  -v /backup:/backup \
-  alpine tar czf /backup/orthanc_$(date +%Y%m%d).tar.gz -C /data .
-
-docker compose start orthanc
+./scripts/backup.sh /backup
 ```
 
-### Option B: Online-Export via Orthanc-API (kein Ausfallzeit)
+Das schreibt `/backup/radiolyze-<UTC-Zeit>/` mit dem Datenbank-Dump, beiden Archiven, der `.env`, dem Commit des Codes und Prüfsummen. Diesen Namen bekommt das Verzeichnis erst, wenn alles vollständig ist und wieder gelesen werden konnte. Bei einem Fehler endet das Skript mit einem Exit-Code ungleich 0 und hinterlässt ein `.partial`-Verzeichnis.
+
+- **Orthanc ist gestoppt, während seine Dateien kopiert werden.** In dieser Zeit lassen sich keine Bilder öffnen oder empfangen. Der Rest läuft weiter.
+- `./scripts/backup.sh --db-only /backup` sichert nur die Datenbank, ohne Unterbrechung, zum Beispiel stündlich.
+- Das Backup enthält Patientendaten und Zugangsdaten. Nur wer es angelegt hat, kann es lesen. **Es ist nicht verschlüsselt**, siehe Empfehlungen unten.
+- Änderungen an Dateien im Repository, etwa Compose-Overlays oder ein Reverse Proxy, sind nicht enthalten.
+
+### Jede Nacht (Cron)
 
 ```bash
-curl -s -u $ORTHANC_USER:$ORTHANC_PASS \
-  "http://localhost:8042/studies?expand" \
-  | python3 -c "import sys,json; [print(s['ID']) for s in json.load(sys.stdin)]" \
-  | while read id; do
-      curl -s -u $ORTHANC_USER:$ORTHANC_PASS \
-        "http://localhost:8042/studies/$id/archive" \
-        > /backup/orthanc_study_${id}.zip
-    done
+# crontab von root (crontab -e)
+0 2 * * * /opt/radiolyze/scripts/backup.sh /backup >> /var/log/radiolyze-backup.log 2>&1 || echo "Radiolyze-Backup fehlgeschlagen" | mail -s "Backup fehlgeschlagen" admin@example.org
+```
+
+Den `mail`-Befehl durch die eigene Alarmierung ersetzen. Das Skript löscht nie alte Backups. Sobald die Aufbewahrungsfrist feststeht, zum Beispiel 90 Tage:
+
+```bash
+0 5 * * * find /backup -maxdepth 1 -name 'radiolyze-*Z' -mtime +90 -exec rm -r {} +
+```
+
+### Mit Compose-Overlays
+
+Die Skripte verwenden dasselbe Projekt wie ein einfaches `docker compose` im Repository. Wer mit `-f` oder `--profile` startet, trägt das in die `.env` ein:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker/compose/gpu.yml
+COMPOSE_PROFILES=gpu
 ```
 
 ---
 
-## Konfigurations-Backup
-
-```bash
-tar czf /backup/config_$(date +%Y%m%d).tar.gz \
-  /opt/radiolyze/.env \
-  /opt/radiolyze/docker-compose.yml \
-  /opt/radiolyze/docker/ \
-  /etc/nginx/sites-available/radiolyze
-```
-
----
-
-## Backup-Empfehlungen
+## Empfehlungen
 
 | Anforderung | Empfehlung |
 |---|---|
-| Externer Standort | Backups auf separaten Server oder verschlüsselten Cloud-Storage kopieren |
-| Verschlüsselung | Backups at-rest verschlüsseln: `gpg --symmetric backup.sql.gz` |
+| Externer Standort | Backups auf einen separaten Server oder verschlüsselten Cloud-Storage kopieren |
+| Verschlüsselung | At-rest verschlüsseln: `tar cz radiolyze-<Zeit> \| gpg --symmetric > radiolyze-<Zeit>.tar.gz.gpg` |
 | Aufbewahrung | ≥90 Tage für Audit-Logs; ≥7 Jahre für klinische Berichte (lokale Vorschriften prüfen) |
-| Zugriffskontrolle | Backup-Verzeichnis auf root oder Backup-Service-Account beschränken |
-| Monitoring | Alarm wenn Backup-Job nicht abgeschlossen |
+| Zugriffskontrolle | Backup-Verzeichnis auf root oder ein Backup-Konto beschränken |
+| Monitoring | Alarm, wenn der Exit-Code nicht 0 ist und wenn kein neues Backup entsteht |
 
 ---
 
-## Wiederherstellungsverfahren
-
-### PostgreSQL wiederherstellen
+## Wiederherstellen
 
 ```bash
-# 1. Backend stoppen
-docker compose stop backend worker
-
-# 2. Datenbank neu erstellen
-docker compose exec postgres psql -U postgres -c "DROP DATABASE IF EXISTS radiolyze;"
-docker compose exec postgres psql -U postgres -c "CREATE DATABASE radiolyze;"
-
-# 3. Aus Backup wiederherstellen
-docker compose exec -T postgres psql -U postgres radiolyze \
-  < /backup/radiolyze_20260428.sql
-
-# 4. Backend neu starten
-docker compose start backend worker
-
-# 5. Verifizieren
-curl http://localhost:8000/api/v1/health
+./scripts/restore.sh /backup/radiolyze-20260428T020000Z
 ```
 
-Für komprimierte Backups:
+Das Skript prüft die Prüfsummen, fragt nach, stoppt alles, was schreibt, stellt wieder her, aktualisiert das Datenbankschema, falls das Backup älter als der Code ist, und startet das System.
+
+- **Die aktuelle Datenbank bleibt erhalten** als `<Name>_before_<Zeit>`. Scheitert die Wiederherstellung, ist sie weiter in Verwendung. Nach der Prüfung kann sie gelöscht werden; `docker compose exec db psql -U app -l app` listet sie auf.
+- **DICOM-Archiv und Segmentierungen werden ersetzt.** Von den aktuellen gibt es keine zweite Kopie. Werden sie noch gebraucht, vorher sichern.
+
+### Auf einer neuen Maschine
 
 ```bash
-gunzip -c /backup/radiolyze_20260428.sql.gz \
-  | docker compose exec -T postgres psql -U postgres radiolyze
+git clone https://github.com/Radiolyze/Radiolyze.git /opt/radiolyze && cd /opt/radiolyze
+git checkout "$(cat /backup/radiolyze-20260428T020000Z/commit)"
+cp /backup/radiolyze-20260428T020000Z/env .env
+./scripts/restore.sh /backup/radiolyze-20260428T020000Z
 ```
 
-### Orthanc wiederherstellen (Volume-Restore)
+### Ergebnis prüfen
 
-```bash
-docker compose stop orthanc
-
-# ACHTUNG — löscht aktuelle Daten:
-docker volume rm radiolyze_orthanc-data
-docker volume create radiolyze_orthanc-data
-
-docker run --rm \
-  -v radiolyze_orthanc-data:/data \
-  -v /backup:/backup \
-  alpine tar xzf /backup/orthanc_20260428.tar.gz -C /data
-
-docker compose start orthanc
-
-# Verifizieren
-curl -s -u orthanc:orthanc http://localhost:8042/studies \
-  | python3 -c "import sys,json; print(len(json.load(sys.stdin)), 'Studien')"
-```
-
-### Konfiguration wiederherstellen
-
-```bash
-tar xzf /backup/config_20260428.tar.gz -C /
-docker compose up --build -d
-```
+1. Anmelden und einen Bericht mit Bildern öffnen.
+2. Als Admin `GET /api/v1/audit-log/verify` aufrufen. Die Antwort muss `"valid": true` enthalten.
 
 ---
 
-## Backup-Verifizierungsplan
+## Backups testen
+
+Ein ungetestetes Backup ist kein Backup. `./scripts/tests/backup-restore.sh` beweist bei jeder Änderung am Code, dass die Skripte funktionieren, mit einer kleinen Datenbank und einem kleinen Archiv in einem eigenen Compose-Projekt. Über die **eigenen** Backups sagt das nichts.
 
 | Test | Häufigkeit | Verfahren |
 |---|---|---|
-| PostgreSQL-Restore | Monatlich | Auf Testinstanz wiederherstellen; Zeilenanzahl prüfen |
-| Orthanc-Restore | Monatlich | Auf Testinstanz wiederherstellen; Studienanzahl und eine Studie öffnen |
-| Config-Restore | Nach jeder Config-Änderung | Auf Staging-System wiederherstellen und neu bauen |
-| Vollständige DR-Übung | Jährlich | Alles auf frischer Hardware aus Backups wiederherstellen |
+| Wiederherstellung | Monatlich | Auf einer Testmaschine; Anzahl der Berichte und Studien vergleichen, eine Studie öffnen, Audit-Log verifizieren |
+| Vollständige DR-Übung | Jährlich | Alles auf frischer Hardware, nur aus dem Backup |
+
+Jeden Test mit Datum, Ergebnis und verantwortlicher Person dokumentieren.
 
 ---
 
 ## Audit-Log-Aufbewahrung
 
-- **EU AI Act Art. 12** erfordert Aufbewahrung für die Lebensdauer des KI-Systems plus eine vom Mitgliedstaat festgelegte zusätzliche Periode.
-- **DSGVO** erfordert, dass personenbezogene Daten nicht länger als nötig aufbewahrt werden.
-- Aufbewahrungsdauer mit Datenschutzbeauftragtem abstimmen.
+Audit-Logs liegen in der PostgreSQL-Tabelle `audit_events`.
 
-Audit-Logs vor Löschung exportieren:
+- **EU AI Act Art. 12** verlangt die Aufbewahrung für die Lebensdauer des KI-Systems plus eine vom Mitgliedstaat festgelegte Frist.
+- **DSGVO** verlangt, dass personenbezogene Daten nicht länger als nötig aufbewahrt werden.
+- Die Frist vor jeder Löschung mit der oder dem Datenschutzbeauftragten abstimmen. Gelöschte Events unterbrechen die Hash-Kette, `verify` meldet das.
+
+Vor einer Löschung exportieren:
 
 ```bash
-curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?export=json" \
-  > /archiv/audit_export_$(date +%Y%m%d).json
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > /archiv/audit_export_$(date +%Y%m%d).csv
 ```
+
+`app` ist der Standardwert von `POSTGRES_USER` und `POSTGRES_DB`. Den Export so ablegen, dass nur Compliance- und Admin-Rollen ihn lesen können.

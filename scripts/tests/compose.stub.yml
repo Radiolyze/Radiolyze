@@ -1,0 +1,28 @@
+# For backup-restore.sh: the database and Orthanc are real, everything else is a
+# container that does nothing, so that the test needs no image builds.
+x-stub: &stub
+  image: postgres:16
+  build: !reset null
+  entrypoint: ["sleep", "infinity"]
+  command: !reset null
+  healthcheck: !reset null
+  ports: !reset []
+
+services:
+  db:
+    ports: !reset []
+  orthanc:
+    ports: !override
+      - "127.0.0.1:18042:8042"
+  backend: *stub
+  worker: *stub
+  frontend: *stub
+  segmenter: *stub
+  redis: *stub
+  jaeger: *stub
+  migrate:
+    <<: *stub
+    entrypoint: ["true"]
+  orthanc-seeder:
+    <<: *stub
+    entrypoint: ["true"]
