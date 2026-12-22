@@ -206,3 +206,26 @@ def test_data_dir_layout_after_pipeline(segmenter_app, tmp_path):
     assert (base / "meshes" / "1.glb").is_file()
     assert (base / "meshes" / "1.vtp").is_file()
     assert (base / "masks" / "1_bone.nii.gz").is_file()
+
+
+@pytest.mark.parametrize("preset", ["bone", "total"])
+def test_a_series_with_gaps_fails_with_the_reason(tmp_path, monkeypatch, preset):
+    from app import main as segmenter_main
+    from app.dicom_loader import LoadedVolume
+
+    monkeypatch.setenv("SEGMENTATION_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(segmenter_main, "_totalseg_version", lambda: "2")
+
+    async def _fetch(*_args, **_kwargs):
+        image = sitk.Image(8, 8, 8, sitk.sitkFloat32)
+        return LoadedVolume(
+            image=image, modality="CT", instance_count=8, geometry_error="Slices are missing"
+        )
+
+    monkeypatch.setattr(segmenter_main, "fetch_series_volume", _fetch)
+    with TestClient(segmenter_main.app) as client:
+        job = {"job_id": f"gap-{preset}", "study_uid": "1", "series_uid": "2"}
+        assert client.post(f"/segment/{preset}", json=job).status_code == 202
+        status = _wait_for_status(client, job["job_id"], target="failed")
+    assert "Slices are missing" in status["error"]
+    assert not list(tmp_path.rglob("*.glb"))

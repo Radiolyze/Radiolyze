@@ -3,8 +3,8 @@
 Converts a SimpleITK volume (typically loaded by ``dicom_loader.fetch_series_volume``)
 into a sequence of axial 2D slices that conform to MedGemma 1.5's requirements:
 
-- axial orientation (the SimpleITK volume from ``_datasets_to_sitk`` is already
-  axial-ordered along z)
+- axial orientation (the SimpleITK volume from ``_datasets_to_sitk`` is ordered
+  along the slice normal, for axial series usually from the feet to the head)
 - each slice <= 512x512 (we additionally resize to 896x896 to match the SigLIP
   encoder's input resolution)
 - modality-appropriate windowing (CT) or robust per-volume normalization (MR)
