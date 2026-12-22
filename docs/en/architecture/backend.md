@@ -16,6 +16,7 @@ The orchestrator manages:
 - `GET /api/v1/reports/{report_id}`
 - `PATCH /api/v1/reports/{report_id}`
 - `POST /api/v1/reports/{report_id}/finalize`
+- `POST /api/v1/reports/{report_id}/addenda`
 - `GET /api/v1/reports/{report_id}/export-sr?format=json|dicom`
 - `POST /api/v1/inference/queue`
 - `GET /api/v1/inference/status/{job_id}`
@@ -59,6 +60,17 @@ Complete current list: [API Endpoints](../api/endpoints.md).
 
 - PostgreSQL for reports, audit events, and inference jobs
 - Redis for queuing and WebSocket events
+
+### Signed reports
+
+A finalized report no longer changes. Everything that writes to a report loads it
+through `load_for_write` in `app/services/report_lock.py`, which locks the row
+(`SELECT … FOR UPDATE`), and then asks `is_final`. A new writer has to do the
+same, and take the row lock before `add_audit_event`, which holds a lock of its
+own; the other order can deadlock.
+
+Corrections go into `report_addenda`. AI results stay on `inference_jobs` and are
+shown as suggestions; the text enters the report when a person saves it.
 
 ### Timestamps
 

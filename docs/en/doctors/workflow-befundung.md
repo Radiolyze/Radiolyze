@@ -82,7 +82,9 @@ Click **"Generate Impression"** in the Impression panel.
 
 The system sends your findings text and a sample of the DICOM images to the AI model. A progress indicator appears while the AI processes (typically 10–30 seconds with GPU, or a mock response without GPU).
 
-The AI draft appears in the Impression text field.
+The AI draft appears in the Impression text field and is marked as unsaved. It becomes part of the report when you save or approve.
+
+If you edit the text while the AI is running, your text stays. The suggestion is then in the **AI Analysis** section, from where you can insert it.
 
 !!! warning "Always review the AI output"
     Read every line of the AI impression before accepting it. The AI can generate plausible but incorrect text. You are responsible for the final report.
@@ -131,12 +133,16 @@ The **QA panel** (right column, below the Impression) runs automated checks on y
 
 When you are satisfied with the report:
 
-1. Click **"Approve"** in the Impression panel — or press `Ctrl + Enter`.
-2. An approval dialog appears showing the final report text.
-3. Confirm your identity (if authentication is configured).
-4. Click **"Confirm Approval"**.
+1. Click **"Approve & Finalize"** in the Impression panel — or press `Ctrl + Enter`.
+2. An approval dialog shows the patient, the final report text and who is signing: the logged-in user.
+3. Click **"Approve & Finalize"** in the dialog.
+
+Unsaved changes are saved first. If someone else changed the report in the meantime, nothing is signed and you see both versions.
 
 The report is saved to the database and logged in the audit trail with your identity, timestamp, and the AI model version used.
+
+!!! warning "An approved report cannot be changed"
+    Correct it with an **addendum** below the impression. It is attached with your name and the time and appears in the PDF and SR exports.
 
 !!! info "What happens after approval"
     The report is stored as a DICOM Structured Report (SR). If DICOM SR export is configured, it is sent back to Orthanc. The audit log records every AI interaction and your approval action.

@@ -39,7 +39,17 @@ Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
   "inference_confidence": 0.84,
   "inference_model_version": "medgemma-v2",
   "inference_job_id": "job-123",
-  "inference_completed_at": "2026-01-20T10:12:00Z"
+  "inference_completed_at": "2026-01-20T10:12:00Z",
+  "version": "9f2c4b7e1a0d3c58",
+  "addenda": [
+    {
+      "id": "a-1",
+      "report_id": "r-123",
+      "text": "Rechts, nicht links.",
+      "author_name": "dr.radiologe",
+      "created_at": "2026-01-21T08:00:00Z"
+    }
+  ]
 }
 ```
 
@@ -51,6 +61,19 @@ Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
   "signature": "Dr. Radiologe"
 }
 ```
+
+Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
+
+## ReportAddendumRequest
+
+```json
+{
+  "text": "Rechts, nicht links.",
+  "author": "Dr. Radiologe"
+}
+```
+
+`author` wird nur ohne Anmeldung gelesen.
 
 ## ReportUpdateRequest
 
@@ -87,7 +110,9 @@ Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
     "inference_confidence": 0.84,
     "inference_model_version": "medgemma-v2",
     "inference_job_id": "job-123",
-    "inference_completed_at": "2026-01-20T10:12:00Z"
+    "inference_completed_at": "2026-01-20T10:12:00Z",
+    "version": "9f2c4b7e1a0d3c58",
+    "addenda": []
   }
 ]
 ```

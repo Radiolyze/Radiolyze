@@ -23,6 +23,7 @@ Die UI ist in drei Hauptbereiche gegliedert:
 
 - UI State lokal in Komponenten
 - Zentraler Report-Status via `useReport` Hook (Update/Finalize via API)
+- Gespeicherte Reports und ungespeicherter Text via `useReportStore`, beide je Report-ID. Was spaeter fertig wird (KI-Job, Diktat, Speichern), schreibt in den Report, fuer den es gestartet wurde, nie in "den offenen"
 - ASR Status via `useASR` Hook (Audio Upload + optionaler Mock-Fallback)
 - Tastatur-Shortcuts via `useKeyboardShortcuts`
 - WebSocket Live-Updates via `useWebSocket` + `useReportStatusSync`
@@ -39,6 +40,7 @@ Die UI ist in drei Hauptbereiche gegliedert:
 | `useWebSocket`         | WebSocket-Verbindung mit Auto-Reconnect    |
 | `useReportStatusSync`  | Live-Status-Updates in UI-State mergen     |
 | `useReport`            | Report CRUD + Status                       |
+| `useReportStore`       | Gespeicherte Reports und Entwuerfe je ID   |
 | `useASR`               | Audio-Aufnahme + Transkription             |
 | `useKeyboardShortcuts` | Globale Shortcuts (Viewer, Navigation)     |
 | `useUserPreferences`   | Persistierte User-Einstellungen            |

@@ -16,6 +16,7 @@ Der Orchestrator steuert:
 - `GET /api/v1/reports/{report_id}`
 - `PATCH /api/v1/reports/{report_id}`
 - `POST /api/v1/reports/{report_id}/finalize`
+- `POST /api/v1/reports/{report_id}/addenda`
 - `GET /api/v1/reports/{report_id}/export-sr?format=json|dicom`
 - `POST /api/v1/inference/queue`
 - `GET /api/v1/inference/status/{job_id}`
@@ -59,6 +60,18 @@ Vollstaendige aktuelle Liste: [API Endpunkte](../api/endpoints.md).
 
 - PostgreSQL fuer Reports, Audit Events und Inference Jobs
 - Redis fuer Queueing und WebSocket Events
+
+### Freigegebene Reports
+
+Ein freigegebener Report aendert sich nicht mehr. Alles, was in einen Report
+schreibt, laedt ihn ueber `load_for_write` in `app/services/report_lock.py`; das
+sperrt die Zeile (`SELECT … FOR UPDATE`). Danach wird `is_final` gefragt. Neuer
+Code muss es genauso machen und die Zeile vor `add_audit_event` sperren, das
+selbst eine Sperre haelt; umgekehrt droht ein Deadlock.
+
+Korrekturen stehen in `report_addenda`. KI-Ergebnisse bleiben in
+`inference_jobs` und werden als Vorschlag angezeigt; der Text kommt in den
+Report, wenn ein Mensch ihn speichert.
 
 ### Zeitstempel
 

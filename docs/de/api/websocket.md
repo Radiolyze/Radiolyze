@@ -77,9 +77,9 @@ Alle Felder sind optional; ein Payload trägt nur, was sich geändert hat.
 
 `status` ist der Lebenszyklus-Status des Reports selbst (`pending`,
 `in_progress`, `draft`, `finalized`) — im Unterschied zum Status einer einzelnen
-Teilaufgabe. Gesendet wird er von `POST /api/v1/reports/{id}/finalize`, von
-`PATCH /api/v1/reports/{id}` und vom Inference-Worker beim Übergang nach
-`draft`. Clients, die einen Report-Status darstellen — Queue-Badge,
+Teilaufgabe. Gesendet wird er von `POST /api/v1/reports/{id}/finalize` und von
+`PATCH /api/v1/reports/{id}`. Ein KI-Ergebnis ändert ihn nicht: Es ist ein
+Vorschlag, bis jemand es speichert. Clients, die einen Report-Status darstellen — Queue-Badge,
 Freigabe-Button —, brauchen ihn, um einer Änderung aus einer anderen Sitzung zu
 folgen; ohne ihn zeigen sie weiter den Stand ihres letzten Fetches.
 

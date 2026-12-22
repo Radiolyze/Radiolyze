@@ -44,6 +44,26 @@ for the full history.
   text instead of failing on it.
 - A status event no longer replaces the unsaved draft with the last fetched
   version, nor resets the viewer to the first series.
+- **Changed:** a finalized report can no longer be edited, by nobody and no
+  background job. Corrections are signed addenda, shown in the UI and in the PDF
+  and SR exports. Needs the migration `0006_report_addenda`.
+- **Changed:** the logged-in user signs. A name in the request only counts with
+  `AUTH_REQUIRED=false`; `PATCH` no longer accepts `finalized`. Sign-off runs the
+  QA checks on the saved text and refuses an empty findings or impression. The
+  dialog shows the patient and the text. Bulk approval signs as the user too,
+  not as "Batch".
+- **Changed:** AI text is a suggestion until someone saves it. The worker used to
+  write it into the report by itself, over text typed in the meantime.
+- Saving stores the impression as well. Its "Save" button only closed the editor,
+  and saving the findings discarded the edited impression, so corrections were
+  never stored and the uncorrected text was signed.
+- Saving and signing name the version they are based on. Changes made by someone
+  else are shown instead of overwritten.
+- AI results, dictations and saves stay with the report they were started for.
+  After a switch they used to land in the next patient's. A job is refused if its
+  images belong to another study than its report.
+- Reopening a report shows the text saved last, not the one from when the
+  worklist was loaded.
 
 ### Added
 
