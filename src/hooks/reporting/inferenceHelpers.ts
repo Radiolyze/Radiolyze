@@ -1,7 +1,7 @@
 import { FINDING_CATEGORY_VALUES } from "@/types/radiology";
 import type { AIStatus, FindingBox, FindingCategory, ImageRef } from "@/types/radiology";
 import { inferenceClient } from "@/services/inferenceClient";
-import { waitForReportStatus } from "@/hooks/useWebSocket";
+import { subscribeReportStatus } from "@/hooks/useWebSocket";
 
 type InferenceImageRole = "current" | "prior";
 
@@ -317,81 +317,49 @@ const mapJobStatusToAiStatus = (status?: string): AIStatus | null => {
   return null;
 };
 
-export const pollInferenceResult = async (jobId: string, onStatus?: (status: AIStatus) => void) => {
-  const timeoutMs = 120_000; // 2 minutes — allows for queue wait + inference processing
-  const pollIntervalMs = 1500;
-  const startedAt = Date.now();
-  let lastStatus: AIStatus | null = null;
+const POLL_INTERVAL_MS = 1_500;
+// With a report, the WebSocket usually says earlier that something has changed.
+const POLL_INTERVAL_WITH_SOCKET_MS = 4_000;
+// The backend decides when a job has failed, waiting in the queue included. This
+// is only for a job it never says anything about.
+const GIVE_UP_AFTER_MS = 60 * 60_000;
 
-  while (Date.now() - startedAt < timeoutMs) {
-    const response = await inferenceClient.getStatus(jobId);
-    const status = response.status;
-
-    if (status === "finished") {
-      return response.result;
-    }
-
-    if (status === "failed") {
-      const message = response.error?.trim() || "Inference job failed";
-      throw new Error(message);
-    }
-
-    const mappedStatus = mapJobStatusToAiStatus(status);
-    if (mappedStatus && mappedStatus !== lastStatus) {
-      onStatus?.(mappedStatus);
-      lastStatus = mappedStatus;
-    }
-
-    await wait(pollIntervalMs);
-  }
-
-  throw new Error("Inference timeout");
-};
-
-// WS_FALLBACK_DELAY_MS: if the WebSocket delivers no terminal status within this window,
-// polling kicks in as a fallback. Covers the case where the socket is disconnected.
-const WS_FALLBACK_DELAY_MS = 4_000;
-
-export const awaitInferenceResult = async (
+/**
+ * Wait for a job and return its result; throws if it failed.
+ *
+ * `reportId` speeds this up: any event about the AI of that report makes it ask
+ * right away. The event itself decides nothing, because saving the report or a
+ * QA check send one as well.
+ */
+export const pollInferenceResult = async (
   jobId: string,
-  reportId: string | undefined,
   onStatus?: (status: AIStatus) => void,
+  reportId?: string,
 ) => {
-  if (!reportId) {
-    return pollInferenceResult(jobId, onStatus);
+  const intervalMs = reportId ? POLL_INTERVAL_WITH_SOCKET_MS : POLL_INTERVAL_MS;
+  const giveUpAt = Date.now() + GIVE_UP_AFTER_MS;
+  let lastStatus: AIStatus | null = null;
+  let wakeUp = () => {};
+  const unsubscribe = reportId
+    ? subscribeReportStatus(reportId, ({ aiStatus }) => aiStatus && wakeUp())
+    : () => {};
+
+  try {
+    while (Date.now() < giveUpAt) {
+      const changed = new Promise<void>((resolve) => (wakeUp = resolve));
+      const { status, result, error } = await inferenceClient.getStatus(jobId);
+      if (status === "finished") return result;
+      if (status === "failed") throw new Error(error?.trim() || "Inference job failed");
+
+      const mappedStatus = mapJobStatusToAiStatus(status);
+      if (mappedStatus && mappedStatus !== lastStatus) {
+        onStatus?.(mappedStatus);
+        lastStatus = mappedStatus;
+      }
+      await Promise.race([wait(intervalMs), changed]);
+    }
+  } finally {
+    unsubscribe();
   }
-
-  let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const wsPath = waitForReportStatus(
-    reportId,
-    (p) => p.aiStatus === "idle" || p.aiStatus === "error",
-    120_000,
-  ).then(async (payload) => {
-    clearTimeout(fallbackTimer);
-    if (payload.aiStatus === "error") {
-      throw new Error("Inference failed");
-    }
-    // Fetch the full result once after WS signals completion
-    const response = await inferenceClient.getStatus(jobId);
-    if (response.status === "failed") {
-      throw new Error(response.error?.trim() || "Inference job failed");
-    }
-    return response.result;
-  });
-
-  const fallbackPath = new Promise<Awaited<ReturnType<typeof pollInferenceResult>>>(
-    (resolve, reject) => {
-      fallbackTimer = setTimeout(() => {
-        pollInferenceResult(jobId, onStatus).then(resolve, reject);
-      }, WS_FALLBACK_DELAY_MS);
-      // Cancel the delayed fallback if WS succeeds first
-      wsPath.then(
-        () => clearTimeout(fallbackTimer),
-        () => clearTimeout(fallbackTimer),
-      );
-    },
-  );
-
-  return Promise.race([wsPath, fallbackPath]);
+  throw new Error("Inference timeout");
 };

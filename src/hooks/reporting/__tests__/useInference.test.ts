@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { ApiError } from "@/services/apiClient";
 import { impressionClient } from "@/services/impressionClient";
 import { inferenceClient } from "@/services/inferenceClient";
-import { awaitInferenceResult } from "@/hooks/reporting/inferenceHelpers";
+import { pollInferenceResult } from "@/hooks/reporting/inferenceHelpers";
 import { useInference } from "../useInference";
 import type { Report } from "@/types/radiology";
 
@@ -17,7 +17,7 @@ vi.mock("@/services/impressionClient", () => ({
 
 vi.mock("@/hooks/reporting/inferenceHelpers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/reporting/inferenceHelpers")>();
-  return { ...actual, awaitInferenceResult: vi.fn() };
+  return { ...actual, pollInferenceResult: vi.fn() };
 });
 
 vi.mock("@/lib/logger", () => ({
@@ -26,7 +26,7 @@ vi.mock("@/lib/logger", () => ({
 
 const queueInference = vi.mocked(inferenceClient.queueInference);
 const generateImpressionService = vi.mocked(impressionClient.generateImpression);
-const awaitResult = vi.mocked(awaitInferenceResult);
+const awaitResult = vi.mocked(pollInferenceResult);
 
 const report = (overrides: Partial<Report> = {}): Report =>
   ({
