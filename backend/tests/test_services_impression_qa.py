@@ -56,36 +56,20 @@ def test_generate_without_report_id_touches_nothing(db):
     assert _audit_events(db, "impression_generated") == []
 
 
-def test_generate_persists_impression_and_promotes_a_pending_report(db, sample_report):
+def test_generate_returns_a_suggestion_and_leaves_the_report_alone(db, sample_report):
     report_id = sample_report["id"]
-    report = db.get(Report, report_id)
-    report.status = "pending"
-    db.commit()
 
     with _patch_model():
         result = _generate(db, ImpressionRequest(report_id=report_id, findings_text="Befund"))
 
+    assert result.text == MODEL_RESULT[0]
     assert result.persisted is True
     assert result.qa_status == "pending"
 
     db.expire_all()
     report = db.get(Report, report_id)
-    assert report.impression_text == MODEL_RESULT[0]
-    assert report.status == "draft"
-
-
-def test_generate_leaves_a_finalized_report_status_alone(db, sample_report):
-    """Only pending/in_progress advance to draft — a finalized report must not."""
-    report_id = sample_report["id"]
-    report = db.get(Report, report_id)
-    report.status = "finalized"
-    db.commit()
-
-    with _patch_model():
-        _generate(db, ImpressionRequest(report_id=report_id, findings_text="Befund"))
-
-    db.expire_all()
-    assert db.get(Report, report_id).status == "finalized"
+    assert report.impression_text == ""
+    assert report.status == "pending"
 
 
 def test_generate_records_provenance_in_the_audit_event(db, sample_report):

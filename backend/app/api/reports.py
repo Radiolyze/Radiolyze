@@ -17,7 +17,6 @@ from starlette.concurrency import run_in_threadpool
 
 from ..deps import get_current_user, get_db, require_radiologist_or_admin
 from ..models import (
-    InferenceJob,
     Report,
     ReportComparison,
     ReportRevision,
@@ -34,6 +33,7 @@ from ..schemas import (
     PeerReviewSubmitRequest,
     QACheckRequest,
     QAResponse,
+    ReportAddendumRequest,
     ReportComparisonCreateRequest,
     ReportComparisonResponse,
     ReportCreateRequest,
@@ -62,21 +62,6 @@ from ..services.exceptions import (
 from ..ws_manager import broadcast_status
 
 router = APIRouter()
-
-
-# Thin module-level facades delegating to ReportService, kept so the many
-# call sites below (and any external references) stay stable. The canonical
-# logic lives in app.services.report_service.
-def _get_latest_inference_job(db: Session, report_id: str | None) -> InferenceJob | None:
-    return ReportService(db).get_latest_inference_job(report_id)
-
-
-def _get_latest_inference_jobs(db: Session, report_ids: list[str]) -> dict[str, InferenceJob]:
-    return ReportService(db).get_latest_inference_jobs(report_ids)
-
-
-def _serialize_report(report: Report, inference_job: InferenceJob | None = None) -> ReportResponse:
-    return ReportService.serialize(report, inference_job)
 
 
 def _serialize_comparison(comparison: ReportComparison) -> ReportComparisonResponse:
@@ -128,11 +113,6 @@ def list_reports_by_patient(
     return service.serialize_many(reports)
 
 
-def _compute_etag(report: Report) -> str:
-    """Compute ETag from report's updated_at timestamp (delegates to ReportService)."""
-    return ReportService.compute_etag(report)
-
-
 @router.get("/api/v1/reports/{report_id}", response_model=ReportResponse)
 def get_report(
     report_id: str,
@@ -182,8 +162,7 @@ async def update_report(
         except ConflictError as exc:
             raise HTTPException(status_code=409, detail=f"Conflict: {exc}") from exc
 
-        inference_job = _get_latest_inference_job(db, report.id)
-        return _serialize_report(report, inference_job), should_broadcast, qa_status
+        return service.serialize_one(report), should_broadcast, qa_status
 
     response, should_broadcast, qa_status = await run_in_threadpool(_update_sync)
 
@@ -205,31 +184,61 @@ async def update_report(
 async def finalize_report(
     report_id: str,
     payload: ReportFinalizeRequest,
+    request: Request,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> ReportResponse:
-    service = ReportService(db)
-    try:
-        report = service.finalize(report_id, payload)
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Report not found") from exc
-    except ConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if_match = request.headers.get("If-Match")
 
-    inference_job = _get_latest_inference_job(db, report.id)
+    # In a worker thread, because it may wait for another writer's row lock.
+    def _finalize_sync() -> ReportResponse:
+        service = ReportService(db)
+        try:
+            report = service.finalize(report_id, payload, user=current_user, if_match=if_match)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Report not found") from exc
+        except ConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return service.serialize_one(report)
+
+    response = await run_in_threadpool(_finalize_sync)
 
     # `status` is what tells every other client that the report is off the
     # queue — without it the badge and the approve button stay as they were.
     await broadcast_status(
         report_id,
         {
-            "qaStatus": report.qa_status,
+            "qaStatus": response.qa_status,
             "aiStatus": "idle",
             "asrStatus": "idle",
-            "status": report.status,
+            "status": response.status,
         },
     )
-    return _serialize_report(report, inference_job)
+    return response
+
+
+@router.post("/api/v1/reports/{report_id}/addenda", response_model=ReportResponse)
+def add_report_addendum(
+    report_id: str,
+    payload: ReportAddendumRequest,
+    _: None = require_radiologist_or_admin,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
+) -> ReportResponse:
+    """Add a signed supplement to a finalized report and return the report."""
+    service = ReportService(db)
+    try:
+        report = service.add_addendum(report_id, payload, user=current_user)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Report not found") from exc
+    except ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return service.serialize_one(report)
 
 
 @router.get("/api/v1/reports/{report_id}/export-sr")

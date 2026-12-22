@@ -11,6 +11,7 @@ concerns (the response model, the WebSocket broadcast) stay in
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ from ..qa_engine import evaluate_rules
 from ..schemas import QACheck, QACheckRequest
 from ..utils.hashing import compute_text_hash
 from ..utils.time import utc_now
+from .report_lock import is_final, load_for_write
 
 # Identifies the rules engine in the audit trail, so a stored result can be
 # traced back to the logic that produced it.
@@ -73,6 +75,20 @@ class QAService:
     # ------------------------------------------------------------------
     # Run + persist
     # ------------------------------------------------------------------
+    def check(
+        self, findings_text: str | None, impression_text: str | None, *, persisted: bool = True
+    ) -> QAResult:
+        """Evaluate a text and derive the verdict, storing nothing."""
+        checks, warnings, failures, score = self.evaluate(findings_text, impression_text)
+        return QAResult(
+            checks=checks,
+            warnings=warnings,
+            failures=failures,
+            quality_score=score,
+            status=self.derive_status(warnings, failures),
+            persisted=persisted,
+        )
+
     def run(self, payload: QACheckRequest) -> QAResult:
         """Evaluate a report and, when one is named, record the outcome.
 
@@ -81,61 +97,75 @@ class QAService:
         behaviour — the result row and audit event stand on their own, and the
         caller may be checking text that has not been saved yet.
         """
-        checks, warnings, failures, score = self.evaluate(
-            payload.findings_text, payload.impression_text
-        )
-        status = self.derive_status(warnings, failures)
-
-        result = QAResult(
-            checks=checks,
-            warnings=warnings,
-            failures=failures,
-            quality_score=score,
-            status=status,
-            persisted=bool(payload.report_id),
+        result = self.check(
+            payload.findings_text, payload.impression_text, persisted=bool(payload.report_id)
         )
         if not payload.report_id:
             return result
 
-        now = utc_now()
-        report = self.db.get(Report, payload.report_id)
-        if report:
-            report.qa_status = status
-            report.qa_warnings = warnings
-            report.updated_at = now
+        self.record(
+            result,
+            report=load_for_write(self.db, payload.report_id),
+            report_id=payload.report_id,
+            findings_text=payload.findings_text,
+            impression_text=payload.impression_text,
+            timestamp=utc_now(),
+        )
+        self.db.commit()
+        return result
+
+    def record(
+        self,
+        result: QAResult,
+        *,
+        report: Report | None,
+        report_id: str,
+        findings_text: str | None,
+        impression_text: str | None,
+        timestamp: datetime,
+    ) -> None:
+        """Store the verdict and its audit event. The caller commits.
+
+        A finalized report keeps the verdict it was signed with.
+        """
+        if report and not is_final(report):
+            report.qa_status = result.status
+            report.qa_warnings = result.warnings
+            report.updated_at = timestamp
 
         self.db.add(
             QACheckResult(
-                report_id=payload.report_id,
-                status=status,
-                checks=[check.model_dump() for check in checks],
-                warnings=warnings,
-                failures=failures,
-                quality_score=score,
-                created_at=now,
+                report_id=report_id,
+                status=result.status,
+                checks=[check.model_dump() for check in result.checks],
+                warnings=result.warnings,
+                failures=result.failures,
+                quality_score=result.quality_score,
+                created_at=timestamp,
             )
         )
+        warnings_count = len(result.warnings)
+        failures_count = len(result.failures)
         add_audit_event(
             self.db,
             event_type="qa_check_run",
             actor_id="system",
-            report_id=payload.report_id,
+            report_id=report_id,
             study_id=report.study_id if report else None,
             metadata={
                 "model_version": ENGINE_VERSION,
                 "engine": "rules",
                 "engine_version": ENGINE_VERSION,
-                "status": status,
-                "warnings_count": len(warnings),
-                "failures_count": len(failures),
-                "checks_count": len(checks),
-                "quality_score": score,
-                "input_hash": compute_text_hash(payload.findings_text, payload.impression_text),
-                "output_summary": f"{status} (warnings={len(warnings)}, failures={len(failures)})",
+                "status": result.status,
+                "warnings_count": warnings_count,
+                "failures_count": failures_count,
+                "checks_count": len(result.checks),
+                "quality_score": result.quality_score,
+                "input_hash": compute_text_hash(findings_text, impression_text),
+                "output_summary": (
+                    f"{result.status} (warnings={warnings_count}, failures={failures_count})"
+                ),
             },
-            timestamp=now,
+            timestamp=timestamp,
             source="api",
         )
-        self.db.commit()
-
-        return result

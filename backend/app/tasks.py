@@ -390,15 +390,10 @@ def run_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
         if report_id:
             report = db.get(Report, report_id)
             if report:
-                report.impression_text = summary
-                report.updated_at = completed_at
-                if report.status in {"pending", "in_progress"}:
-                    report.status = "draft"
-                db.commit()
                 report_status = report.status
 
-        # The worker is what flips a report to "draft"; without the status in
-        # the payload the queue badge would keep showing the pre-inference one.
+        # The result stays on the job. A user decides what enters the report,
+        # which may have been edited or signed while the model was running.
         publish_report_status(report_id, _idle_payload(report_status))
 
         return {
@@ -668,15 +663,10 @@ def run_volume_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
         if report_id:
             report = db.get(Report, report_id)
             if report:
-                report.impression_text = summary
-                report.updated_at = completed_at
-                if report.status in {"pending", "in_progress"}:
-                    report.status = "draft"
-                db.commit()
                 report_status = report.status
 
-        # The worker is what flips a report to "draft"; without the status in
-        # the payload the queue badge would keep showing the pre-inference one.
+        # The result stays on the job. A user decides what enters the report,
+        # which may have been edited or signed while the model was running.
         publish_report_status(report_id, _idle_payload(report_status))
 
         return {
