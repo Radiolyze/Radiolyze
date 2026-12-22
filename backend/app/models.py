@@ -56,6 +56,20 @@ class ReportRevision(Base):
     change_reason: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class ReportAddendum(Base):
+    """A signed supplement to a finalized report, whose own text never changes."""
+
+    __tablename__ = "report_addenda"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_new_uuid)
+    report_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    author_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The name as signed: a later rename of the account must not change it.
+    author_name: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
 class ReportComparison(Base):
     """Persisted current-study ↔ prior-study pairing for longitudinal context."""
 

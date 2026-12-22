@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { AIStatus, ImageRef, Report } from "@/types/radiology";
 import { inferenceClient } from "@/services/inferenceClient";
 import { extractInferenceFindings, pollInferenceResult } from "@/hooks/reporting/inferenceHelpers";
+import { useReportStore } from "@/hooks/reporting/useReportStore";
 import { useWorkspaceInference } from "../useWorkspaceInference";
 
 vi.mock("sonner", () => ({
@@ -60,24 +61,23 @@ interface SetupOverrides {
 }
 
 const setup = (overrides: SetupOverrides = {}) => {
-  const setReport = vi.fn();
-  const setFindings = vi.fn();
-  const setImpression = vi.fn();
+  const initial =
+    overrides.report === undefined
+      ? report({ findingsText: overrides.findings ?? "Befund" })
+      : overrides.report;
   const generateImpression = vi.fn().mockResolvedValue("Beurteilung");
   const analyzeImages = vi
     .fn()
     .mockResolvedValue({ findings: "KI-Befund", impression: "KI-Beurteilung" });
   const runQAChecks = vi.fn().mockResolvedValue(undefined);
 
-  const view = renderHook(
-    ({ live }: { live?: AIStatus }) =>
-      useWorkspaceInference({
-        report: overrides.report === undefined ? report() : overrides.report,
-        setReport,
+  const { result } = renderHook(
+    ({ live }: { live?: AIStatus }) => {
+      const store = useReportStore();
+      const inference = useWorkspaceInference({
+        report: store.report,
+        store,
         studyId: "studyId" in overrides ? overrides.studyId : "study-1",
-        findings: overrides.findings ?? "Befund",
-        setFindings,
-        setImpression,
         imageRefs: overrides.imageRefs ?? [imageRef],
         priorImageRefs: overrides.priorImageRefs ?? [],
         includeAllFrames: false,
@@ -85,19 +85,21 @@ const setup = (overrides: SetupOverrides = {}) => {
         analyzeImages,
         runQAChecks,
         liveAiStatus: live,
-      }),
+      });
+      return { ...inference, store };
+    },
     { initialProps: { live: overrides.liveAiStatus } },
   );
+  if (initial) act(() => result.current.store.openReport(initial));
 
-  return {
-    ...view,
-    setReport,
-    setFindings,
-    setImpression,
-    generateImpression,
-    analyzeImages,
-    runQAChecks,
-  };
+  return { result, generateImpression, analyzeImages, runQAChecks };
+};
+
+/** A job that finishes when told to. */
+const pendingJob = <T,>() => {
+  let finish!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (finish = resolve));
+  return { promise, finish };
 };
 
 beforeEach(() => {
@@ -143,40 +145,21 @@ describe("useWorkspaceInference — status", () => {
     expect(result.current.aiStatus).toBe("error");
   });
 
-  it("clears the local status when a different report is opened", async () => {
-    const setReport = vi.fn();
-    const generateImpression = vi.fn().mockRejectedValue(new Error("boom"));
-    const { result, rerender } = renderHook(
-      ({ value }: { value: Report }) =>
-        useWorkspaceInference({
-          report: value,
-          setReport,
-          studyId: "study-1",
-          findings: "Befund",
-          setFindings: vi.fn(),
-          setImpression: vi.fn(),
-          imageRefs: [imageRef],
-          priorImageRefs: [],
-          includeAllFrames: false,
-          generateImpression,
-          analyzeImages: vi.fn(),
-          runQAChecks: vi.fn(),
-        }),
-      { initialProps: { value: report() } },
-    );
+  it("keeps the status with the report it belongs to", async () => {
+    const { result, generateImpression } = setup();
+    generateImpression.mockRejectedValue(new Error("boom"));
 
     await act(async () => result.current.generateImpression());
     expect(result.current.aiStatus).toBe("error");
 
-    rerender({ value: report({ id: "report-2" }) });
-
+    act(() => result.current.store.openReport(report({ id: "report-2" })));
     expect(result.current.aiStatus).toBe("idle");
   });
 });
 
 describe("useWorkspaceInference — impression from findings", () => {
   it("writes the result into the draft and runs QA over the pair", async () => {
-    const { result, generateImpression, setImpression, runQAChecks } = setup();
+    const { result, generateImpression, runQAChecks } = setup();
 
     await act(async () => result.current.generateImpression());
 
@@ -184,7 +167,7 @@ describe("useWorkspaceInference — impression from findings", () => {
       "Befund",
       expect.objectContaining({ imageRefs: [imageRef], includeAllFrames: false }),
     );
-    expect(setImpression).toHaveBeenCalledWith("Beurteilung");
+    expect(result.current.store.unsaved).toEqual({ impression: "Beurteilung" });
     expect(runQAChecks).toHaveBeenCalledWith({
       reportId: "report-1",
       findingsText: "Befund",
@@ -221,12 +204,14 @@ describe("useWorkspaceInference — impression from findings", () => {
 
 describe("useWorkspaceInference — full image read", () => {
   it("writes both fields and runs QA over what came back", async () => {
-    const { result, setFindings, setImpression, runQAChecks } = setup();
+    const { result, runQAChecks } = setup();
 
     await act(async () => result.current.analyzeImages());
 
-    expect(setFindings).toHaveBeenCalledWith("KI-Befund");
-    expect(setImpression).toHaveBeenCalledWith("KI-Beurteilung");
+    expect(result.current.store.unsaved).toEqual({
+      findings: "KI-Befund",
+      impression: "KI-Beurteilung",
+    });
     expect(runQAChecks).toHaveBeenCalledWith({
       reportId: "report-1",
       findingsText: "KI-Befund",
@@ -266,7 +251,9 @@ describe("useWorkspaceInference — full image read", () => {
 describe("useWorkspaceInference — single frame", () => {
   it("appends the localized findings to the ones already on the report", async () => {
     extractFindings.mockReturnValue([{ box_2d: [1, 2, 3, 4], label: "Nodule" }]);
-    const { result, setReport } = setup();
+    const { result } = setup({
+      report: report({ inferenceFindings: [{ box_2d: [0, 0, 1, 1], label: "Alt" }] }),
+    });
 
     await act(async () => result.current.analyzeFrame(imageRef));
 
@@ -277,19 +264,18 @@ describe("useWorkspaceInference — single frame", () => {
     });
     expect(toast.success).toHaveBeenCalledWith("1 Befund(e) lokalisiert");
 
-    const update = setReport.mock.calls[0][0] as (prev: Report | null) => Report | null;
-    const next = update(report({ inferenceFindings: [{ box_2d: [0, 0, 1, 1], label: "Alt" }] }));
-    expect(next?.inferenceFindings).toHaveLength(2);
+    expect(result.current.store.report?.inferenceFindings).toHaveLength(2);
   });
 
   it("says so when the frame held nothing, without touching the report", async () => {
     extractFindings.mockReturnValue([]);
-    const { result, setReport } = setup();
+    const { result } = setup();
+    const before = result.current.store.report;
 
     await act(async () => result.current.analyzeFrame(imageRef));
 
     expect(toast.info).toHaveBeenCalledWith("Keine Befunde in diesem Frame erkannt");
-    expect(setReport).not.toHaveBeenCalled();
+    expect(result.current.store.report).toBe(before);
   });
 
   it("refuses without a report or a study to attribute the job to", async () => {
@@ -328,5 +314,110 @@ describe("useWorkspaceInference — single frame", () => {
     await act(async () => result.current.analyzeFrame(imageRef));
 
     await waitFor(() => expect(result.current.isAnalyzingFrame).toBe(false));
+  });
+});
+
+describe("useWorkspaceInference — while the user moves on", () => {
+  it("puts the result into the report it was started for, not the open one", async () => {
+    const { result, analyzeImages, runQAChecks } = setup();
+    const job = pendingJob<{ findings: string; impression: string }>();
+    analyzeImages.mockReturnValue(job.promise);
+
+    let run!: Promise<void>;
+    act(() => {
+      run = result.current.analyzeImages();
+    });
+    act(() => result.current.store.openReport(report({ id: "report-2", studyId: "study-2" })));
+    // The other patient's job does not block this one.
+    expect(result.current.isAnalyzingImages).toBe(false);
+    expect(result.current.isGenerating).toBe(false);
+
+    await act(async () => {
+      job.finish({ findings: "Befund A", impression: "Beurteilung A" });
+      await run;
+    });
+
+    expect(result.current.store.texts).toEqual({ findings: "", impression: "" });
+    expect(result.current.store.getTexts("report-1")).toEqual({
+      findings: "Befund A",
+      impression: "Beurteilung A",
+    });
+    expect(runQAChecks).toHaveBeenCalledWith(expect.objectContaining({ reportId: "report-1" }));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("adds localized findings to the report the frame belongs to", async () => {
+    extractFindings.mockReturnValue([{ box_2d: [1, 2, 3, 4], label: "Nodule" }]);
+    const job = pendingJob<never>();
+    poll.mockReturnValue(job.promise);
+    const { result } = setup();
+
+    let run!: Promise<void>;
+    act(() => {
+      run = result.current.analyzeFrame(imageRef);
+    });
+    act(() => result.current.store.openReport(report({ id: "report-2" })));
+    await act(async () => {
+      job.finish({} as never);
+      await run;
+    });
+
+    expect(result.current.store.report?.inferenceFindings).toBeUndefined();
+    expect(result.current.store.getReport("report-1")?.inferenceFindings).toHaveLength(1);
+  });
+
+  it("does not replace text that was edited while the job ran", async () => {
+    const { result, analyzeImages } = setup();
+    const job = pendingJob<{ findings: string; impression: string }>();
+    analyzeImages.mockReturnValue(job.promise);
+
+    let run!: Promise<void>;
+    act(() => {
+      run = result.current.analyzeImages();
+    });
+    act(() => result.current.store.editText("report-1", "findings", "Von Hand"));
+    await act(async () => {
+      job.finish({ findings: "KI-Befund", impression: "KI-Beurteilung" });
+      await run;
+    });
+
+    expect(result.current.store.texts).toEqual({
+      findings: "Von Hand",
+      impression: "KI-Beurteilung",
+    });
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a report alone that was signed while the job ran", async () => {
+    const { result, generateImpression, runQAChecks } = setup();
+    const job = pendingJob<string>();
+    generateImpression.mockReturnValue(job.promise);
+
+    let run!: Promise<void>;
+    act(() => {
+      run = result.current.generateImpression();
+    });
+    act(() =>
+      result.current.store.updateReport("report-1", (prev) => ({ ...prev, status: "finalized" })),
+    );
+    await act(async () => {
+      job.finish("Beurteilung");
+      await run;
+    });
+
+    expect(result.current.store.unsaved).toEqual({});
+    expect(runQAChecks).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing for a signed report", async () => {
+    const { result, analyzeImages, generateImpression } = setup({
+      report: report({ status: "finalized", findingsText: "Befund" }),
+    });
+
+    await act(async () => result.current.analyzeImages());
+    await act(async () => result.current.generateImpression());
+
+    expect(analyzeImages).not.toHaveBeenCalled();
+    expect(generateImpression).not.toHaveBeenCalled();
   });
 });

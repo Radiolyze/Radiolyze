@@ -212,13 +212,43 @@ def test_queue_inherits_study_and_findings_from_the_report(client, sample_report
     assert response.json()["study_id"] == "study-001"
 
 
-def test_queue_prefers_explicit_values_over_the_report(client, sample_report) -> None:
+def _image_ref(study_id: str, role: str) -> dict:
+    return {
+        "study_id": study_id,
+        "series_id": "series-1",
+        "instance_id": "instance-1",
+        "frame_index": 1,
+        "stack_index": 0,
+        "wado_url": "http://orthanc/frame",
+        "series_modality": "CR",
+        "role": role,
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("queue", {"study_id": "study-other"}),
+        ("queue", {"image_refs": [_image_ref("study-other", "current")]}),
+        ("localize", {"image_ref": _image_ref("study-other", "current")}),
+        ("volume", {"study_uid": "study-other", "series_uid": "series-1"}),
+    ],
+)
+def test_images_of_another_study_are_refused(client, db, sample_report, path, body) -> None:
+    """Their result would end up in the report of a different patient."""
     response = client.post(
-        "/api/v1/inference/queue",
-        json={"report_id": sample_report["id"], "study_id": "study-override"},
+        f"/api/v1/inference/{path}", json={"report_id": sample_report["id"], **body}
+    )
+    assert response.status_code == 409, response.text
+    assert db.query(InferenceJob).count() == 0
+
+
+def test_images_of_a_prior_study_are_accepted(client, sample_report) -> None:
+    refs = [_image_ref("study-001", "current"), _image_ref("study-prior", "prior")]
+    response = client.post(
+        "/api/v1/inference/queue", json={"report_id": sample_report["id"], "image_refs": refs}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["study_id"] == "study-override"
 
 
 def test_queue_defaults_requested_by_to_system(client, db, sample_report) -> None:

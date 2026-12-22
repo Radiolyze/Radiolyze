@@ -21,6 +21,7 @@ from ..audit import add_audit_event
 from ..models import InferenceJob, Report
 from ..queue import default_retry, get_queue, get_redis
 from ..schemas import InferenceQueueResponse
+from .report_lock import is_final
 
 
 class InferenceService:
@@ -141,6 +142,15 @@ class InferenceService:
             retry=default_retry(),
         )
 
+        if report:
+            # Re-read under a lock: it may have been signed since the request
+            # loaded it, and a signed report keeps its status.
+            self.db.refresh(report, with_for_update=True)
+            if not is_final(report):
+                if report.status == "pending":
+                    report.status = "in_progress"
+                report.updated_at = queued_at
+
         self.db.add(
             InferenceJob(
                 id=job_id,
@@ -164,11 +174,6 @@ class InferenceService:
             timestamp=queued_at,
             source="api",
         )
-
-        if report:
-            if report.status == "pending":
-                report.status = "in_progress"
-            report.updated_at = queued_at
 
         self.db.commit()
         return job

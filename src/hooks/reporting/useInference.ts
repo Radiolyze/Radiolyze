@@ -40,7 +40,7 @@ export interface AnalyzeImagesResult {
 
 interface UseInferenceParams {
   report: Report | null;
-  setReport: React.Dispatch<React.SetStateAction<Report | null>>;
+  updateReport: (id: string, update: (report: Report) => Report) => void;
   setIsLoading: (loading: boolean) => void;
 }
 
@@ -50,25 +50,19 @@ export interface UseInferenceReturn {
 }
 
 /**
- * Advance the report to whatever status an edit implies.
+ * The AI half of `useReport`: queue an inference job, wait for it, record what
+ * came back on the report it was started for.
  *
- * A report that was still `pending`/`in_progress` becomes a `draft` as soon as
- * it has text; anything further along keeps the status it already had.
- */
-const withDraftStatus = (status: Report["status"]): Report["status"] =>
-  status === "pending" || status === "in_progress" ? "draft" : status;
-
-/**
- * The AI half of `useReport`: queue an inference job, wait for it, merge the
- * result into the report.
+ * Only what is known about the job goes there (`inference*`). The text itself is
+ * a suggestion and is returned: it becomes part of the report when a person
+ * saves it.
  *
  * `generateImpression` and `analyzeImages` are the same job with three
  * differences, so they share one runner rather than one copy each:
  *
- * - `generateImpression` sends the findings text and writes the summary to
- *   `impressionText`; `analyzeImages` sends nothing and writes the summary to
- *   both `findingsText` and `impressionText` (the AI read the images, so its
- *   output is the findings).
+ * - `generateImpression` sends the findings text and suggests an impression;
+ *   `analyzeImages` sends nothing and suggests both texts (the AI read the
+ *   images, so its output is the findings).
  * - `generateImpression` falls back to the impression service — and then, only
  *   when `VITE_ALLOW_MOCK_FALLBACK` is set, to a canned impression — when the
  *   job fails for a transient reason. `analyzeImages` has no such fallback:
@@ -76,11 +70,18 @@ const withDraftStatus = (status: Report["status"]): Report["status"] =>
  */
 export function useInference({
   report,
-  setReport,
+  updateReport,
   setIsLoading,
 }: UseInferenceParams): UseInferenceReturn {
   const reportId = report?.id;
   const studyId = report?.studyId;
+
+  const patchReport = useCallback(
+    (id: string | undefined, patch: (prev: Report) => Partial<Report>) => {
+      if (id) updateReport(id, (prev) => ({ ...prev, ...patch(prev) }));
+    },
+    [updateReport],
+  );
 
   /**
    * Queue a job, wait for the result and merge it into the report.
@@ -124,18 +125,13 @@ export function useInference({
           throw new Error("Inference queue missing job id");
         }
 
-        setReport((prev) =>
-          prev
-            ? {
-                ...prev,
-                inferenceJobId: jobId,
-                inferenceStatus: queueResponse.status ?? "queued",
-                inferenceModelVersion:
-                  queueResponse.model_version ?? queueResponse.modelVersion ?? modelVersion,
-                inferenceImageRefs: selectedImageRefs,
-              }
-            : null,
-        );
+        patchReport(targetReportId, () => ({
+          inferenceJobId: jobId,
+          inferenceStatus: queueResponse.status ?? "queued",
+          inferenceModelVersion:
+            queueResponse.model_version ?? queueResponse.modelVersion ?? modelVersion,
+          inferenceImageRefs: selectedImageRefs,
+        }));
 
         const result = await awaitInferenceResult(jobId, targetReportId, onStatus);
         const summary = extractInferenceSummary(result);
@@ -151,39 +147,31 @@ export function useInference({
         const confidence = extractInferenceConfidence(result);
         const completedAt = extractInferenceCompletedAt(result);
 
-        setReport((prev) =>
-          prev
-            ? {
-                ...prev,
-                impressionText: summary,
-                updatedAt: new Date().toISOString(),
-                status: withDraftStatus(prev.status),
-                inferenceStatus: "finished",
-                inferenceSummary: summary,
-                inferenceConfidence: confidence,
-                inferenceModelVersion: inferredModel ?? prev.inferenceModelVersion ?? modelVersion,
-                inferenceCompletedAt: completedAt,
-                inferenceImageRefs:
-                  inferredImageRefs ?? prev.inferenceImageRefs ?? selectedImageRefs,
-                inferenceEvidenceIndices: evidenceIndices ?? prev.inferenceEvidenceIndices,
-                inferenceFindings: inferenceFindings ?? prev.inferenceFindings,
-                inferenceMetadata: inferenceMetadata ?? prev.inferenceMetadata,
-              }
-            : null,
-        );
+        patchReport(targetReportId, (prev) => ({
+          inferenceStatus: "finished",
+          inferenceSummary: summary,
+          inferenceConfidence: confidence,
+          inferenceModelVersion: inferredModel ?? prev.inferenceModelVersion ?? modelVersion,
+          inferenceCompletedAt: completedAt,
+          inferenceImageRefs: inferredImageRefs ?? prev.inferenceImageRefs ?? selectedImageRefs,
+          inferenceEvidenceIndices: evidenceIndices ?? prev.inferenceEvidenceIndices,
+          inferenceFindings: inferenceFindings ?? prev.inferenceFindings,
+          inferenceMetadata: inferenceMetadata ?? prev.inferenceMetadata,
+        }));
 
         return summary;
       } catch (error) {
-        setReport((prev) => (prev ? { ...prev, inferenceStatus: "failed" } : null));
+        patchReport(targetReportId, () => ({ inferenceStatus: "failed" }));
         throw error;
       }
     },
-    [reportId, setReport, studyId],
+    [patchReport, reportId, studyId],
   );
 
   const generateImpression = useCallback(
     async (findings: string, options?: InferenceRequestOptions): Promise<string> => {
       setIsLoading(true);
+      const targetReportId = options?.reportId ?? reportId;
       const onStatus = options?.onStatus;
       let succeeded = false;
 
@@ -203,7 +191,7 @@ export function useInference({
 
         try {
           const response = await impressionClient.generateImpression({
-            reportId: options?.reportId ?? reportId,
+            reportId: targetReportId,
             findingsText: findings,
           });
 
@@ -212,22 +200,14 @@ export function useInference({
             throw new Error("Impression response missing text");
           }
 
-          setReport((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  impressionText: impression,
-                  // The text no longer comes from the queued job, so what is
-                  // shown about its origin may not either.
-                  inferenceSummary: impression,
-                  inferenceConfidence: response.confidence,
-                  inferenceModelVersion: response.model,
-                  inferenceMetadata: response.metadata,
-                  updatedAt: new Date().toISOString(),
-                  status: withDraftStatus(prev.status),
-                }
-              : null,
-          );
+          // The text no longer comes from the queued job, so what is shown
+          // about its origin may not either.
+          patchReport(targetReportId, () => ({
+            inferenceSummary: impression,
+            inferenceConfidence: response.confidence,
+            inferenceModelVersion: response.model,
+            inferenceMetadata: response.metadata,
+          }));
 
           succeeded = true;
           return impression;
@@ -244,20 +224,12 @@ export function useInference({
           const impression =
             mockAIImpressions[Math.floor(Math.random() * mockAIImpressions.length)];
 
-          setReport((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  impressionText: impression,
-                  inferenceSummary: impression,
-                  inferenceConfidence: undefined,
-                  inferenceModelVersion: "mock-frontend",
-                  inferenceMetadata: { provider: "mock" },
-                  updatedAt: new Date().toISOString(),
-                  status: withDraftStatus(prev.status),
-                }
-              : null,
-          );
+          patchReport(targetReportId, () => ({
+            inferenceSummary: impression,
+            inferenceConfidence: undefined,
+            inferenceModelVersion: "mock-frontend",
+            inferenceMetadata: { provider: "mock" },
+          }));
 
           succeeded = true;
           return impression;
@@ -269,7 +241,7 @@ export function useInference({
         }
       }
     },
-    [reportId, runInferenceJob, setIsLoading, setReport],
+    [patchReport, reportId, runInferenceJob, setIsLoading],
   );
 
   const analyzeImages = useCallback(
@@ -281,7 +253,6 @@ export function useInference({
       try {
         // No findings text — the AI reads the images and writes the findings.
         const summary = await runInferenceJob("", options);
-        setReport((prev) => (prev ? { ...prev, findingsText: summary } : null));
         succeeded = true;
         return { findings: summary, impression: summary };
       } catch (error) {
@@ -295,7 +266,7 @@ export function useInference({
         }
       }
     },
-    [runInferenceJob, setIsLoading, setReport],
+    [runInferenceJob, setIsLoading],
   );
 
   return { generateImpression, analyzeImages };

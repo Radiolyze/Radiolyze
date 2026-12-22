@@ -1,21 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ImpressionPanel } from "../ImpressionPanel";
 import "@/i18n";
+import { AUTH_USER_KEY } from "@/lib/authStorage";
 
-function renderPanel(props: Partial<Parameters<typeof ImpressionPanel>[0]> = {}) {
-  return render(
-    <ImpressionPanel
-      impression="Kein Anhalt für ein Infiltrat."
-      findings="Befund"
-      qaStatus="pass"
-      qaWarnings={[]}
-      onImpressionChange={vi.fn()}
-      onGenerateImpression={vi.fn().mockResolvedValue(undefined)}
-      onApprove={vi.fn()}
-      {...props}
-    />,
-  );
+type PanelProps = Parameters<typeof ImpressionPanel>[0];
+
+const panelProps: PanelProps = {
+  impression: "Kein Anhalt für ein Infiltrat.",
+  findings: "Befund",
+  qaStatus: "pass",
+  qaWarnings: [],
+  onImpressionChange: vi.fn(),
+  onGenerateImpression: vi.fn().mockResolvedValue(undefined),
+  onApprove: vi.fn(),
+};
+
+function renderPanel(props: Partial<PanelProps> = {}) {
+  return render(<ImpressionPanel {...panelProps} {...props} />);
 }
 
 /** The approve button is the trigger of the ApprovalDialog. */
@@ -96,5 +98,124 @@ describe("ImpressionPanel approval gating", () => {
     renderPanel({ reportStatus: "draft", impression: "" });
 
     expect(approveButton()).toBeDisabled();
+  });
+
+  it("keeps approval disabled without findings", () => {
+    renderPanel({ reportStatus: "draft", findings: " " });
+
+    expect(approveButton()).toBeDisabled();
+  });
+});
+
+describe("ImpressionPanel signing", () => {
+  const confirmButton = () =>
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: /approve & finalize/i });
+
+  it("signs as whoever is logged in, without asking for a name", () => {
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify({ id: "1", username: "dr.meier" }));
+    const onApprove = vi.fn();
+    renderPanel({ reportStatus: "draft", onApprove });
+
+    fireEvent.click(approveButton());
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("You are signing as dr.meier.");
+    expect(screen.queryByLabelText("Signature")).not.toBeInTheDocument();
+    fireEvent.click(confirmButton());
+    expect(onApprove).toHaveBeenCalledWith("dr.meier");
+  });
+
+  it("shows whose report and which text is about to be signed", () => {
+    renderPanel({ reportStatus: "draft", reportSubject: "Doe, Jane · PAT-1", findings: "Klar." });
+
+    fireEvent.click(approveButton());
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Doe, Jane · PAT-1");
+    expect(dialog).toHaveTextContent("Klar.");
+    expect(dialog).toHaveTextContent("Kein Anhalt für ein Infiltrat.");
+  });
+
+  it("asks for a name where there is no login", () => {
+    const onApprove = vi.fn();
+    renderPanel({ reportStatus: "draft", onApprove });
+
+    fireEvent.click(approveButton());
+    expect(confirmButton()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Signature"), { target: { value: " Dr. Meier " } });
+    fireEvent.click(confirmButton());
+
+    expect(onApprove).toHaveBeenCalledWith("Dr. Meier");
+  });
+
+  it("opens the dialog on Ctrl+Enter instead of signing", () => {
+    const onApprove = vi.fn();
+    renderPanel({ reportStatus: "draft", onApprove });
+
+    fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it("does not carry an open dialog over to the next report", () => {
+    const { rerender } = renderPanel({ reportStatus: "draft", reportId: "a" });
+    fireEvent.click(approveButton());
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    rerender(<ImpressionPanel {...panelProps} reportStatus="draft" reportId="b" />);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ImpressionPanel editing", () => {
+  it("closes the editor only once the text is saved", async () => {
+    const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderPanel({ onSave });
+    const save = () => fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("textbox", { name: "Impression" })).toBeInTheDocument();
+
+    save();
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Impression" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("offers no way to change a signed report", () => {
+    renderPanel({
+      reportStatus: "finalized",
+      hasUnsavedChanges: true,
+      inferenceSummary: "Rundherd rechts.",
+      inferenceModelVersion: "medgemma",
+    });
+
+    for (const name of ["Edit", "Save", "Regenerate"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    expect(screen.queryByRole("button", { name: "Insert into impression" })).toBeNull();
+  });
+
+  it("adds the AI text to what is already written", () => {
+    const onImpressionChange = vi.fn();
+    renderPanel({
+      impression: "Von Hand.",
+      inferenceSummary: "Rundherd rechts.",
+      inferenceModelVersion: "medgemma",
+      onImpressionChange,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert into impression" }));
+
+    expect(onImpressionChange).toHaveBeenCalledWith("Von Hand.\n\nRundherd rechts.");
+  });
+
+  it("does not offer demo text for the report", () => {
+    renderPanel({ inferenceSummary: "Rundherd rechts.", inferenceModelVersion: "mock-medgemma" });
+
+    expect(screen.queryByRole("button", { name: "Insert into impression" })).toBeNull();
   });
 });

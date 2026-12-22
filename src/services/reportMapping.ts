@@ -21,6 +21,13 @@ export const mapReportResponse = (
   existing?: Report | null,
 ): Report => ({
   id: payload.id,
+  version: payload.version,
+  addenda: payload.addenda?.map((addendum) => ({
+    id: addendum.id,
+    text: addendum.text,
+    authorName: addendum.author_name,
+    createdAt: addendum.created_at,
+  })),
   studyId: payload.study_id,
   patientId: payload.patient_id,
   status: isReportStatus(payload.status) ? payload.status : (existing?.status ?? "pending"),

@@ -21,11 +21,14 @@ class ApiBaseModel(BaseModel):
 _MAX_FINDINGS_LENGTH = 50_000
 _MAX_IMPRESSION_LENGTH = 20_000
 
+# "finalized" is missing on purpose: only the finalize endpoint sets it.
+_EDITABLE_REPORT_STATUSES = Literal["pending", "in_progress", "draft"]
+
 
 class ReportCreateRequest(ApiBaseModel):
     study_id: str = Field(min_length=1, max_length=256)
     patient_id: str = Field(min_length=1, max_length=256)
-    status: str | None = "pending"
+    status: _EDITABLE_REPORT_STATUSES | None = "pending"
     findings_text: str | None = Field(default="", max_length=_MAX_FINDINGS_LENGTH)
     impression_text: str | None = Field(default="", max_length=_MAX_IMPRESSION_LENGTH)
     report_id: str | None = Field(default=None, max_length=256)
@@ -42,17 +45,45 @@ class ReportCreateRequest(ApiBaseModel):
 
 
 class ReportFinalizeRequest(ApiBaseModel):
+    """Names the signer only when there is no session (``AUTH_REQUIRED=false``).
+
+    With a session, the signed-in user signs and both fields are ignored.
+    """
+
     approved_by: str | None = Field(default=None, alias="approvedBy", max_length=256)
     signature: str | None = Field(default=None, max_length=256)
 
 
-_ALLOWED_REPORT_STATUSES = Literal["pending", "in_progress", "draft", "finalized"]
+class ReportAddendumRequest(ApiBaseModel):
+    text: str
+    # Like ``approvedBy`` above: only read when there is no session.
+    author: str | None = Field(default=None, max_length=256)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def sanitize_text(cls, v: str | None) -> str | None:
+        return sanitize_medical_text(v, MAX_FINDINGS_LENGTH)
+
+    @field_validator("text")
+    @classmethod
+    def require_text(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Addendum text must not be empty")
+        return v
+
+
+class ReportAddendumResponse(ApiBaseModel):
+    id: str
+    report_id: str
+    text: str
+    author_name: str
+    created_at: IsoDateTime
 
 
 class ReportUpdateRequest(ApiBaseModel):
     findings_text: str | None = None
     impression_text: str | None = None
-    status: _ALLOWED_REPORT_STATUSES | None = None
+    status: _EDITABLE_REPORT_STATUSES | None = None
     actor_id: str | None = Field(default=None, alias="actorId", max_length=256)
     structured_data: dict[str, Any] | None = Field(default=None, alias="structuredData")
 
@@ -93,6 +124,9 @@ class ReportResponse(ApiBaseModel):
     inference_model_version: str | None = None
     inference_job_id: str | None = None
     inference_completed_at: IsoDateTime | None = None
+    # Send back as ``If-Match`` to save or sign exactly the text shown.
+    version: str
+    addenda: list[ReportAddendumResponse] = Field(default_factory=list)
 
 
 class ASRResponse(ApiBaseModel):

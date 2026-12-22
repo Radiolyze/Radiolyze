@@ -21,9 +21,10 @@ from sqlalchemy.orm import Session
 
 from ..audit import add_audit_event
 from ..dicom_client import store_sr
-from ..models import Report
+from ..models import Report, ReportAddendum
 from ..sr import build_sr_export
 from .exceptions import NotFoundError, ValidationError
+from .report_service import ReportService
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,9 @@ class ExportService:
         if not report:
             raise NotFoundError("Report not found")
         return report
+
+    def _addenda(self, report: Report) -> list[ReportAddendum]:
+        return ReportService(self.db).get_addenda([report.id]).get(report.id, [])
 
     @staticmethod
     def resolve_actor(
@@ -128,7 +132,7 @@ class ExportService:
         if normalized not in SR_FORMATS:
             raise ValidationError("Unsupported SR export format")
 
-        content, filename, media_type = build_sr_export(report, normalized)
+        content, filename, media_type = build_sr_export(report, normalized, self._addenda(report))
 
         orthanc_url: str | None = None
         if normalized == "dicom" and isinstance(content, (bytes, bytearray)):
@@ -177,7 +181,7 @@ class ExportService:
         from ..pdf_export import build_pdf_export
 
         try:
-            pdf_bytes, filename = build_pdf_export(report)
+            pdf_bytes, filename = build_pdf_export(report, self._addenda(report))
         except RuntimeError as exc:
             raise UnsupportedExportError(str(exc)) from exc
 

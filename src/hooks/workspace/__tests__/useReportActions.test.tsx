@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
 import type { Report } from "@/types/radiology";
+import { ApiError } from "@/services/apiClient";
 import { auditLogger } from "@/services/auditLogger";
 import { reportClient } from "@/services/reportClient";
 import { useReportActions } from "../useReportActions";
@@ -39,14 +40,19 @@ const report = (overrides: Partial<Report> = {}): Report => ({
   ...overrides,
 });
 
-const setup = (initial: Report | null, findings = "Befund") => {
-  const approveReport = vi.fn().mockResolvedValue(undefined);
-  const updateFindings = vi.fn().mockResolvedValue(undefined);
-  const view = renderHook(
-    ({ value }) => useReportActions({ report: value, findings, approveReport, updateFindings }),
-    { initialProps: { value: initial } },
-  );
-  return { ...view, approveReport, updateFindings };
+const setup = (initial: Report | null) => {
+  const current = { report: initial ?? undefined };
+  const mocks = {
+    getReport: vi.fn(() => current.report),
+    saveReport: vi.fn().mockResolvedValue({ findings: "Neuer Befund" }),
+    approveReport: vi.fn().mockResolvedValue(undefined),
+    addAddendum: vi.fn().mockResolvedValue(undefined),
+    runQAChecks: vi.fn().mockResolvedValue({ status: "pass", checks: [], warnings: [] }),
+  };
+  const view = renderHook(({ value }) => useReportActions({ report: value, ...mocks }), {
+    initialProps: { value: initial },
+  });
+  return { ...view, ...mocks, current };
 };
 
 const createObjectURL = vi.fn(() => "blob:report");
@@ -103,61 +109,100 @@ describe("useReportActions — audit", () => {
 });
 
 describe("useReportActions — approve", () => {
-  it("signs off with the trimmed name", async () => {
-    const { result, approveReport } = setup(report());
+  it("names the signer the backend recorded, not the one sent", async () => {
+    const { result, approveReport, current } = setup(report());
+    approveReport.mockImplementation(async () => {
+      current.report = report({ status: "finalized", approvedBy: "dr.meier" });
+    });
 
-    await act(async () => result.current.approve("  Dr. Meier  "));
+    await act(async () => result.current.approve("  Someone else  "));
 
-    expect(approveReport).toHaveBeenCalledWith("Dr. Meier");
-    expect(toast.success).toHaveBeenCalledWith("Report freigegeben (Dr. Meier)");
-  });
-
-  it("refuses a missing or blank signature", async () => {
-    const { result, approveReport } = setup(report());
-
-    await act(async () => result.current.approve("   "));
-    await act(async () => result.current.approve());
-
-    expect(approveReport).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(approveReport).toHaveBeenCalledWith("report-1", "Someone else");
+    expect(toast.success).toHaveBeenCalledWith("Approved by dr.meier");
   });
 
   it("reports a failed sign-off instead of throwing", async () => {
     const { result, approveReport } = setup(report());
-    approveReport.mockRejectedValue(new Error("409"));
+    approveReport.mockRejectedValue(new Error("500"));
 
     await act(async () => result.current.approve("Dr. Meier"));
 
     expect(toast.error).toHaveBeenCalledWith("Approval failed");
   });
+
+  it.each([
+    ["draft", "The report was changed elsewhere in the meantime. Your text is not saved."],
+    ["finalized", "The report is already approved. Supplement it with an addendum."],
+  ] as const)("says why it was refused when the report is now %s", async (status, message) => {
+    const { result, approveReport, current } = setup(report());
+    approveReport.mockImplementation(async () => {
+      current.report = report({ status });
+      throw new ApiError("Conflict", 409);
+    });
+
+    await act(async () => result.current.approve("Dr. Meier"));
+
+    expect(toast.error).toHaveBeenCalledWith(message);
+  });
 });
 
 describe("useReportActions — save", () => {
-  it("writes the draft findings back", async () => {
-    const { result, updateFindings } = setup(report(), "Neuer Befund");
+  it("saves and then checks the text that was stored", async () => {
+    const stored = report({ findingsText: "Neuer Befund", impressionText: "Beurteilung" });
+    const { result, saveReport, runQAChecks } = setup(stored);
 
-    await act(async () => result.current.saveFindings());
+    await act(async () => expect(await result.current.save()).toBe(true));
 
-    expect(updateFindings).toHaveBeenCalledWith("Neuer Befund");
-    expect(toast.success).toHaveBeenCalledWith("Findings saved");
+    expect(saveReport).toHaveBeenCalledWith("report-1");
+    expect(toast.success).toHaveBeenCalledWith("Report saved");
+    expect(runQAChecks).toHaveBeenCalledWith({
+      reportId: "report-1",
+      findingsText: "Neuer Befund",
+      impressionText: "Beurteilung",
+    });
   });
 
-  it("does nothing when no report is open", async () => {
-    const { result, updateFindings } = setup(null);
+  it("runs no check when there was nothing to save", async () => {
+    const { result, saveReport, runQAChecks } = setup(report());
+    saveReport.mockResolvedValue(null);
 
-    await act(async () => result.current.saveFindings());
+    await act(async () => expect(await result.current.save()).toBe(true));
 
-    expect(updateFindings).not.toHaveBeenCalled();
+    expect(runQAChecks).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no report is open", null],
+    ["the report is signed", report({ status: "finalized" })],
+  ])("does nothing when %s", async (_label, value) => {
+    const { result, saveReport } = setup(value);
+
+    await act(async () => expect(await result.current.save()).toBe(false));
+
+    expect(saveReport).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("reports a failed save instead of throwing", async () => {
-    const { result, updateFindings } = setup(report());
-    updateFindings.mockRejectedValue(new Error("500"));
+    const { result, saveReport } = setup(report());
+    saveReport.mockRejectedValue(new Error("500"));
 
-    await act(async () => result.current.saveFindings());
+    await act(async () => expect(await result.current.save()).toBe(false));
 
     expect(toast.error).toHaveBeenCalledWith("Failed to save report");
+  });
+});
+
+describe("useReportActions — addendum", () => {
+  it("tells the form whether the addendum was added", async () => {
+    const { result, addAddendum } = setup(report({ status: "finalized" }));
+
+    await act(async () => expect(await result.current.addAddendum("Links.", "Dr. M")).toBe(true));
+    expect(addAddendum).toHaveBeenCalledWith("report-1", "Links.", "Dr. M");
+
+    addAddendum.mockRejectedValue(new Error("500"));
+    await act(async () => expect(await result.current.addAddendum("Links.")).toBe(false));
+    expect(toast.error).toHaveBeenCalledWith("The addendum could not be saved");
   });
 });
 

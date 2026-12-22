@@ -50,7 +50,9 @@
     "noneSelected": "No report selected",
     "noImagesToAnalyze": "No images available to analyse",
     "frameAnalysisFailed": "Frame analysis failed",
-    "signatureRequired": "Please enter a name/signature"
+    "alreadyFinalized": "The report is already approved. Supplement it with an addendum.",
+    "changedElsewhere": "The report was changed elsewhere in the meantime. Your text is not saved.",
+    "addendumFailed": "The addendum could not be saved"
   },
   "notifications": {
     "loadFailed": "Notifications could not be loaded."

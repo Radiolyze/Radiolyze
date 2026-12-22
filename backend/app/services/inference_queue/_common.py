@@ -35,6 +35,19 @@ class QueuePayload(Protocol):
     model_version: str | None
 
 
+def _require_same_study(report: Report, payload: QueuePayload) -> None:
+    """Refuse images of another study: their result would land in this report."""
+    refs = [*(getattr(payload, "image_refs", None) or [])]
+    if (single := getattr(payload, "image_ref", None)) is not None:
+        refs.append(single)
+    studies = {ref.study_id for ref in refs if ref.role != "prior"}
+    studies |= {payload.study_id, getattr(payload, "study_uid", None)} - {None}
+    if studies - {report.study_id}:
+        raise HTTPException(
+            status_code=409, detail="The images do not belong to the study of this report"
+        )
+
+
 @dataclass(frozen=True)
 class QueueContext:
     """Request-scoped values shared by every queue route."""
@@ -68,6 +81,8 @@ class QueueContext:
             report = db.get(Report, payload.report_id)
             if not report:
                 raise HTTPException(status_code=404, detail="Report not found")
+
+            _require_same_study(report, payload)
 
         return cls(
             db=db,

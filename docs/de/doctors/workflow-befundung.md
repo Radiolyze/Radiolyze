@@ -76,7 +76,9 @@ Knochen: Keine akute Fraktur.
 
 Das System sendet Ihren Findings-Text und Bildausschnitte an das KI-Modell. Ein Fortschrittsindikator erscheint während der Verarbeitung (typisch 10–30 Sekunden mit GPU).
 
-Der KI-Entwurf erscheint im Impression-Textfeld.
+Der KI-Entwurf erscheint im Impression-Textfeld und ist als ungespeichert markiert. Teil des Berichts wird er, wenn Sie speichern oder freigeben.
+
+Ändern Sie den Text, während die KI läuft, bleibt Ihr Text stehen. Der Vorschlag steht dann im Bereich **KI-Analyse** und lässt sich von dort einfügen.
 
 !!! warning "KI-Output immer prüfen"
     Lesen Sie jeden Satz der KI-Impression vor der Bestätigung. KI kann plausibel klingende, aber falsche Texte generieren. Sie sind für den endgültigen Bericht verantwortlich.
@@ -123,12 +125,16 @@ Das **QA-Panel** (rechte Spalte, unterhalb der Impression) führt automatische P
 
 Wenn Sie mit dem Bericht zufrieden sind:
 
-1. **„Freigeben"** klicken — oder `Ctrl + Enter` drücken.
-2. Ein Freigabe-Dialog zeigt den finalen Berichtstext.
-3. Identität bestätigen (falls Authentifizierung konfiguriert).
-4. **„Freigabe bestätigen"** klicken.
+1. **„Freigeben & Abschließen"** klicken — oder `Ctrl + Enter` drücken.
+2. Ein Freigabe-Dialog zeigt den Patienten, den finalen Berichtstext und wer unterschreibt: der angemeldete Benutzer.
+3. Im Dialog **„Freigeben & Abschließen"** klicken.
+
+Ungespeicherte Änderungen werden vorher gespeichert. Hat jemand anderes den Bericht inzwischen geändert, wird nichts unterschrieben und Sie sehen beide Fassungen.
 
 Der Bericht wird in der Datenbank gespeichert und im Audit-Trail protokolliert — mit Ihrer Identität, Zeitstempel und der verwendeten KI-Modell-Version.
+
+!!! warning "Ein freigegebener Bericht lässt sich nicht ändern"
+    Korrigieren Sie ihn mit einem **Nachtrag** unterhalb der Impression. Er wird mit Ihrem Namen und dem Zeitpunkt angefügt und erscheint im PDF- und SR-Export.
 
 ---
 

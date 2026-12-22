@@ -2,8 +2,7 @@
 
 Holds the business logic that previously lived inline in the
 ``/api/v1/reports/generate-impression`` and ``/stream-impression`` route
-handlers: the model call, the audit-metadata assembly and the write-back onto
-the owning report. HTTP concerns (status-code translation, SSE framing, the
+handlers: the model call and the audit-metadata assembly. HTTP concerns (status-code translation, SSE framing, the
 WebSocket broadcast) stay in ``app.api.reports``.
 
 Deliberately separate from ``InferenceService``: that one enqueues RQ jobs for
@@ -39,8 +38,8 @@ class ImpressionResult:
     """A generated impression plus what the caller needs to report on it.
 
     ``persisted`` and ``qa_status`` exist for the route handler's WebSocket
-    broadcast: a request without a ``report_id`` generates text without
-    touching any report, and there is then nothing to broadcast about.
+    broadcast: without a ``report_id`` nothing was recorded, and there is then
+    nothing to broadcast about.
     """
 
     text: str
@@ -101,10 +100,13 @@ class ImpressionService:
             logger.error("Impression stream error: %s", exc)
 
     # ------------------------------------------------------------------
-    # Generate + persist
+    # Generate + audit
     # ------------------------------------------------------------------
     async def generate(self, payload: ImpressionRequest) -> ImpressionResult:
-        """Generate an impression and, when a report is named, persist it.
+        """Generate an impression and, when a report is named, audit it.
+
+        The text is a suggestion for the caller. It reaches the report only
+        when a user saves it, so the model never overwrites an edit.
 
         Raises ``NotFoundError`` if the named report does not exist — the text
         has already been generated at that point and is deliberately not
@@ -127,13 +129,8 @@ class ImpressionService:
         report = self.db.get(Report, payload.report_id)
         if not report:
             raise NotFoundError(
-                f"Report {payload.report_id} not found; impression was generated but not persisted"
+                f"Report {payload.report_id} not found; impression was generated but not returned"
             )
-
-        report.impression_text = text
-        report.updated_at = generated_at
-        if report.status in {"pending", "in_progress"}:
-            report.status = "draft"
 
         add_audit_event(
             self.db,

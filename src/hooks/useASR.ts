@@ -42,6 +42,9 @@ export function useASR(options: UseASROptions = {}): UseASRReturn {
   const confidenceIntervalRef = useRef<number | null>(null);
   const useMockRecordingRef = useRef(false);
   const audioInput = useAudioInput();
+  /** What the running recording is for; `options` may already be the next report's. */
+  const recordingFor = useRef<UseASROptions>({});
+  const starting = useRef<Promise<void>>(Promise.resolve());
 
   const clearConfidenceInterval = useCallback(() => {
     if (confidenceIntervalRef.current !== null) {
@@ -63,11 +66,13 @@ export function useASR(options: UseASROptions = {}): UseASRReturn {
 
     useMockRecordingRef.current = false;
     recordingStartTime.current = Date.now();
+    recordingFor.current = { reportId: options.reportId, language: options.language };
     setStatus("listening");
     startConfidenceInterval();
 
     try {
-      await audioInput.start();
+      starting.current = audioInput.start();
+      await starting.current;
     } catch (error) {
       if (allowMockFallback) {
         logger.warn("ASR recording failed, using mock transcript.", error);
@@ -80,7 +85,14 @@ export function useASR(options: UseASROptions = {}): UseASRReturn {
         useMockRecordingRef.current = false;
       }
     }
-  }, [audioInput, clearConfidenceInterval, startConfidenceInterval, status]);
+  }, [
+    audioInput,
+    clearConfidenceInterval,
+    options.language,
+    options.reportId,
+    startConfidenceInterval,
+    status,
+  ]);
 
   const stopRecording = useCallback(async (): Promise<ASRResult | null> => {
     if (status !== "listening") return null;
@@ -90,6 +102,10 @@ export function useASR(options: UseASROptions = {}): UseASRReturn {
 
     let result: ASRResult | null = null;
     const duration = Date.now() - recordingStartTime.current;
+
+    // Stopped while the browser still asks for the microphone: without waiting,
+    // the recording would start afterwards with nobody left to stop it.
+    await starting.current.catch(() => undefined);
 
     if (!useMockRecordingRef.current) {
       const blob = await audioInput.stop().catch((error) => {
@@ -101,8 +117,7 @@ export function useASR(options: UseASROptions = {}): UseASRReturn {
         try {
           result = await asrClient.transcribeAudio({
             audio: blob,
-            reportId: options.reportId,
-            language: options.language,
+            ...recordingFor.current,
           });
         } catch (error) {
           logger.warn("ASR service failed, falling back to mock transcript.", error);
@@ -127,7 +142,7 @@ export function useASR(options: UseASROptions = {}): UseASRReturn {
     setConfidence(result.confidence);
 
     return result;
-  }, [audioInput, clearConfidenceInterval, options.language, options.reportId, status]);
+  }, [audioInput, clearConfidenceInterval, status]);
 
   return {
     status,

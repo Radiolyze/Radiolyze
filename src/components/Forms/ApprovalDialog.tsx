@@ -1,8 +1,9 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SignerNameField } from "@/components/Forms/SignerNameField";
+import type { ReportTexts } from "@/hooks/reporting/useReportStore";
+import { useSigner } from "@/hooks/useSigner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,36 +17,50 @@ import {
 } from "@/components/ui/alert-dialog";
 
 interface ApprovalDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onConfirm: (signature: string) => void;
+  /** Whose report this is, e.g. name, number and study. */
+  subject?: string;
+  /** The text that will be signed. */
+  texts: ReportTexts;
+  hasUnsavedChanges?: boolean;
   disabled?: boolean;
   triggerLabel?: string;
   title?: string;
   description?: string;
 }
 
+/**
+ * The last look before signing.
+ *
+ * Whoever is logged in signs. A name is only asked for without a login, where
+ * the backend has no session to take it from.
+ */
 export function ApprovalDialog({
+  open,
+  onOpenChange,
   onConfirm,
+  subject,
+  texts,
+  hasUnsavedChanges = false,
   disabled = false,
   triggerLabel,
   title,
   description,
 }: ApprovalDialogProps) {
   const { t } = useTranslation("report");
-  const [signature, setSignature] = useState("");
-  const [open, setOpen] = useState(false);
+  const { signer, isLoggedIn, name, setName } = useSigner();
 
   const handleConfirm = () => {
-    const trimmed = signature.trim();
-    if (!trimmed) {
-      return;
-    }
-    onConfirm(trimmed);
-    setSignature("");
-    setOpen(false);
+    if (disabled || !signer) return;
+    onConfirm(signer);
+    setName("");
+    onOpenChange(false);
   };
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogTrigger asChild>
         <Button className="w-full" size="lg" disabled={disabled}>
           <CheckCircle className="h-5 w-5 mr-2" />
@@ -59,21 +74,29 @@ export function ApprovalDialog({
             {description || t("approval.description")}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div className="space-y-2">
-          <label className="text-sm font-medium text-foreground" htmlFor="report-signature">
-            {t("approval.signature")}
-          </label>
-          <Input
-            id="report-signature"
-            value={signature}
-            onChange={(event) => setSignature(event.target.value)}
-            placeholder={t("approval.signaturePlaceholder")}
-            autoComplete="name"
-          />
+        {subject && <p className="text-sm font-semibold text-foreground">{subject}</p>}
+        <div className="max-h-64 space-y-3 overflow-y-auto rounded-md border border-border p-3 text-sm">
+          {(["findings", "impression"] as const).map((field) => (
+            <div key={field}>
+              <div className="font-medium text-muted-foreground">{t(`${field}.title`)}</div>
+              <p className="whitespace-pre-wrap text-foreground">{texts[field]}</p>
+            </div>
+          ))}
         </div>
+        {isLoggedIn ? (
+          <p className="text-sm font-medium text-foreground">
+            {t("approval.signingAs", { name: signer })}
+          </p>
+        ) : (
+          <SignerNameField id="report-signature" value={name} onChange={setName} />
+        )}
+        <p className="text-sm text-muted-foreground">
+          {t("approval.finalNotice")}
+          {hasUnsavedChanges && ` ${t("approval.unsavedIncluded")}`}
+        </p>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("approval.cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={handleConfirm} disabled={!signature.trim()}>
+          <AlertDialogAction onClick={handleConfirm} disabled={disabled || !signer}>
             {t("approval.approve")}
           </AlertDialogAction>
         </AlertDialogFooter>

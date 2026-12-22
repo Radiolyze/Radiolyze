@@ -23,6 +23,7 @@ The UI is divided into three main areas:
 
 - UI state is local to components
 - Central report state via `useReport` hook (update/finalize via API)
+- Saved reports and unsaved text via `useReportStore`, both keyed by report id. Whatever finishes later (AI job, dictation, save) writes to the report it was started for, never to "the open one"
 - ASR state via `useASR` hook (audio upload + optional mock fallback)
 - Keyboard shortcuts via `useKeyboardShortcuts`
 - WebSocket live updates via `useWebSocket` + `useReportStatusSync`
@@ -39,6 +40,7 @@ The UI is divided into three main areas:
 | `useWebSocket`         | WebSocket connection with auto-reconnect         |
 | `useReportStatusSync`  | Merge live status updates into UI state          |
 | `useReport`            | Report CRUD + status                             |
+| `useReportStore`       | Saved reports and drafts by report id            |
 | `useASR`               | Audio recording + transcription                  |
 | `useKeyboardShortcuts` | Global shortcuts (viewer, navigation)            |
 | `useUserPreferences`   | Persisted user settings                          |

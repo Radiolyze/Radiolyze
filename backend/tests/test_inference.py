@@ -33,8 +33,8 @@ def test_inference_status_not_found(client):
     assert response.status_code == 404
 
 
-def test_worker_publishes_the_report_status_it_just_changed(client, monkeypatch):
-    """The worker is what flips a report to `draft`; the queue only learns it from the payload."""
+def test_worker_result_stays_on_the_job(client, monkeypatch):
+    """The result is a suggestion: the worker leaves text and status to the user."""
     from app import tasks
 
     published: list[tuple[str | None, dict]] = []
@@ -66,7 +66,10 @@ def test_worker_publishes_the_report_status_it_just_changed(client, monkeypatch)
         }
     )
 
-    assert published[-1] == (report_id, {"aiStatus": "idle", "status": "draft"})
+    assert published[-1] == (report_id, {"aiStatus": "idle", "status": "in_progress"})
+    report = client.get(f"/api/v1/reports/{report_id}").json()
+    assert report["impression_text"] == ""
+    assert report["inference_summary"]
 
 
 def test_worker_payload_omits_the_status_without_a_report():

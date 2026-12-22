@@ -1,109 +1,136 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Report } from "@/types/radiology";
+import type { ReportStore, ReportTexts } from "@/hooks/reporting/useReportStore";
+import { ApiError } from "@/services/apiClient";
 import { reportClient } from "@/services/reportClient";
 import { mapReportResponse } from "@/services/reportMapping";
 
 interface UseReportMutationsParams {
-  report: Report | null;
-  setReport: React.Dispatch<React.SetStateAction<Report | null>>;
-  setIsLoading: (loading: boolean) => void;
-  setError: (message: string | null) => void;
+  store: Pick<ReportStore, "acceptSaved" | "getDraft" | "getReport" | "report" | "syncReports">;
+  /** Told about every copy the server returns, to update the worklist. */
+  onServerReport?: (report: Report) => void;
 }
 
 export interface UseReportMutationsReturn {
-  updateFindings: (text: string) => Promise<void>;
-  updateImpression: (text: string) => Promise<void>;
-  approveReport: (signature: string) => Promise<void>;
+  /** Whether a write to the report on screen is under way. */
+  isSaving: boolean;
+  /** Save what is unsaved in both texts. Resolves to what was sent, if anything. */
+  saveReport: (reportId: string) => Promise<Partial<ReportTexts> | null>;
+  /** Save, then sign exactly that text. */
+  approveReport: (reportId: string, signature?: string) => Promise<void>;
+  addAddendum: (reportId: string, text: string, author?: string) => Promise<void>;
+  refreshReport: (reportId: string) => Promise<void>;
 }
 
 /**
- * The persisted edits on a report: findings, impression, approval.
+ * The writes on a report: save, sign-off, addendum.
  *
- * Each one round-trips through `reportClient` and replaces local state with
- * the server's answer. A report with no `id` has not been created yet, so the
- * text edits fall back to updating in memory — that is what keeps the editor
- * usable before the first save.
+ * They run one after the other. A sign-off that overtakes a save would sign the
+ * text before the correction, and two saves at once would report a conflict the
+ * user has with themselves.
+ *
+ * Every write names the version it is based on. When the backend refuses one as
+ * outdated (409) or not fit to be signed (422), the current copy is fetched, so
+ * that the user sees what is there now; their own text stays in the draft.
  */
 export function useReportMutations({
-  report,
-  setReport,
-  setIsLoading,
-  setError,
+  store,
+  onServerReport,
 }: UseReportMutationsParams): UseReportMutationsReturn {
-  const reportId = report?.id;
+  const { acceptSaved, getDraft, getReport, syncReports } = store;
+  const [pending, setPending] = useState<Record<string, number>>({});
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  /**
-   * Run a `reportClient` call and adopt its response as the new report.
-   *
-   * Errors are surfaced twice on purpose: stored for the UI to render, and
-   * rethrown so the caller can react (a failed approval must not look like a
-   * successful one).
-   */
-  const applyServerUpdate = useCallback(
-    async (request: () => Promise<Parameters<typeof mapReportResponse>[0]>, failure: string) => {
-      setIsLoading(true);
-      setError(null);
-      try {
-        const response = await request();
-        setReport((prev) =>
-          prev ? mapReportResponse(response, prev) : mapReportResponse(response),
-        );
-      } catch (err) {
-        setError(err instanceof Error ? err.message : failure);
-        throw err;
-      } finally {
-        setIsLoading(false);
-      }
+  const accept = useCallback(
+    (response: Parameters<typeof mapReportResponse>[0], sent: Partial<ReportTexts> = {}) => {
+      const report = mapReportResponse(response, getReport(response.id));
+      acceptSaved(report, sent);
+      onServerReport?.(report);
+      return report;
     },
-    [setError, setIsLoading, setReport],
+    [acceptSaved, getReport, onServerReport],
   );
 
-  const updateFindings = useCallback(
-    async (text: string) => {
-      if (!reportId) {
-        setReport((prev) =>
-          prev
-            ? { ...prev, findingsText: text, updatedAt: new Date().toISOString(), status: "draft" }
-            : null,
-        );
-        return;
-      }
-      await applyServerUpdate(
-        () => reportClient.updateReport(reportId, { findingsText: text }),
-        "Failed to update findings",
-      );
+  const refreshReport = useCallback(
+    async (reportId: string) => {
+      const report = mapReportResponse(await reportClient.getReport(reportId));
+      syncReports([report]);
+      onServerReport?.(report);
     },
-    [applyServerUpdate, reportId, setReport],
+    [onServerReport, syncReports],
   );
 
-  const updateImpression = useCallback(
-    async (text: string) => {
-      if (!reportId) {
-        setReport((prev) =>
-          prev ? { ...prev, impressionText: text, updatedAt: new Date().toISOString() } : null,
-        );
-        return;
-      }
-      await applyServerUpdate(
-        () => reportClient.updateReport(reportId, { impressionText: text }),
-        "Failed to update impression",
-      );
+  const enqueue = useCallback(
+    <T>(reportId: string, write: () => Promise<T>): Promise<T> => {
+      const count = (change: number) =>
+        setPending((prev) => ({ ...prev, [reportId]: (prev[reportId] ?? 0) + change }));
+
+      const run = async () => {
+        try {
+          return await write();
+        } catch (error) {
+          if (error instanceof ApiError && [409, 422].includes(error.status)) {
+            await refreshReport(reportId).catch(() => undefined);
+          }
+          throw error;
+        } finally {
+          count(-1);
+        }
+      };
+
+      count(1);
+      const result = queue.current.then(run, run);
+      queue.current = result;
+      return result;
     },
-    [applyServerUpdate, reportId, setReport],
+    [refreshReport],
+  );
+
+  /** Write the draft. Returns the version that is saved afterwards. */
+  const writeDraft = useCallback(
+    async (reportId: string) => {
+      const draft = getDraft(reportId);
+      if (!draft) return { sent: null, version: getReport(reportId)?.version };
+
+      const sent = draft.text;
+      const response = await reportClient.updateReport(
+        reportId,
+        { findingsText: sent.findings, impressionText: sent.impression },
+        draft.baseVersion,
+      );
+      return { sent, version: accept(response, sent).version };
+    },
+    [accept, getDraft, getReport],
+  );
+
+  const saveReport = useCallback(
+    (reportId: string) => enqueue(reportId, async () => (await writeDraft(reportId)).sent),
+    [enqueue, writeDraft],
   );
 
   const approveReport = useCallback(
-    async (signature: string) => {
-      // Approval is only meaningful for a persisted report; there is no
-      // in-memory equivalent to a signature.
-      if (!reportId) return;
-      await applyServerUpdate(
-        () => reportClient.finalizeReport(reportId, signature),
-        "Failed to approve report",
-      );
-    },
-    [applyServerUpdate, reportId],
+    (reportId: string, signature?: string) =>
+      enqueue(reportId, async () => {
+        const { version } = await writeDraft(reportId);
+        accept(await reportClient.finalizeReport(reportId, signature, version));
+      }),
+    [accept, enqueue, writeDraft],
   );
 
-  return { updateFindings, updateImpression, approveReport };
+  const addAddendum = useCallback(
+    (reportId: string, text: string, author?: string) =>
+      enqueue(reportId, async () => {
+        accept(await reportClient.addAddendum(reportId, text, author));
+      }),
+    [accept, enqueue],
+  );
+
+  const reportId = store.report?.id;
+  return {
+    isSaving: Boolean(reportId && pending[reportId]),
+    saveReport,
+    approveReport,
+    addAddendum,
+    refreshReport,
+  };
 }

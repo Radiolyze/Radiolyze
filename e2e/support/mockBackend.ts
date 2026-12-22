@@ -61,10 +61,13 @@ export interface MockBackendOptions {
   inference?: InferenceOptions;
   qa?: QaOptions;
   asr?: AsrOptions;
+  /** Who is logged in; signs whatever name a request carries. */
+  sessionUser?: string;
 }
 
 export interface RecordedCall {
   url: string;
+  ifMatch: string | null;
   method: string;
   body: Record<string, unknown> | null;
 }
@@ -77,6 +80,7 @@ export interface MockBackend {
     qaCheck: RecordedCall[];
     finalize: RecordedCall[];
     reportPatch: RecordedCall[];
+    addenda: RecordedCall[];
     asrTranscript: RecordedCall[];
   };
 }
@@ -186,6 +190,7 @@ export async function mockWorkflowBackend(
     qaCheck: [],
     finalize: [],
     reportPatch: [],
+    addenda: [],
     asrTranscript: [],
   };
 
@@ -194,6 +199,21 @@ export async function mockWorkflowBackend(
     studies.flatMap((study) => study.series.map((series) => [series.uid, series] as const)),
   );
 
+  // Like the backend: the version identifies the text, and a write based on
+  // another one, or on a signed report, is refused.
+  const version = (report: ReportPayload) =>
+    encodeURIComponent(`${report.findings_text}|${report.impression_text}`);
+  const withVersion = (report: ReportPayload) => ({ ...report, version: version(report) });
+  const refusal = (route: Route, report: ReportPayload) => {
+    if (report.status === "finalized") return "Report is finalized; add an addendum instead";
+    const ifMatch = route.request().headers()["if-match"];
+    return ifMatch && ifMatch !== `"${version(report)}"`
+      ? "Conflict: Report was modified by another user"
+      : null;
+  };
+  let writes = 0;
+  const nextTimestamp = () => new Date(Date.UTC(2026, 6, 21, 11, 0, ++writes)).toISOString();
+
   /** Poll counter per job id, so a job can report `started` before `finished`. */
   const pollCounts = new Map<string, number>();
 
@@ -201,6 +221,7 @@ export async function mockWorkflowBackend(
     list.push({
       url: route.request().url(),
       method: route.request().method(),
+      ifMatch: route.request().headers()["if-match"] ?? null,
       body: body ?? readBody(route),
     });
 
@@ -317,7 +338,7 @@ export async function mockWorkflowBackend(
         const body = readBody(route) ?? {};
         const id = String(body.report_id ?? `report-${String(body.study_id)}`);
         const existing = reports.get(id);
-        if (existing) return json(route, existing);
+        if (existing) return json(route, withVersion(existing));
         const created: ReportPayload = {
           id,
           study_id: String(body.study_id ?? ""),
@@ -333,7 +354,7 @@ export async function mockWorkflowBackend(
           qa_warnings: [],
         };
         reports.set(id, created);
-        return json(route, created);
+        return json(route, withVersion(created));
       }
 
       if (tail.startsWith("by-patient/")) return json(route, []);
@@ -344,16 +365,44 @@ export async function mockWorkflowBackend(
         const report = reports.get(finalizeMatch[1]);
         if (!report) return json(route, { detail: "Report not found" }, 404);
         const body = readBody(route) ?? {};
-        const signature = typeof body.signature === "string" ? body.signature : null;
+        const refused = refusal(route, report);
+        if (refused) return json(route, { detail: refused }, 409);
+        const claimed = typeof body.signature === "string" ? body.signature : null;
+        const signature = options.sessionUser ?? claimed;
         const updated: ReportPayload = {
           ...report,
           status: "finalized",
           approved_by: signature,
           approved_at: "2026-07-21T11:00:00+00:00",
-          updated_at: "2026-07-21T11:00:00+00:00",
+          updated_at: nextTimestamp(),
         };
         reports.set(updated.id, updated);
-        return json(route, updated);
+        return json(route, withVersion(updated));
+      }
+
+      const addendaMatch = tail.match(/^(.+)\/addenda$/);
+      if (addendaMatch && method === "POST") {
+        record(calls.addenda, route);
+        const report = reports.get(addendaMatch[1]);
+        if (!report) return json(route, { detail: "Report not found" }, 404);
+        const body = readBody(route) ?? {};
+        const addenda = report.addenda ?? [];
+        const updated: ReportPayload = {
+          ...report,
+          updated_at: nextTimestamp(),
+          addenda: [
+            ...addenda,
+            {
+              id: `addendum-${addenda.length + 1}`,
+              report_id: report.id,
+              text: String(body.text),
+              author_name: options.sessionUser ?? String(body.author),
+              created_at: "2026-07-21T12:00:00+00:00",
+            },
+          ],
+        };
+        reports.set(updated.id, updated);
+        return json(route, withVersion(updated));
       }
 
       const subResourceMatch = tail.match(/^(.+)\/(revisions|comparisons)$/);
@@ -366,6 +415,8 @@ export async function mockWorkflowBackend(
 
       if (method === "PATCH") {
         record(calls.reportPatch, route);
+        const refused = refusal(route, report);
+        if (refused) return json(route, { detail: refused }, 409);
         const body = readBody(route) ?? {};
         const updated: ReportPayload = {
           ...report,
@@ -376,13 +427,13 @@ export async function mockWorkflowBackend(
               ? body.impression_text
               : report.impression_text,
           status: report.status === "pending" ? "draft" : report.status,
-          updated_at: "2026-07-21T10:30:00+00:00",
+          updated_at: nextTimestamp(),
         };
         reports.set(updated.id, updated);
-        return json(route, updated);
+        return json(route, withVersion(updated));
       }
 
-      return json(route, report);
+      return json(route, withVersion(report));
     },
   );
 

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import io
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from xml.sax.saxutils import escape
 
-from .models import Report
+from .models import Report, ReportAddendum
 
 try:
     from reportlab.lib.colors import HexColor
@@ -39,7 +40,7 @@ def _short_timestamp(value: datetime | None) -> str:
     return value.isoformat()[:19]
 
 
-def build_pdf_export(report: Report) -> tuple[bytes, str]:
+def build_pdf_export(report: Report, addenda: Sequence[ReportAddendum] = ()) -> tuple[bytes, str]:
     """Generate a PDF document for a radiology report.
 
     ``Paragraph`` parses its input as XML-like markup, so every value that is
@@ -183,6 +184,16 @@ def build_pdf_export(report: Report) -> tuple[bytes, str]:
                 meta_style,
             )
         )
+
+    # Addenda, below the signature they came after
+    for addendum in addenda:
+        elements.append(Spacer(1, 6 * mm))
+        elements.append(Paragraph("Nachtrag", section_style))
+        for paragraph in addendum.text.split("\n"):
+            if paragraph.strip():
+                elements.append(Paragraph(escape(paragraph.strip()), body_style))
+        signed = f"{addendum.author_name}, {_short_timestamp(addendum.created_at)}"
+        elements.append(Paragraph(f"Digital signiert von: {escape(signed)}", meta_style))
 
     # Footer
     elements.append(Spacer(1, 8 * mm))

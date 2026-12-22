@@ -136,6 +136,8 @@ def test_finalize_report(client):
         json={
             "study_id": "study-fin",
             "patient_id": "patient-fin",
+            "findings_text": "Kein Infiltrat.",
+            "impression_text": "Unauffällig.",
         },
     )
     report_id = create_resp.json()["id"]
@@ -157,7 +159,12 @@ def test_finalize_broadcasts_the_report_status(client):
     with client.websocket_connect("/api/v1/ws") as ws:
         report_id = client.post(
             "/api/v1/reports/create",
-            json={"study_id": "study-ws-status", "patient_id": "patient-ws-status"},
+            json={
+                "study_id": "study-ws-status",
+                "patient_id": "patient-ws-status",
+                "findings_text": "Kein Infiltrat.",
+                "impression_text": "Unauffällig.",
+            },
         ).json()["id"]
 
         assert (

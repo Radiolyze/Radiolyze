@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import type { ImageRef, QueueItem, Report, Series } from "@/types/radiology";
+import type { ImageRef, QueueItem, Report, ReportStatus, Series } from "@/types/radiology";
 import { useDicomWebQueue } from "@/hooks/useDicomWebQueue";
 import { usePriorStudies } from "@/hooks/usePriorStudies";
+import { reportClient, type ReportResponsePayload } from "@/services/reportClient";
 import { ReportWorkspace } from "../ReportWorkspace";
 // The layout header translates its labels; without this the shared instance is
 // never initialised and react-i18next warns on every render.
@@ -64,33 +65,51 @@ vi.mock("@/components/RightPanel/RightPanel", () => ({
   RightPanel: ({
     report,
     findings,
+    impression,
+    unsaved = {},
     onFindingsChange,
-    onSaveFindings,
+    onImpressionChange,
+    onSave,
+    onDictated,
   }: {
     report: Report;
     findings: string;
+    impression: string;
+    unsaved?: Record<string, string>;
     onFindingsChange: (text: string) => void;
-    onSaveFindings?: () => void;
+    onImpressionChange: (text: string) => void;
+    onSave?: () => Promise<boolean>;
+    onDictated?: (reportId: string, text: string) => void;
   }) => (
     <div>
       <span data-testid="report">{report.id}</span>
+      <span data-testid="status">{report.status}</span>
+      <span data-testid="signer">{report.approvedBy}</span>
+      <span data-testid="unsaved">{Object.keys(unsaved).join(",")}</span>
       <textarea
         aria-label="findings"
         value={findings}
         onChange={(event) => onFindingsChange(event.target.value)}
       />
-      <button onClick={() => onSaveFindings?.()}>save</button>
+      <textarea
+        aria-label="impression"
+        value={impression}
+        onChange={(event) => onImpressionChange(event.target.value)}
+      />
+      <button onClick={() => void onSave?.()}>save</button>
+      <button onClick={() => onDictated?.("report-a", "Diktat")}>dictated for a</button>
     </div>
   ),
 }));
 
 vi.mock("@/hooks/useDicomWebQueue", () => ({ useDicomWebQueue: vi.fn() }));
 vi.mock("@/hooks/usePriorStudies", () => ({ usePriorStudies: vi.fn() }));
+const liveStatus = vi.hoisted(() => ({ current: {} as Record<string, { status: ReportStatus }> }));
 vi.mock("@/hooks/useReportStatusSync", () => ({
   useReportStatusSync: () => ({
     isConnected: true,
     getEnhancedItems: (items: QueueItem[]) => items,
-    getReportStatus: () => undefined,
+    getReportStatus: (id: string) => liveStatus.current[id],
   }),
 }));
 vi.mock("@/hooks/useUserPreferences", () => ({
@@ -102,7 +121,10 @@ vi.mock("@/hooks/useDateFormat", () => ({
 }));
 vi.mock("@/services/auditLogger", () => ({ auditLogger: { logEvent: vi.fn() } }));
 vi.mock("@/services/reportClient", () => ({
-  reportClient: { updateFindings: vi.fn(), createComparison: vi.fn(), finalize: vi.fn() },
+  reportClient: { getReport: vi.fn(), updateReport: vi.fn(), createComparison: vi.fn() },
+}));
+vi.mock("@/services/qaClient", () => ({
+  qaClient: { runChecks: vi.fn().mockResolvedValue({ passes: true, warnings: [], failures: [] }) },
 }));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -113,6 +135,8 @@ vi.mock("@/lib/logger", () => ({
 
 const dicomWebQueue = vi.mocked(useDicomWebQueue);
 const priorStudies = vi.mocked(usePriorStudies);
+const getReport = vi.mocked(reportClient.getReport);
+const updateReport = vi.mocked(reportClient.updateReport);
 
 const series = (id: string): Series => ({
   id,
@@ -168,6 +192,8 @@ const mockQueue = (items: QueueItem[], isLoading = false) => {
 beforeEach(() => {
   vi.clearAllMocks();
   mockQueue([]);
+  liveStatus.current = {};
+  getReport.mockRejectedValue(new Error("offline"));
   priorStudies.mockReturnValue({
     priorStudies: [],
     isLoading: false,
@@ -284,5 +310,115 @@ describe("ReportWorkspace — with a worklist", () => {
     await waitFor(() =>
       expect(screen.getByTestId("viewer-priors")).toHaveTextContent("Thorax Vorbefund"),
     );
+  });
+});
+
+describe("ReportWorkspace — what belongs to which report", () => {
+  const answer = (
+    id: string,
+    overrides: Partial<ReportResponsePayload>,
+  ): ReportResponsePayload => ({
+    id: `report-${id}`,
+    study_id: `study-${id}`,
+    patient_id: `pat-${id}`,
+    status: "draft",
+    findings_text: "",
+    impression_text: "",
+    created_at: "2026-03-14T00:00:00Z",
+    updated_at: "2026-03-14T00:05:00Z",
+    qa_status: "pending",
+    qa_warnings: [],
+    ...overrides,
+  });
+
+  const openBoth = async () => {
+    mockQueue([queueItem("a", "Doe^Jane", "Alt"), queueItem("b", "Roe^Jim", "Befund B")]);
+    const view = renderWorkspace();
+    await waitFor(() => expect(screen.getByTestId("report")).toHaveTextContent("report-a"));
+    return view;
+  };
+  const type = (field: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(field), { target: { value } });
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("saves the impression along with the findings instead of discarding it", async () => {
+    await openBoth();
+    updateReport.mockResolvedValue(answer("a", { findings_text: "Neu", impression_text: "Fazit" }));
+    type("findings", "Neu");
+    type("impression", "Fazit");
+
+    click("save");
+
+    await waitFor(() => expect(screen.getByTestId("unsaved")).toBeEmptyDOMElement());
+    expect(updateReport.mock.calls[0].slice(0, 2)).toEqual([
+      "report-a",
+      { findingsText: "Neu", impressionText: "Fazit" },
+    ]);
+    expect(screen.getByLabelText("impression")).toHaveValue("Fazit");
+  });
+
+  it("shows the saved text after going to another patient and back", async () => {
+    await openBoth();
+    updateReport.mockResolvedValue(answer("a", { findings_text: "Neu" }));
+    type("findings", "Neu");
+    click("save");
+    await waitFor(() => expect(screen.getByTestId("unsaved")).toBeEmptyDOMElement());
+
+    // The worklist still holds the copy from before the save.
+    click("b");
+    click("a");
+
+    expect(screen.getByLabelText("findings")).toHaveValue("Neu");
+  });
+
+  it("brings unsaved text back with its own patient", async () => {
+    await openBoth();
+    type("findings", "Noch nicht gespeichert");
+
+    click("b");
+    expect(screen.getByLabelText("findings")).toHaveValue("Befund B");
+    expect(screen.getByTestId("unsaved")).toBeEmptyDOMElement();
+
+    click("a");
+    expect(screen.getByLabelText("findings")).toHaveValue("Noch nicht gespeichert");
+  });
+
+  it("puts a dictation into the report it was recorded for", async () => {
+    await openBoth();
+    click("b");
+    click("dictated for a");
+
+    expect(screen.getByLabelText("findings")).toHaveValue("Befund B");
+    click("a");
+    expect(screen.getByLabelText("findings")).toHaveValue("Alt\n\nDiktat");
+  });
+
+  it("loads the current copy when a report is opened", async () => {
+    getReport.mockImplementation(async (id) =>
+      answer(id.replace("report-", ""), { findings_text: "Von anderswo geändert" }),
+    );
+    await openBoth();
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("findings")).toHaveValue("Von anderswo geändert"),
+    );
+  });
+
+  it("loads text and signer when someone else signs the open report", async () => {
+    const { rerender } = await openBoth();
+    getReport.mockResolvedValue(
+      answer("a", {
+        status: "finalized",
+        findings_text: "Unterschrieben",
+        approved_by: "dr.meier",
+        approved_at: "2026-03-14T00:05:00Z",
+      }),
+    );
+
+    liveStatus.current = { "report-a": { status: "finalized" } };
+    rerender(workspace());
+
+    await waitFor(() => expect(screen.getByTestId("signer")).toHaveTextContent("dr.meier"));
+    expect(screen.getByLabelText("findings")).toHaveValue("Unterschrieben");
   });
 });

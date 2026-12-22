@@ -5,73 +5,46 @@ import {
   type AnalyzeImagesResult,
   type InferenceRequestOptions,
 } from "@/hooks/reporting/useInference";
-import { useReportMutations } from "@/hooks/reporting/useReportMutations";
+import {
+  useReportMutations,
+  type UseReportMutationsReturn,
+} from "@/hooks/reporting/useReportMutations";
+import { useReportStore, type ReportStore } from "@/hooks/reporting/useReportStore";
 import { useQaChecks, type QaCheckInput, type QaCheckOutcome } from "@/hooks/reporting/useQaChecks";
 
 export type GenerateImpressionOptions = InferenceRequestOptions;
 export type AnalyzeImagesOptions = InferenceRequestOptions;
 export type { AnalyzeImagesResult };
 
-interface UseReportReturn {
-  report: Report | null;
+interface UseReportReturn extends ReportStore, UseReportMutationsReturn {
   isLoading: boolean;
-  error: string | null;
   qaChecks: QACheck[];
-  updateFindings: (text: string) => Promise<void>;
-  updateImpression: (text: string) => Promise<void>;
   generateImpression: (findings: string, options?: GenerateImpressionOptions) => Promise<string>;
   analyzeImages: (options?: AnalyzeImagesOptions) => Promise<AnalyzeImagesResult>;
   runQAChecks: (input?: QaCheckInput) => Promise<QaCheckOutcome>;
-  approveReport: (signature: string) => Promise<void>;
-  setReport: React.Dispatch<React.SetStateAction<Report | null>>;
 }
 
 /**
- * The report editing surface: the report itself plus everything a workspace
- * does to it.
+ * The report editing surface: the reports themselves plus everything a
+ * workspace does to them.
  *
- * This is a composition of three focused hooks, each usable on its own:
+ * This is a composition of four focused hooks, each usable on its own:
  *
- * - `useReportMutations` — findings, impression and approval round trips
- * - `useInference` — queue an AI job and merge its result
+ * - `useReportStore` — the saved reports and the unsaved text, by report id
+ * - `useReportMutations` — save, sign-off and addendum round trips
+ * - `useInference` — queue an AI job and record its result
  * - `useQaChecks` — run the QA checks and mirror the outcome
  *
- * They share `report`/`setReport` and the `isLoading`/`error` pair, which is
- * why those live here rather than in any one of them. Nothing else is shared:
- * a component that only needs QA can take `useQaChecks` directly instead of
- * dragging the inference client in with it.
+ * @param onServerReport told about every report copy a write returns
  */
-export function useReport(initialReport?: Report): UseReportReturn {
-  const [report, setReport] = useState<Report | null>(initialReport || null);
+export function useReport(onServerReport?: (report: Report) => void): UseReportReturn {
+  const store = useReportStore();
+  const { report, updateReport } = store;
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const { updateFindings, updateImpression, approveReport } = useReportMutations({
-    report,
-    setReport,
-    setIsLoading,
-    setError,
-  });
+  const mutations = useReportMutations({ store, onServerReport });
+  const inference = useInference({ report, updateReport, setIsLoading });
+  const qa = useQaChecks({ report, updateReport });
 
-  const { generateImpression, analyzeImages } = useInference({
-    report,
-    setReport,
-    setIsLoading,
-  });
-
-  const { qaChecks, runQAChecks } = useQaChecks({ report, setReport });
-
-  return {
-    report,
-    isLoading,
-    error,
-    qaChecks,
-    updateFindings,
-    updateImpression,
-    generateImpression,
-    analyzeImages,
-    runQAChecks,
-    approveReport,
-    setReport,
-  };
+  return { ...store, ...mutations, ...inference, ...qa, isLoading };
 }

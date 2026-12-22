@@ -1,156 +1,214 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { reportClient } from "@/services/reportClient";
+import { ApiError } from "@/services/apiClient";
+import { reportClient, type ReportResponsePayload } from "@/services/reportClient";
+import { mapReportResponse } from "@/services/reportMapping";
 import { useReportMutations } from "../useReportMutations";
-import type { Report } from "@/types/radiology";
+import { useReportStore } from "../useReportStore";
 
 vi.mock("@/services/reportClient", () => ({
   reportClient: {
+    getReport: vi.fn(),
     updateReport: vi.fn(),
     finalizeReport: vi.fn(),
+    addAddendum: vi.fn(),
   },
 }));
 
+const getReport = vi.mocked(reportClient.getReport);
 const updateReport = vi.mocked(reportClient.updateReport);
 const finalizeReport = vi.mocked(reportClient.finalizeReport);
+const addAddendum = vi.mocked(reportClient.addAddendum);
 
-const report = (overrides: Partial<Report> = {}): Report =>
-  ({
-    id: "rep-1",
-    studyId: "study-1",
-    patientId: "pat-1",
-    status: "draft",
-    findingsText: "old findings",
-    impressionText: "old impression",
-    qaStatus: "pending",
-    qaWarnings: [],
-    createdAt: "2026-07-01T12:00:00+00:00",
-    updatedAt: "2026-07-01T12:00:00+00:00",
-    ...overrides,
-  }) as Report;
+let minute = 0;
+const payload = (overrides: Partial<ReportResponsePayload> = {}): ReportResponsePayload => ({
+  id: "rep-1",
+  version: "v1",
+  study_id: "study-1",
+  patient_id: "pat-1",
+  status: "draft",
+  findings_text: "Befund",
+  impression_text: "Beurteilung",
+  created_at: "2026-07-01T12:00:00+00:00",
+  updated_at: `2026-07-01T12:${String(minute++).padStart(2, "0")}:00+00:00`,
+  qa_status: "pending",
+  qa_warnings: [],
+  ...overrides,
+});
 
-/** Drive the hook with real state, the way `useReport` composes it. */
-function setup(initial: Report | null) {
-  const setIsLoading = vi.fn();
-  const setError = vi.fn();
-  let current = initial;
-  const setReport = vi.fn((update) => {
-    current = typeof update === "function" ? update(current) : update;
+function setup() {
+  const onServerReport = vi.fn();
+  const { result } = renderHook(() => {
+    const store = useReportStore();
+    return { store, ...useReportMutations({ store, onServerReport }) };
   });
-
-  const view = renderHook(() =>
-    useReportMutations({ report: current, setReport, setIsLoading, setError }),
-  );
-  return {
-    view,
-    setIsLoading,
-    setError,
-    setReport,
-    get report() {
-      return current;
-    },
-  };
+  act(() => result.current.store.openReport(mapReportResponse(payload())));
+  return { result, onServerReport };
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  updateReport.mockResolvedValue({ id: "rep-1", findings_text: "server findings" } as never);
-  finalizeReport.mockResolvedValue({ id: "rep-1", status: "final" } as never);
+  vi.resetAllMocks();
+  minute = 0;
 });
 
-describe("updateFindings", () => {
-  it("persists through reportClient when the report has an id", async () => {
-    const { view } = setup(report());
-    await act(() => view.result.current.updateFindings("new findings"));
-
-    expect(updateReport).toHaveBeenCalledWith("rep-1", { findingsText: "new findings" });
-  });
-
-  it("edits in memory when the report has not been created yet", async () => {
-    const { view, report: read } = setup(report({ id: undefined as unknown as string }));
-    await act(() => view.result.current.updateFindings("draft text"));
-
-    expect(updateReport).not.toHaveBeenCalled();
-    expect(read).toBeTruthy();
-  });
-
-  it("moves an uncreated report to draft once it has text", async () => {
-    const state = setup(report({ id: undefined as unknown as string, status: "pending" }));
-    await act(() => state.view.result.current.updateFindings("first words"));
-
-    expect(state.report?.status).toBe("draft");
-    expect(state.report?.findingsText).toBe("first words");
-  });
-
-  it("stores the failure message and rethrows", async () => {
-    updateReport.mockRejectedValueOnce(new Error("network down"));
-    const { view, setError } = setup(report());
-
-    await expect(act(() => view.result.current.updateFindings("x"))).rejects.toThrow(
-      "network down",
+describe("saveReport", () => {
+  it("saves both edited texts in one request, against the version they started from", async () => {
+    const { result, onServerReport } = setup();
+    updateReport.mockResolvedValue(
+      payload({ version: "v2", findings_text: "F", impression_text: "I" }),
     );
-    expect(setError).toHaveBeenCalledWith("network down");
+    act(() => {
+      result.current.store.editText("rep-1", "findings", "F");
+      result.current.store.editText("rep-1", "impression", "I");
+    });
+
+    await act(() => result.current.saveReport("rep-1"));
+
+    expect(updateReport).toHaveBeenCalledTimes(1);
+    expect(updateReport).toHaveBeenCalledWith(
+      "rep-1",
+      { findingsText: "F", impressionText: "I" },
+      "v1",
+    );
+    expect(result.current.store.unsaved).toEqual({});
+    expect(result.current.store.texts).toEqual({ findings: "F", impression: "I" });
+    expect(onServerReport).toHaveBeenCalledWith(expect.objectContaining({ findingsText: "F" }));
   });
 
-  it("falls back to a generic message when the rejection is not an Error", async () => {
-    updateReport.mockRejectedValueOnce("just a string");
-    const { view, setError } = setup(report());
-
-    await expect(act(() => view.result.current.updateFindings("x"))).rejects.toBeTruthy();
-    expect(setError).toHaveBeenCalledWith("Failed to update findings");
+  it("sends nothing when nothing is unsaved", async () => {
+    const { result } = setup();
+    await act(async () => expect(await result.current.saveReport("rep-1")).toBeNull());
+    expect(updateReport).not.toHaveBeenCalled();
   });
 
-  it("clears the loading flag even when the request fails", async () => {
-    updateReport.mockRejectedValueOnce(new Error("boom"));
-    const { view, setIsLoading } = setup(report());
+  it("puts the answer into the report that was saved, not the one open by then", async () => {
+    const { result } = setup();
+    let answer!: (value: ReportResponsePayload) => void;
+    updateReport.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    act(() => result.current.store.editText("rep-1", "findings", "F"));
 
-    await expect(act(() => view.result.current.updateFindings("x"))).rejects.toThrow();
-    expect(setIsLoading).toHaveBeenNthCalledWith(1, true);
-    expect(setIsLoading).toHaveBeenLastCalledWith(false);
+    let save!: Promise<unknown>;
+    await act(async () => {
+      save = result.current.saveReport("rep-1");
+    });
+    expect(result.current.isSaving).toBe(true);
+    act(() => result.current.store.openReport(mapReportResponse(payload({ id: "rep-2" }))));
+    expect(result.current.isSaving).toBe(false);
+    await act(async () => {
+      answer(payload({ version: "v2", findings_text: "F" }));
+      await save;
+    });
+
+    expect(result.current.store.report?.id).toBe("rep-2");
+    expect(result.current.store.texts.findings).toBe("Befund");
+    expect(result.current.store.getReport("rep-1")?.findingsText).toBe("F");
   });
-});
 
-describe("updateImpression", () => {
-  it("persists through reportClient when the report has an id", async () => {
-    const { view } = setup(report());
-    await act(() => view.result.current.updateImpression("new impression"));
+  it("keeps the text and shows the other version when it was changed elsewhere", async () => {
+    const { result } = setup();
+    updateReport.mockRejectedValue(new ApiError("Conflict", 409));
+    getReport.mockResolvedValue(payload({ version: "v9", findings_text: "Von anderswo" }));
+    act(() => result.current.store.editText("rep-1", "findings", "Mein Text"));
 
-    expect(updateReport).toHaveBeenCalledWith("rep-1", { impressionText: "new impression" });
+    await act(() => expect(result.current.saveReport("rep-1")).rejects.toThrow("Conflict"));
+
+    expect(result.current.store.texts.findings).toBe("Mein Text");
+    expect(result.current.store.report?.findingsText).toBe("Von anderswo");
+    expect(result.current.store.hasConflict).toBe(true);
+    expect(result.current.isSaving).toBe(false);
   });
 
-  it("does not force a status change on an uncreated report", async () => {
-    const state = setup(report({ id: undefined as unknown as string, status: "pending" }));
-    await act(() => state.view.result.current.updateImpression("impression only"));
+  it("keeps the text when the request fails", async () => {
+    const { result } = setup();
+    updateReport.mockRejectedValue(new Error("network down"));
+    act(() => result.current.store.editText("rep-1", "findings", "Mein Text"));
 
-    // Findings are what make a report a draft; an impression alone does not.
-    expect(state.report?.status).toBe("pending");
-    expect(state.report?.impressionText).toBe("impression only");
+    await act(() => expect(result.current.saveReport("rep-1")).rejects.toThrow("network down"));
+
+    expect(result.current.store.unsaved).toEqual({ findings: "Mein Text" });
+    expect(getReport).not.toHaveBeenCalled();
   });
 });
 
 describe("approveReport", () => {
-  it("finalizes through reportClient with the signature", async () => {
-    const { view } = setup(report());
-    await act(() => view.result.current.approveReport("Dr. Meier"));
+  it("saves the unsaved impression first, then signs that version", async () => {
+    const { result } = setup();
+    updateReport.mockResolvedValue(payload({ version: "v2", impression_text: "Korrigiert" }));
+    finalizeReport.mockResolvedValue(
+      payload({ version: "v2", impression_text: "Korrigiert", status: "finalized" }),
+    );
+    act(() => result.current.store.editText("rep-1", "impression", "Korrigiert"));
 
-    expect(finalizeReport).toHaveBeenCalledWith("rep-1", "Dr. Meier");
+    await act(() => result.current.approveReport("rep-1", "Dr. Meier"));
+
+    expect(updateReport).toHaveBeenCalledWith("rep-1", { impressionText: "Korrigiert" }, "v1");
+    expect(finalizeReport).toHaveBeenCalledWith("rep-1", "Dr. Meier", "v2");
+    expect(result.current.store.report?.status).toBe("finalized");
   });
 
-  it("is a no-op for a report that was never created", async () => {
-    const { view, setIsLoading } = setup(report({ id: undefined as unknown as string }));
-    await act(() => view.result.current.approveReport("Dr. Meier"));
+  it("does not sign when saving failed", async () => {
+    const { result } = setup();
+    updateReport.mockRejectedValue(new Error("network down"));
+    act(() => result.current.store.editText("rep-1", "impression", "Korrigiert"));
+
+    await act(() => expect(result.current.approveReport("rep-1")).rejects.toThrow());
 
     expect(finalizeReport).not.toHaveBeenCalled();
-    expect(setIsLoading).not.toHaveBeenCalled();
   });
 
-  it("rethrows so a failed approval cannot read as a success", async () => {
-    finalizeReport.mockRejectedValueOnce(new Error("rejected by server"));
-    const { view, setError } = setup(report());
+  it("waits for a save that is still running", async () => {
+    const { result } = setup();
+    let answer!: (value: ReportResponsePayload) => void;
+    updateReport.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    finalizeReport.mockResolvedValue(payload({ version: "v2", status: "finalized" }));
+    act(() => result.current.store.editText("rep-1", "findings", "F"));
 
-    await expect(act(() => view.result.current.approveReport("Dr. Meier"))).rejects.toThrow(
-      "rejected by server",
+    await act(async () => {
+      const save = result.current.saveReport("rep-1");
+      const approve = result.current.approveReport("rep-1");
+      await Promise.resolve();
+      expect(finalizeReport).not.toHaveBeenCalled();
+      answer(payload({ version: "v2", findings_text: "F" }));
+      await Promise.all([save, approve]);
+    });
+
+    expect(finalizeReport).toHaveBeenCalledWith("rep-1", undefined, "v2");
+  });
+
+  it("loads the verdict when the backend finds the report unfit to sign", async () => {
+    const { result } = setup();
+    finalizeReport.mockRejectedValue(new ApiError("Unprocessable", 422));
+    getReport.mockResolvedValue(payload({ qa_status: "fail" }));
+
+    await act(() => expect(result.current.approveReport("rep-1")).rejects.toThrow());
+
+    expect(result.current.store.report?.qaStatus).toBe("fail");
+  });
+});
+
+describe("addAddendum", () => {
+  it("shows the addenda the backend answers with", async () => {
+    const { result } = setup();
+    addAddendum.mockResolvedValue(
+      payload({
+        status: "finalized",
+        addenda: [
+          {
+            id: "add-1",
+            report_id: "rep-1",
+            text: "Links.",
+            author_name: "dr.meier",
+            created_at: "2026-07-02T08:00:00+00:00",
+          },
+        ],
+      }),
     );
-    expect(setError).toHaveBeenCalledWith("rejected by server");
+
+    await act(() => result.current.addAddendum("rep-1", "Links.", "dr.meier"));
+
+    expect(addAddendum).toHaveBeenCalledWith("rep-1", "Links.", "dr.meier");
+    expect(result.current.store.report?.addenda).toEqual([
+      expect.objectContaining({ text: "Links.", authorName: "dr.meier" }),
+    ]);
   });
 });

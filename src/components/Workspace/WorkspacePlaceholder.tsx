@@ -1,4 +1,4 @@
-import type { Patient, QACheck, QueueItem, Report, Series, Study } from "@/types/radiology";
+import type { Patient, QueueItem, Report, Series, Study } from "@/types/radiology";
 import { LeftSidebar } from "@/components/Sidebar/LeftSidebar";
 import { ComparisonViewer } from "@/components/Viewer/ComparisonViewer";
 import { RightPanel } from "@/components/RightPanel/RightPanel";
@@ -39,25 +39,15 @@ const buildPlaceholderStudy = (isLoading: boolean): Study => ({
   series: [],
 });
 
+/** Every control is disabled, but the panel still wants its handlers. */
+const nothing = async () => {};
+
 interface WorkspacePlaceholderProps {
   queueItems: QueueItem[];
   isQueueLoading: boolean;
   wsConnected: boolean;
   onSelectQueueItem: (item: QueueItem) => void;
   onSelectSeries: (series: Series) => void;
-  asrLanguage?: string;
-  findings: string;
-  impression: string;
-  qaChecks: QACheck[];
-  isAnalyzingImages: boolean;
-  onFindingsChange: (text: string) => void;
-  onImpressionChange: (text: string) => void;
-  onGenerateImpression: () => Promise<void>;
-  onAnalyzeImages: () => Promise<void>;
-  onApprove: (signature?: string) => void;
-  onSaveFindings: () => void;
-  onExportSr: (format: "json" | "dicom") => void;
-  onAsrStatusChange: (status: "idle" | "listening" | "processing", confidence: number) => void;
 }
 
 /**
@@ -66,7 +56,8 @@ interface WorkspacePlaceholderProps {
  *
  * The full layout is rendered rather than a spinner so the frame does not jump
  * when the first study arrives, and so the sidebar stays usable: the worklist
- * may well have items even though none is selected yet.
+ * may well have items even though none is selected yet. The report panel is
+ * read-only meanwhile: there is no report yet that a text could belong to.
  */
 export function WorkspacePlaceholder({
   queueItems,
@@ -74,19 +65,6 @@ export function WorkspacePlaceholder({
   wsConnected,
   onSelectQueueItem,
   onSelectSeries,
-  asrLanguage,
-  findings,
-  impression,
-  qaChecks,
-  isAnalyzingImages,
-  onFindingsChange,
-  onImpressionChange,
-  onGenerateImpression,
-  onAnalyzeImages,
-  onApprove,
-  onSaveFindings,
-  onExportSr,
-  onAsrStatusChange,
 }: WorkspacePlaceholderProps) {
   return (
     <ReportWorkspaceView
@@ -107,20 +85,17 @@ export function WorkspacePlaceholder({
       rightPanel={
         <RightPanel
           report={placeholderReport}
-          asrLanguage={asrLanguage}
-          findings={findings}
-          impression={impression}
-          qaChecks={qaChecks}
+          isReadOnly
+          findings=""
+          impression=""
+          qaChecks={[]}
           isGeneratingImpression={false}
-          isAnalyzingImages={isAnalyzingImages}
-          onFindingsChange={onFindingsChange}
-          onImpressionChange={onImpressionChange}
-          onGenerateImpression={onGenerateImpression}
-          onAnalyzeImages={onAnalyzeImages}
-          onApprove={onApprove}
-          onSaveFindings={onSaveFindings}
-          onExportSr={onExportSr}
-          onAsrStatusChange={onAsrStatusChange}
+          onFindingsChange={nothing}
+          onImpressionChange={nothing}
+          onGenerateImpression={nothing}
+          onAnalyzeImages={nothing}
+          onApprove={nothing}
+          onExportSr={nothing}
         />
       }
     />

@@ -65,10 +65,19 @@ Every route except the health check, login and logout needs a session. Auth beha
 `PATCH /api/v1/reports/{report_id}`
 
 - Updates findings/impression/status; audit events (`findings_saved`, `report_amended`, `report_updated`)
+- `409` for a finalized report, and when `If-Match` names another version than the saved one. The version is `version` in every report response; it identifies the text and does not change with QA runs or AI jobs
+- `status` cannot be set to `finalized` or `approved` here
 
 `POST /api/v1/reports/{report_id}/finalize`
 
-- Sign-off; sets status to `finalized`
+- Sign-off; sets status to `finalized`. The text can no longer be changed afterwards
+- The logged-in user signs. `approvedBy`/`signature` only count with `AUTH_REQUIRED=false`
+- Runs the QA checks on the saved text. `422` if a check fails or findings or impression are empty
+- Send `If-Match` with the version you showed the user, so that they sign that text or nothing (`409`)
+
+`POST /api/v1/reports/{report_id}/addenda`
+
+- Appends a signed supplement to a finalized report (`409` for any other); returns the report with all `addenda`. Audit event `report_addendum_added`. PDF and SR exports include the addenda
 
 `GET /api/v1/reports/{report_id}/export-sr?format=json|dicom`
 
@@ -88,7 +97,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/qa-check`
 
-- QA checks; updates `qa_status` / `qa_warnings` when `report_id` is provided
+- QA checks; updates `qa_status` / `qa_warnings` when `report_id` is provided and the report is not finalized
 
 `GET /api/v1/reports/{report_id}/revisions`
 

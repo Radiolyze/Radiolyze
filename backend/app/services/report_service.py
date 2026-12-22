@@ -10,20 +10,26 @@ from __future__ import annotations
 
 import builtins
 import hashlib
+import json
 import uuid
+from collections.abc import Iterable
 
 from sqlalchemy.orm import Session
 
 from ..audit import add_audit_event
-from ..models import InferenceJob, Report, ReportRevision
+from ..models import InferenceJob, Report, ReportAddendum, ReportRevision, User
 from ..schemas import (
+    ReportAddendumRequest,
+    ReportAddendumResponse,
     ReportCreateRequest,
     ReportFinalizeRequest,
     ReportResponse,
     ReportUpdateRequest,
 )
 from ..utils.time import utc_now
-from .exceptions import ConflictError, NotFoundError
+from .exceptions import ConflictError, NotFoundError, ValidationError
+from .qa_service import QAService
+from .report_lock import is_final, load_for_write
 
 
 class ReportService:
@@ -67,7 +73,11 @@ class ReportService:
     # Serialization
     # ------------------------------------------------------------------
     @staticmethod
-    def serialize(report: Report, inference_job: InferenceJob | None = None) -> ReportResponse:
+    def serialize(
+        report: Report,
+        inference_job: InferenceJob | None = None,
+        addenda: Iterable[ReportAddendum] = (),
+    ) -> ReportResponse:
         return ReportResponse(
             id=report.id,
             study_id=report.study_id,
@@ -88,21 +98,48 @@ class ReportService:
             inference_model_version=inference_job.model_version if inference_job else None,
             inference_job_id=inference_job.id if inference_job else None,
             inference_completed_at=inference_job.completed_at if inference_job else None,
+            version=ReportService.compute_etag(report),
+            addenda=[ReportService.serialize_addendum(a) for a in addenda],
+        )
+
+    @staticmethod
+    def serialize_addendum(addendum: ReportAddendum) -> ReportAddendumResponse:
+        return ReportAddendumResponse(
+            id=addendum.id,
+            report_id=addendum.report_id,
+            text=addendum.text,
+            author_name=addendum.author_name,
+            created_at=addendum.created_at,
         )
 
     def serialize_one(self, report: Report) -> ReportResponse:
-        """Serialize a single report, loading its latest inference job."""
-        return self.serialize(report, self.get_latest_inference_job(report.id))
+        """Serialize a single report with its latest inference job and addenda."""
+        return self.serialize_many([report])[0]
 
     def serialize_many(self, reports: list[Report]) -> list[ReportResponse]:
-        """Serialize a list of reports, batch-loading their latest inference jobs."""
-        latest = self.get_latest_inference_jobs([r.id for r in reports])
-        return [self.serialize(r, latest.get(r.id)) for r in reports]
+        """Serialize a list of reports, batch-loading what belongs to them."""
+        ids = [r.id for r in reports]
+        latest = self.get_latest_inference_jobs(ids)
+        addenda = self.get_addenda(ids)
+        return [self.serialize(r, latest.get(r.id), addenda.get(r.id, ())) for r in reports]
 
     @staticmethod
     def compute_etag(report: Report) -> str:
-        """Compute an ETag from the report's updated_at timestamp."""
-        return hashlib.sha256(report.updated_at.isoformat().encode()).hexdigest()[:16]
+        """Identify the report's text, for ``If-Match`` on save and sign-off.
+
+        Hashes the content instead of ``updated_at``, which also moves for QA
+        runs, dictation and queued AI jobs. A user would otherwise be told that
+        someone else had changed a report nobody touched.
+        """
+        content = json.dumps(
+            [report.findings_text, report.impression_text, report.structured_data],
+            sort_keys=True,
+        )
+        return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+    def _check_version(self, report: Report, if_match: str | None) -> None:
+        if if_match and if_match.strip('" ') != self.compute_etag(report):
+            raise ConflictError("Report was modified by another user")
 
     # ------------------------------------------------------------------
     # Queries
@@ -129,6 +166,20 @@ class ReportService:
             .limit(limit)
             .all()
         )
+
+    def get_addenda(
+        self, report_ids: builtins.list[str]
+    ) -> dict[str, builtins.list[ReportAddendum]]:
+        """Addenda per report id, oldest first."""
+        grouped: dict[str, builtins.list[ReportAddendum]] = {}
+        if report_ids:
+            for addendum in (
+                self.db.query(ReportAddendum)
+                .filter(ReportAddendum.report_id.in_(report_ids))
+                .order_by(ReportAddendum.created_at, ReportAddendum.id)
+            ):
+                grouped.setdefault(addendum.report_id, []).append(addendum)
+        return grouped
 
     # ------------------------------------------------------------------
     # Mutations
@@ -179,14 +230,14 @@ class ReportService:
         warranted and the report's (possibly unchanged) qa_status, mirroring
         what the WebSocket route handler needs without depending on FastAPI.
         """
-        report = self.db.get(Report, report_id)
-        if not report:
-            raise NotFoundError(f"Report {report_id} not found")
-
-        if if_match:
-            current_etag = f'"{self.compute_etag(report)}"'
-            if if_match.strip('" ') != current_etag.strip('" '):
-                raise ConflictError("Report was modified by another user")
+        report = self._load_editable(report_id)
+        try:
+            self._check_version(report, if_match)
+        except ConflictError:
+            # A retry after a lost response finds its own text already saved.
+            if self._already_applied(report, payload):
+                return report, False, None
+            raise
 
         old_findings = report.findings_text
         old_impression = report.impression_text
@@ -220,6 +271,10 @@ class ReportService:
             self.db.add(revision)
 
             report.updated_at = now
+            if (old_findings, old_impression) != (report.findings_text, report.impression_text):
+                # The last verdict was about the previous text.
+                report.qa_status = "pending"
+                report.qa_warnings = []
             if payload.status is None and report.status in {"pending", "in_progress"}:
                 report.status = "draft"
 
@@ -248,28 +303,126 @@ class ReportService:
 
         return report, should_broadcast, qa_status
 
-    def finalize(self, report_id: str, payload: ReportFinalizeRequest) -> Report:
-        """Mark a report finalized, stamping approval metadata and an audit event."""
-        report = self.db.get(Report, report_id)
+    def _load_editable(self, report_id: str) -> Report:
+        """Load and lock a report whose text may still change."""
+        report = load_for_write(self.db, report_id)
         if not report:
             raise NotFoundError(f"Report {report_id} not found")
-        if report.status == "finalized":
-            raise ConflictError("Report already finalized")
+        if is_final(report):
+            raise ConflictError("Report is finalized; add an addendum instead")
+        return report
 
+    @staticmethod
+    def _already_applied(report: Report, payload: ReportUpdateRequest) -> bool:
+        return all(
+            getattr(report, field) == value
+            for field, value in payload.model_dump(
+                include={"findings_text", "impression_text", "structured_data", "status"},
+                exclude_none=True,
+            ).items()
+        )
+
+    @staticmethod
+    def _signer(user: User | None, claimed_name: str | None) -> str:
+        """The session decides who signs; a claimed name counts only without one."""
+        name = user.username if user is not None else (claimed_name or "").strip()
+        if not name:
+            raise ValidationError("A signer is required", status_code=422)
+        return name
+
+    def finalize(
+        self,
+        report_id: str,
+        payload: ReportFinalizeRequest,
+        *,
+        user: User | None = None,
+        if_match: str | None = None,
+    ) -> Report:
+        """Sign the stored text. From here on it can only gain addenda.
+
+        QA runs here on that text. A verdict from an earlier run says nothing,
+        because the client chooses what it sends to ``/qa-check``.
+        """
+        report = self._load_editable(report_id)
+        self._check_version(report, if_match)
+        signer = self._signer(user, payload.approved_by or payload.signature)
+        actor_id = user.id if user is not None else signer
+
+        qa_service = QAService(self.db)
+        qa = qa_service.check(report.findings_text, report.impression_text)
         now = utc_now()
-        approver = payload.approved_by or payload.signature
+        qa_service.record(
+            qa,
+            report=report,
+            report_id=report_id,
+            findings_text=report.findings_text,
+            impression_text=report.impression_text,
+            timestamp=now,
+        )
+        missing = [
+            label
+            for label, text in (
+                ("Findings fehlen", report.findings_text),
+                ("Impression fehlt", report.impression_text),
+            )
+            if not (text or "").strip()
+        ]
+        problems = list(dict.fromkeys([*missing, *qa.failures]))
+        if problems:
+            # Keep the verdict: it tells the user what to correct.
+            self.db.commit()
+            raise ValidationError(
+                f"Report cannot be finalized: {'; '.join(problems)}", status_code=422
+            )
+
         report.status = "finalized"
         report.approved_at = now
-        report.approved_by = approver
+        report.approved_by = signer
         report.updated_at = now
 
         add_audit_event(
             self.db,
             event_type="report_approved",
-            actor_id=approver,
+            actor_id=actor_id,
             report_id=report_id,
             study_id=report.study_id,
-            metadata={"signature": approver} if approver else None,
+            metadata={"signature": signer, "content_version": self.compute_etag(report)},
+            timestamp=now,
+            source="api",
+        )
+        self.db.commit()
+        self.db.refresh(report)
+        return report
+
+    def add_addendum(
+        self, report_id: str, payload: ReportAddendumRequest, *, user: User | None = None
+    ) -> Report:
+        """Append a signed supplement to a finalized report."""
+        report = load_for_write(self.db, report_id)
+        if not report:
+            raise NotFoundError(f"Report {report_id} not found")
+        if not is_final(report):
+            raise ConflictError("Report is not finalized; edit it instead")
+        author = self._signer(user, payload.author)
+
+        now = utc_now()
+        addendum = ReportAddendum(
+            id=str(uuid.uuid4()),
+            report_id=report_id,
+            text=payload.text,
+            author_id=user.id if user is not None else None,
+            author_name=author,
+            created_at=now,
+        )
+        self.db.add(addendum)
+        report.updated_at = now
+        add_audit_event(
+            self.db,
+            event_type="report_addendum_added",
+            actor_id=user.id if user is not None else author,
+            report_id=report_id,
+            study_id=report.study_id,
+            metadata={"addendum_id": addendum.id, "signature": author},
             timestamp=now,
             source="api",
         )

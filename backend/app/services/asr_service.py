@@ -18,10 +18,10 @@ from sqlalchemy.orm import Session
 
 from ..audit import add_audit_event
 from ..inference_clients import transcribe_audio
-from ..models import Report
 from ..utils.hashing import compute_bytes_hash
 from ..utils.time import utc_now
 from .exceptions import UpstreamError, ValidationError
+from .report_lock import is_final, load_for_write
 
 DEFAULT_MAX_AUDIO_SIZE = 25 * 1024 * 1024
 
@@ -108,8 +108,8 @@ class ASRService:
                 qa_status=None,
             )
 
-        report = self.db.get(Report, report_id)
-        if report:
+        report = load_for_write(self.db, report_id)
+        if report and not is_final(report):
             report.updated_at = timestamp
 
         add_audit_event(

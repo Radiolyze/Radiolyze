@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
-import type { QueueItem } from "@/types/radiology";
+import type { QueueItem, Report } from "@/types/radiology";
 import { useDicomWebQueue } from "@/hooks/useDicomWebQueue";
 import { useReportStatusSync } from "@/hooks/useReportStatusSync";
 import type { ReportStatusPayload } from "@/hooks/useWebSocket";
@@ -13,6 +13,8 @@ export interface UseWorkspaceQueueResult {
   wsConnected: boolean;
   /** Live status for one report, or `undefined` if none has arrived. */
   getReportStatus: (reportId: string) => ReportStatusPayload | undefined;
+  /** Put a saved report into the worklist, so that reopening it shows that text. */
+  updateReport: (report: Report) => void;
 }
 
 /**
@@ -23,7 +25,7 @@ export interface UseWorkspaceQueueResult {
  * the QA/AI status they are drawn with, so the page only ever wants the merge.
  */
 export function useWorkspaceQueue(): UseWorkspaceQueueResult {
-  const { items, isLoading, error } = useDicomWebQueue();
+  const { items, isLoading, error, updateReport } = useDicomWebQueue();
 
   // Defensive: when DICOMweb requests fail, ensure we never call .map on non-arrays.
   const queueItems = useMemo(() => (Array.isArray(items) ? items : []), [items]);
@@ -46,5 +48,6 @@ export function useWorkspaceQueue(): UseWorkspaceQueueResult {
     isLoading,
     wsConnected: isConnected,
     getReportStatus,
+    updateReport,
   };
 }

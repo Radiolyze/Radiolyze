@@ -65,10 +65,19 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 `PATCH /api/v1/reports/{report_id}`
 
 - Aktualisiert Findings/Impression/Status; Audit-Events (`findings_saved`, `report_amended`, `report_updated`)
+- `409` bei einem freigegebenen Report und wenn `If-Match` eine andere als die gespeicherte Version nennt. Die Version steht als `version` in jeder Report-Antwort; sie kennzeichnet den Text und aendert sich nicht durch QA-Laeufe oder KI-Jobs
+- `status` laesst sich hier nicht auf `finalized` oder `approved` setzen
 
 `POST /api/v1/reports/{report_id}/finalize`
 
-- Freigabe, Status `finalized`
+- Freigabe, Status `finalized`. Der Text laesst sich danach nicht mehr aendern
+- Es unterschreibt der angemeldete Benutzer. `approvedBy`/`signature` zaehlen nur bei `AUTH_REQUIRED=false`
+- Prueft den gespeicherten Text mit den QA-Regeln. `422`, wenn eine Pruefung fehlschlaegt oder Befund oder Beurteilung leer sind
+- `If-Match` mit der angezeigten Version mitsenden: dann wird genau dieser Text unterschrieben oder keiner (`409`)
+
+`POST /api/v1/reports/{report_id}/addenda`
+
+- Haengt einem freigegebenen Report einen unterschriebenen Nachtrag an (sonst `409`); liefert den Report mit allen `addenda`. Audit-Event `report_addendum_added`. PDF- und SR-Export enthalten die Nachtraege
 
 `GET /api/v1/reports/{report_id}/export-sr?format=json|dicom`
 
@@ -88,7 +97,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/qa-check`
 
-- QA-Pruefungen; Update von `qa_status` / `qa_warnings` bei gesetztem `report_id`
+- QA-Pruefungen; Update von `qa_status` / `qa_warnings` bei gesetztem `report_id`, sofern der Report nicht freigegeben ist
 
 `GET /api/v1/reports/{report_id}/revisions`
 

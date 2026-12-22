@@ -3,10 +3,11 @@ from __future__ import annotations
 import io
 import json
 import uuid
+from collections.abc import Sequence as SequenceABC
 from datetime import UTC, datetime
 from typing import Any
 
-from .models import Report
+from .models import Report, ReportAddendum
 from .utils.time import format_datetime
 
 SR_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.88.11"
@@ -45,7 +46,12 @@ def _code_item(code: str, scheme: str, meaning: str) -> Any:
     return item
 
 
-def _build_sr_dataset(report: Report) -> Any:
+def _addendum_text(addendum: ReportAddendum) -> str:
+    """The text with its signature, which the SR's single verifier cannot name."""
+    return f"{addendum.text}\n\n{addendum.author_name}, {format_datetime(addendum.created_at)}"
+
+
+def _build_sr_dataset(report: Report, addenda: SequenceABC[ReportAddendum] = ()) -> Any:
     if pydicom is None:
         raise RuntimeError("pydicom is required for binary SR export")
 
@@ -102,6 +108,14 @@ def _build_sr_dataset(report: Report) -> Any:
         impression.TextValue = report.impression_text
         root.ContentSequence.append(impression)
 
+    for addendum in addenda:
+        item = Dataset()
+        item.RelationshipType = "CONTAINS"
+        item.ValueType = "TEXT"
+        item.ConceptNameCodeSequence = Sequence([_code_item("55107-7", "LN", "Addendum Document")])
+        item.TextValue = _addendum_text(addendum)
+        root.ContentSequence.append(item)
+
     dataset.ContentSequence = Sequence([root])
 
     if report.approved_by:
@@ -112,7 +126,7 @@ def _build_sr_dataset(report: Report) -> Any:
     return dataset
 
 
-def build_sr_payload(report: Report) -> dict[str, Any]:
+def build_sr_payload(report: Report, addenda: SequenceABC[ReportAddendum] = ()) -> dict[str, Any]:
     content_date, content_time = _content_datetime()
     sr_instance_uid = _new_uid()
     sr_series_uid = _new_uid()
@@ -138,20 +152,23 @@ def build_sr_payload(report: Report) -> dict[str, Any]:
         "sections": [
             {"title": "Findings", "text": report.findings_text},
             {"title": "Impression", "text": report.impression_text},
+            *({"title": "Addendum", "text": _addendum_text(a)} for a in addenda),
         ],
     }
 
 
-def build_sr_export(report: Report, export_format: str) -> tuple[bytes, str, str]:
+def build_sr_export(
+    report: Report, export_format: str, addenda: SequenceABC[ReportAddendum] = ()
+) -> tuple[bytes, str, str]:
     normalized = export_format.lower()
     if normalized == "dicom":
-        dataset = _build_sr_dataset(report)
+        dataset = _build_sr_dataset(report, addenda)
         buffer = io.BytesIO()
         pydicom.dcmwrite(buffer, dataset, write_like_original=False)
         filename = f"report-{report.id}-sr.dcm"
         return buffer.getvalue(), filename, SR_MEDIA_TYPE_BINARY
 
-    payload = build_sr_payload(report)
+    payload = build_sr_payload(report, addenda)
     content = json.dumps(payload, ensure_ascii=True, indent=2)
     filename = f"report-{report.id}-sr.json"
     return content.encode("utf-8"), filename, SR_MEDIA_TYPE_JSON

@@ -1,6 +1,6 @@
 import i18n from "@/i18n";
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
+import { replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueueItem, Report, Series, Study } from "@/types/radiology";
 import { orthancClient } from "@/services/orthancClient";
 import { ApiError } from "@/services/apiClient";
@@ -208,6 +208,23 @@ const loadQueueItems = async (): Promise<QueueItem[]> => {
 };
 
 /**
+ * Never replace a report by an older copy of itself: a reload that started
+ * before a save finishes after it, and would bring the previous text back.
+ */
+const keepNewerReports = (previous: unknown, loaded: unknown): unknown => {
+  const known = new Map(
+    ((previous as QueueItem[] | undefined) ?? []).map(({ report }) => [report.id, report]),
+  );
+  const items = (loaded as QueueItem[]).map((item) => {
+    const existing = known.get(item.report.id);
+    const isOutdated =
+      existing && Date.parse(existing.updatedAt) > Date.parse(item.report.updatedAt);
+    return isOutdated ? { ...item, report: existing } : item;
+  });
+  return replaceEqualDeep(previous, items);
+};
+
+/**
  * The worklist: every study Orthanc knows about, paired with its report.
  *
  * Fetched through react-query so the queue is shared between the components
@@ -224,7 +241,18 @@ export function useDicomWebQueue() {
   } = useQuery({
     queryKey: DICOM_WEB_QUEUE_QUERY_KEY,
     queryFn: loadQueueItems,
+    structuralSharing: keepNewerReports,
   });
+
+  const queryClient = useQueryClient();
+  const updateReport = useCallback(
+    (report: Report) => {
+      queryClient.setQueryData<QueueItem[]>(DICOM_WEB_QUEUE_QUERY_KEY, (items) =>
+        items?.map((item) => (item.report.id === report.id ? { ...item, report } : item)),
+      );
+    },
+    [queryClient],
+  );
 
   useEffect(() => {
     if (queryError) {
@@ -236,5 +264,7 @@ export function useDicomWebQueue() {
     items: data ?? EMPTY_QUEUE,
     isLoading,
     error: isError ? i18n.t("errors:dicomweb.queueLoadFailed") : null,
+    /** Put a saved report into the cached worklist, which is opened from again. */
+    updateReport,
   };
 }

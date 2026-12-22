@@ -32,15 +32,15 @@ const report = (overrides: Partial<Report> = {}): Report =>
 function setup(initial: Report | null = report()) {
   let current = initial;
   const seen: (Report | null)[] = [];
-  const setReport = vi.fn((update) => {
-    current = typeof update === "function" ? update(current) : update;
+  const updateReport = vi.fn((id: string, update: (prev: Report) => Report) => {
+    if (current?.id !== id) return;
+    current = update(current);
     seen.push(current);
   });
 
-  const view = renderHook(() => useQaChecks({ report: current, setReport }));
+  const view = renderHook(() => useQaChecks({ report: current, updateReport }));
   return {
     view,
-    setReport,
     seen,
     get report() {
       return current;
@@ -147,5 +147,28 @@ describe("runQAChecks", () => {
   it("starts with no checks when the mock fallback is off", () => {
     const { view } = setup();
     expect(view.result.current.qaChecks).toEqual([]);
+  });
+
+  it("keeps the verdict with the report it was made for", async () => {
+    const state = setup();
+    await act(() => state.view.result.current.runQAChecks({ reportId: "other" }));
+
+    expect(state.view.result.current.qaChecks).toEqual([]);
+    expect(state.report?.qaStatus).toBe("pending");
+  });
+
+  it("does not let a slow run replace the verdict on a newer text", async () => {
+    let finishFirst!: (value: unknown) => void;
+    runChecks.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)) as never);
+    const state = setup();
+
+    await act(async () => {
+      const first = state.view.result.current.runQAChecks({ findingsText: "old" });
+      await state.view.result.current.runQAChecks({ findingsText: "new" });
+      finishFirst({ status: "fail", checks: [], failures: ["old text"], warnings: [] });
+      await first;
+    });
+
+    expect(state.report?.qaStatus).toBe("pass");
   });
 });

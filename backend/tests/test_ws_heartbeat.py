@@ -91,7 +91,12 @@ def test_real_events_still_arrive_alongside_the_heartbeat(client):
         with client.websocket_connect("/api/v1/ws") as ws:
             report_id = client.post(
                 "/api/v1/reports/create",
-                json={"study_id": "study-ws", "patient_id": "patient-ws"},
+                json={
+                    "study_id": "study-ws",
+                    "patient_id": "patient-ws",
+                    "findings_text": "Kein Infiltrat.",
+                    "impression_text": "Unauffällig.",
+                },
             ).json()["id"]
             response = client.post(
                 f"/api/v1/reports/{report_id}/finalize",

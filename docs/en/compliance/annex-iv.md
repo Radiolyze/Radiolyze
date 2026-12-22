@@ -231,7 +231,7 @@ Authentication and authorisation is implemented as follows:
 | Roles defined | `radiologist`, `admin` (extensible) | ✅ Active |
 | Role enforcement | `require_role()` dependency in `backend/app/deps.py` | ✅ Active |
 | Inference endpoints | `POST /inference/queue`, `/localize`, `/volume`, `/comparison` | ✅ Protected |
-| Report endpoints | `GET`, `PATCH /reports/*`, `POST /reports/create`, `POST /reports/*/finalize` | ✅ Protected |
+| Report endpoints | `GET`, `PATCH /reports/*`, `POST /reports/create`, `POST /reports/*/finalize`, `POST /reports/*/addenda` | ✅ Protected |
 | Annotation endpoints | All CRUD operations | ✅ Protected |
 | Audit log write | `POST /audit-log` | ✅ Protected |
 | Segmentation jobs | `POST /segmentation/jobs` | ✅ Protected |

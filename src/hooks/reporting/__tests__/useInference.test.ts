@@ -46,11 +46,11 @@ const report = (overrides: Partial<Report> = {}): Report =>
 function setup(initial: Report | null = report()) {
   let current = initial;
   const setIsLoading = vi.fn();
-  const setReport = vi.fn((update) => {
-    current = typeof update === "function" ? update(current) : update;
+  const updateReport = vi.fn((id: string, update: (prev: Report) => Report) => {
+    if (current?.id === id) current = update(current);
   });
 
-  const view = renderHook(() => useInference({ report: current, setReport, setIsLoading }));
+  const view = renderHook(() => useInference({ report: current, updateReport, setIsLoading }));
   return {
     view,
     setIsLoading,
@@ -89,12 +89,24 @@ describe("generateImpression", () => {
     );
   });
 
-  it("writes the summary to the impression, leaving findings alone", async () => {
-    const state = setup(report({ findingsText: "typed by the radiologist" }));
-    await act(() => state.view.result.current.generateImpression("typed by the radiologist"));
+  it("leaves both texts alone: the summary is a suggestion", async () => {
+    const before = report({ findingsText: "typed", impressionText: "typed too" });
+    const state = setup(before);
+    await act(() => state.view.result.current.generateImpression("typed"));
 
-    expect(state.report?.impressionText).toBe("AI summary");
-    expect(state.report?.findingsText).toBe("typed by the radiologist");
+    expect(state.report).toMatchObject({
+      findingsText: "typed",
+      impressionText: "typed too",
+      status: before.status,
+      updatedAt: before.updatedAt,
+    });
+  });
+
+  it("leaves the report alone when the job was for another one", async () => {
+    const state = setup();
+    await act(() => state.view.result.current.generateImpression("f", { reportId: "rep-2" }));
+
+    expect(state.report).toEqual(report());
   });
 
   it("records the inference metadata on the report", async () => {
@@ -105,20 +117,6 @@ describe("generateImpression", () => {
     expect(state.report?.inferenceSummary).toBe("AI summary");
     expect(state.report?.inferenceConfidence).toBe(0.91);
     expect(state.report?.inferenceModelVersion).toBe("medgemma-1");
-  });
-
-  it("promotes a pending report to draft", async () => {
-    const state = setup(report({ status: "pending" }));
-    await act(() => state.view.result.current.generateImpression("f"));
-
-    expect(state.report?.status).toBe("draft");
-  });
-
-  it("leaves an already-finalized report's status alone", async () => {
-    const state = setup(report({ status: "finalized" }));
-    await act(() => state.view.result.current.generateImpression("f"));
-
-    expect(state.report?.status).toBe("finalized");
   });
 
   it("reports status transitions to the caller", async () => {
@@ -152,7 +150,7 @@ describe("generateImpression", () => {
       reportId: "rep-1",
       findingsText: "f",
     });
-    expect(state.report?.impressionText).toBe("fallback impression");
+    expect(state.report?.inferenceSummary).toBe("fallback impression");
   });
 
   it("does not mask a 4xx — that is a bug or bad input, not a blip", async () => {
@@ -263,16 +261,15 @@ describe("analyzeImages", () => {
     expect(queueInference).toHaveBeenCalledWith(expect.objectContaining({ findingsText: "" }));
   });
 
-  it("writes the summary to both findings and impression", async () => {
-    const state = setup(report({ findingsText: "will be replaced" }));
+  it("suggests the summary for both findings and impression", async () => {
+    const state = setup(report({ findingsText: "typed" }));
     let result!: { findings: string; impression: string };
     await act(async () => {
       result = await state.view.result.current.analyzeImages();
     });
 
     expect(result).toEqual({ findings: "AI summary", impression: "AI summary" });
-    expect(state.report?.findingsText).toBe("AI summary");
-    expect(state.report?.impressionText).toBe("AI summary");
+    expect(state.report?.findingsText).toBe("typed");
   });
 
   it("has no impression-service fallback — a text path cannot read images", async () => {
