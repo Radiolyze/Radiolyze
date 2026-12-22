@@ -69,6 +69,10 @@ sperrt die Zeile (`SELECT … FOR UPDATE`). Danach wird `is_final` gefragt. Neue
 Code muss es genauso machen und die Zeile vor `add_audit_event` sperren, das
 selbst eine Sperre haelt; umgekehrt droht ein Deadlock.
 
+`report_views` haelt fest, welche Fassung des Textes jeder Benutzer zuletzt offen
+hatte. `finalize` lehnt eine Fassung ab, die der Unterzeichner nicht offen hatte.
+Das belegt, dass der Text auf dem Bildschirm stand, nicht dass er gelesen wurde.
+
 Korrekturen stehen in `report_addenda`. KI-Ergebnisse bleiben in
 `inference_jobs` und werden als Vorschlag angezeigt; der Text kommt in den
 Report, wenn ein Mensch ihn speichert.

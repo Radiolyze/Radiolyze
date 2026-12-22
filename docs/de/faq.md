@@ -20,7 +20,7 @@ Nein. Die tägliche Nutzung (Studien öffnen, Findings diktieren, KI-Vorschläge
 
 **Wie starte ich die Befundung einer Studie?**
 
-Klicken Sie in der linken Sidebar auf eine Studie aus der Arbeitsliste. Der DICOM-Viewer lädt die Bilder in der Mitte. Öffnen Sie das Findings-Panel rechts, starten Sie das Sprachdiktat oder tippen Sie Ihre Findings, klicken Sie dann auf „Impression generieren", um einen KI-Entwurf zu erhalten. Entwurf prüfen, ggf. bearbeiten, und „Freigeben" klicken.
+Klicken Sie in der linken Sidebar auf eine Studie aus der Arbeitsliste. Der DICOM-Viewer lädt die Bilder in der Mitte. Öffnen Sie das Findings-Panel rechts, starten Sie das Sprachdiktat oder tippen Sie Ihre Findings, klicken Sie dann auf „Generieren", um einen KI-Entwurf zu erhalten. Entwurf prüfen, ggf. bearbeiten, und „Freigeben" klicken.
 
 Vollständige Anleitung: [Fast-Reporting-Workflow](workflows/fast-report.md)
 

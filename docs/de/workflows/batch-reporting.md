@@ -46,9 +46,9 @@ Nach Priorität oder Wartezeit sortieren, um dringendste Fälle zuerst abzuarbei
 
 ### 2. Studie öffnen
 
-Studienzeile anklicken. DICOM-Viewer und Befundungs-Panels laden.
+In der Zeile auf **Öffnen** klicken. DICOM-Viewer und Befundungs-Panels laden.
 
-Im Batch-Modus versucht das System, vor dem Öffnen eine KI-Impression vorab zu generieren. Falls abgeschlossen, liegt der Impressionsentwurf bereits bereit.
+Die KI läuft nicht vorab. Starten Sie sie im Workspace, wenn Sie einen Entwurf möchten.
 
 ---
 
@@ -70,7 +70,7 @@ Für Routine-Normalstudien kann dieser Schritt unter 2 Minuten dauern.
 
 ### 4. Freigeben
 
-`Ctrl + Enter` drücken, Freigabe-Dialog bestätigen. Das System lädt automatisch die **nächste Studie** aus der Warteschlange.
+`Ctrl + Enter` drücken, Freigabe-Dialog bestätigen. Danach die nächste Studie in der Arbeitsliste wählen.
 
 ---
 
@@ -84,7 +84,7 @@ Studien sequenziell abarbeiten. Das Warteschlangen-Dashboard aktualisiert sich i
 |---|---|
 | Mikrofon ein/aus | `Ctrl + M` |
 | Entwurf speichern | `Ctrl + S` |
-| Freigeben und weiter | `Ctrl + Enter` |
+| Freigeben | `Ctrl + Enter` |
 
 ---
 
@@ -93,9 +93,8 @@ Studien sequenziell abarbeiten. Das Warteschlangen-Dashboard aktualisiert sich i
 Vom Batch-Dashboard (nicht vom Befundungs-Workspace) aus:
 
 - **Mehrere Studien auswählen** — Checkbox links jeder Zeile
-- **Massenzuweisung** — Gruppe von Studien einem Radiologen zuweisen
-- **Massenpriorisierung** — Priorität für eine Gruppe ändern
-- **Warteschlange exportieren** — aktuelle Warteschlange als CSV herunterladen
+- **Freigeben** — unterschreibt die ausgewählten Entwürfe, die die QA bestanden haben und die Sie in der aktuellen Fassung geöffnet haben. Der Dialog listet sie auf; die übrigen bleiben außen vor und sind mit „Noch nicht geöffnet" markiert
+- **Exportieren** — lädt die ausgewählten Berichte als DICOM SR herunter
 
 ---
 

@@ -41,6 +41,7 @@ Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
   "inference_job_id": "job-123",
   "inference_completed_at": "2026-01-20T10:12:00Z",
   "version": "9f2c4b7e1a0d3c58",
+  "viewed_version": "9f2c4b7e1a0d3c58",
   "addenda": [
     {
       "id": "a-1",
@@ -112,6 +113,7 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
     "inference_job_id": "job-123",
     "inference_completed_at": "2026-01-20T10:12:00Z",
     "version": "9f2c4b7e1a0d3c58",
+    "viewed_version": null,
     "addenda": []
   }
 ]

@@ -69,6 +69,10 @@ through `load_for_write` in `app/services/report_lock.py`, which locks the row
 same, and take the row lock before `add_audit_event`, which holds a lock of its
 own; the other order can deadlock.
 
+`report_views` holds the version of the text each user had open last. `finalize`
+refuses a version the signer did not have open. That proves the text was on
+their screen, not that they read it.
+
 Corrections go into `report_addenda`. AI results stay on `inference_jobs` and are
 shown as suggestions; the text enters the report when a person saves it.
 

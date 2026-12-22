@@ -54,6 +54,15 @@ for the full history.
   not as "Batch".
 - **Changed:** AI text is a suggestion until someone saves it. The worker used to
   write it into the report by itself, over text typed in the meantime.
+- **Changed:** a user can sign only a report they have opened in its current
+  version, in bulk and one by one. The backend checks it, so API clients have to
+  call `POST /reports/{id}/views` first. Needs the migration `0007_report_views`.
+  Bulk approval lists the reports and the signer, and no longer includes
+  selected reports that a filter hides.
+- **Changed:** the AI no longer starts by itself when the impression is empty, and
+  its result only fills empty fields. Where text exists, the AI Analysis section
+  offers to append the suggestion or to replace the text, with undo. The unused
+  "Auto-generate impression" setting is gone.
 - Saving stores the impression as well. Its "Save" button only closed the editor,
   and saving the findings discarded the edited impression, so corrections were
   never stored and the uncorrected text was signed.

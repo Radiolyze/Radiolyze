@@ -40,7 +40,7 @@ For infrastructure problems, contact your IT administrator.
 
 ## AI Does Not Generate an Impression
 
-**Problem:** Clicking "Generate Impression" produces no output, or an error message appears.
+**Problem:** Clicking "Generate" produces no output, or an error message appears.
 
 | Message | Likely cause |
 |---|---|

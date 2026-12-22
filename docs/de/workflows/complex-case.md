@@ -106,7 +106,7 @@ Findings sollten enthalten:
 
 ### 7. KI-Impression anfordern
 
-**„Impression generieren"** klicken. Bei komplexen Fällen ist der KI-Entwurf ein Ausgangspunkt.
+**„Generieren"** klicken. Bei komplexen Fällen ist der KI-Entwurf ein Ausgangspunkt.
 
 **Entwurf immer bearbeiten um:**
 - Primärdiagnose zu bestätigen oder korrigieren

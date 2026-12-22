@@ -74,6 +74,11 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 - Es unterschreibt der angemeldete Benutzer. `approvedBy`/`signature` zaehlen nur bei `AUTH_REQUIRED=false`
 - Prueft den gespeicherten Text mit den QA-Regeln. `422`, wenn eine Pruefung fehlschlaegt oder Befund oder Beurteilung leer sind
 - `If-Match` mit der angezeigten Version mitsenden: dann wird genau dieser Text unterschrieben oder keiner (`409`)
+- `409` auch, wenn der angemeldete Benutzer diese Version nicht geoeffnet hatte (siehe `views`). Entfaellt bei `AUTH_REQUIRED=false`
+
+`POST /api/v1/reports/{report_id}/views`
+
+- `{"version": "..."}`: Der angemeldete Benutzer hat diese Version auf dem Bildschirm. Senden, wenn der ganze Text angezeigt wird, nicht beim Laden einer Liste. Eine veraltete Version wird ignoriert. Jede Report-Antwort nennt die letzte als `viewed_version`; wer darauf aufbauend speichert, behaelt sie
 
 `POST /api/v1/reports/{report_id}/addenda`
 

@@ -117,7 +117,7 @@ Structure findings to:
 
 ### 7. Request AI Impression
 
-Click **"Generate Impression"** in the Impression panel.
+Click **"Generate"** in the Impression panel.
 
 For complex cases, the AI draft is a starting point. It typically:
 - Summarises the key findings you dictated

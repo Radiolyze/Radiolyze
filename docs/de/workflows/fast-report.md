@@ -71,7 +71,7 @@ Diktat mit `Ctrl + M` stoppen. Transkription prüfen und korrigieren.
 
 ### 4. KI-Impression generieren
 
-**„Impression generieren"** im Impression-Panel klicken.
+**„Generieren"** im Impression-Panel klicken.
 
 10–30 Sekunden warten. Der KI-Entwurf erscheint im Impression-Textfeld.
 

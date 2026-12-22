@@ -40,7 +40,7 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 
 ## KI generiert keine Impression
 
-**Problem:** Klick auf „Impression generieren" liefert keine Ausgabe oder eine Fehlermeldung.
+**Problem:** Klick auf „Generieren" liefert keine Ausgabe oder eine Fehlermeldung.
 
 | Meldung | Wahrscheinliche Ursache |
 |---|---|

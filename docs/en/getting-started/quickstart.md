@@ -72,7 +72,7 @@ The sidebar on the left shows a worklist of loaded studies. Click any study to o
 1. **Open a chest X-ray** from the worklist — the DICOM viewer loads in the centre panel.
 2. **Use windowing presets** — click the window/level presets in the viewer toolbar.
 3. **Try the Findings panel** on the right — type or dictate findings (ASR requires MedASR/Whisper overlay, see below).
-4. **Request AI impression** — click "Generate Impression" to see an AI draft (requires GPU overlay, otherwise a mock response is returned).
+4. **Request AI impression** — click "Generate" to see an AI draft (requires GPU overlay, otherwise a mock response is returned).
 5. **Check QA status** — the QA panel shows automated quality checks on your report.
 6. **Approve the report** — click "Approve" in the impression panel to complete the workflow.
 

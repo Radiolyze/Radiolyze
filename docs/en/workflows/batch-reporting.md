@@ -46,9 +46,9 @@ Sort by priority or waiting time to work through the most urgent cases first.
 
 ### 2. Open a Study
 
-Click a study row to open it in the report workspace. The DICOM viewer and reporting panels load.
+Click **Open** in the row to go to the report workspace. The DICOM viewer and reporting panels load.
 
-In batch mode, the system attempts to pre-generate an AI impression before you open the study. If pre-generation is complete, the impression draft is already waiting.
+The AI does not run in advance. Start it in the workspace if you want a draft.
 
 ---
 
@@ -61,7 +61,7 @@ Efficiently review the AI draft:
 3. **Correct if needed** — edit the impression text directly.
 4. **Check QA** — resolve any warnings.
 
-For routine normal studies, this step can take under 2 minutes with a pre-generated AI draft.
+For routine normal studies, this step can take under 2 minutes.
 
 !!! warning "Speed does not reduce responsibility"
     Even in batch mode, every report must be reviewed. Do not approve a report you have not read. The AI draft can be wrong.
@@ -72,7 +72,7 @@ For routine normal studies, this step can take under 2 minutes with a pre-genera
 
 Press `Ctrl + Enter` to open the approval dialog, then confirm.
 
-The system automatically loads the **next study** from the queue.
+Then choose the next study in the worklist.
 
 ---
 
@@ -86,7 +86,7 @@ Work through studies sequentially. The queue dashboard updates in real time as s
 |---|---|
 | Toggle microphone | `Ctrl + M` |
 | Save draft | `Ctrl + S` |
-| Approve and advance | `Ctrl + Enter` |
+| Approve | `Ctrl + Enter` |
 
 ---
 
@@ -95,9 +95,8 @@ Work through studies sequentially. The queue dashboard updates in real time as s
 From the batch dashboard (not the report workspace), you can:
 
 - **Select multiple studies** — checkbox at the left of each row
-- **Bulk assign** — assign a set of studies to a radiologist
-- **Bulk prioritise** — change priority for a group
-- **Export queue** — download the current queue as CSV for scheduling
+- **Approve** — signs the selected drafts that passed QA and that you have opened in their current version. The dialog lists them; the others are left out and marked "Not opened yet"
+- **Export** — downloads the selected reports as DICOM SR
 
 ---
 

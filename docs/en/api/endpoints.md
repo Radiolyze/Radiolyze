@@ -74,6 +74,11 @@ Every route except the health check, login and logout needs a session. Auth beha
 - The logged-in user signs. `approvedBy`/`signature` only count with `AUTH_REQUIRED=false`
 - Runs the QA checks on the saved text. `422` if a check fails or findings or impression are empty
 - Send `If-Match` with the version you showed the user, so that they sign that text or nothing (`409`)
+- `409` as well if the logged-in user has not opened this version (see `views`). Not checked with `AUTH_REQUIRED=false`
+
+`POST /api/v1/reports/{report_id}/views`
+
+- `{"version": "..."}`: the logged-in user has this version on screen. Send it when the full text is displayed, not when a list is loaded. An outdated version is ignored. Every report response carries the last one as `viewed_version`; saving a change on top of it moves it along
 
 `POST /api/v1/reports/{report_id}/addenda`
 
