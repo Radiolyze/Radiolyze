@@ -29,10 +29,12 @@ export function useAudioInput(): UseAudioInputReturn {
   }, [status]);
 
   const stop = useCallback(async () => {
-    if (!mediaRecorderRef.current || status !== "recording") return null;
+    // Asks the recorder, not `status`: the caller may still hold the `stop` of
+    // the render before the recording began.
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state !== "recording") return null;
 
     setStatus("processing");
-    const recorder = mediaRecorderRef.current;
 
     const blob = await new Promise<Blob>((resolve) => {
       recorder.onstop = () => {
@@ -46,7 +48,7 @@ export function useAudioInput(): UseAudioInputReturn {
     mediaRecorderRef.current = null;
     setStatus("idle");
     return blob;
-  }, [status]);
+  }, []);
 
   return { status, start, stop };
 }

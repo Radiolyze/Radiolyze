@@ -7,6 +7,10 @@ const SR_EXPORT_ENDPOINT = import.meta.env.VITE_SR_EXPORT_URL ?? "/api/v1/report
 
 const buildUrl = (path: string) => new URL(path, API_BASE_URL || window.location.origin).toString();
 
+/** Have the backend refuse the write (409) if the saved text is not this version. */
+const ifMatch = (version?: string) =>
+  version ? { headers: { "If-Match": `"${version}"` } } : undefined;
+
 const getFileNameFromDisposition = (value: string | null) => {
   if (!value) return null;
   const match = value.match(/filename="?([^";]+)"?/i);
@@ -21,8 +25,19 @@ export interface SrExportResult {
   contentType: string;
 }
 
+export interface ReportAddendumResponsePayload {
+  id: string;
+  report_id: string;
+  text: string;
+  author_name: string;
+  created_at: string;
+}
+
 export interface ReportResponsePayload {
   id: string;
+  /** Hash of the report's text; send it back as `If-Match`. */
+  version?: string;
+  addenda?: ReportAddendumResponsePayload[];
   study_id: string;
   patient_id: string;
   status: string;
@@ -117,22 +132,50 @@ export const reportClient = {
       impression_text: payload.impressionText,
     });
   },
-  async finalizeReport(reportId: string, signature?: string): Promise<ReportResponsePayload> {
-    return apiClient.post<ReportResponsePayload>(`${REPORTS_ENDPOINT}/${reportId}/finalize`, {
-      approvedBy: signature,
-      signature,
+  /**
+   * Sign the saved report. The backend takes the signer from the session;
+   * `signature` only counts where there is none.
+   */
+  async finalizeReport(
+    reportId: string,
+    signature?: string,
+    version?: string,
+  ): Promise<ReportResponsePayload> {
+    return apiClient.post<ReportResponsePayload>(
+      `${REPORTS_ENDPOINT}/${reportId}/finalize`,
+      {
+        approvedBy: signature,
+        signature,
+      },
+      ifMatch(version),
+    );
+  },
+  /** Supplement a finalized report. Answers with the report and all its addenda. */
+  async addAddendum(
+    reportId: string,
+    text: string,
+    author?: string,
+  ): Promise<ReportResponsePayload> {
+    return apiClient.post<ReportResponsePayload>(`${REPORTS_ENDPOINT}/${reportId}/addenda`, {
+      text,
+      author,
     });
   },
   async updateReport(
     reportId: string,
     payload: ReportUpdatePayload,
+    version?: string,
   ): Promise<ReportResponsePayload> {
-    return apiClient.patch<ReportResponsePayload>(`${REPORTS_ENDPOINT}/${reportId}`, {
-      findings_text: payload.findingsText,
-      impression_text: payload.impressionText,
-      status: payload.status,
-      actorId: payload.actorId,
-    });
+    return apiClient.patch<ReportResponsePayload>(
+      `${REPORTS_ENDPOINT}/${reportId}`,
+      {
+        findings_text: payload.findingsText,
+        impression_text: payload.impressionText,
+        status: payload.status,
+        actorId: payload.actorId,
+      },
+      ifMatch(version),
+    );
   },
   async exportStructuredReport(
     reportId: string,

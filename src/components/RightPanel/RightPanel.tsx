@@ -3,18 +3,32 @@ import { useTranslation } from "react-i18next";
 import { FindingsPanel } from "./FindingsPanel";
 import { ImpressionPanel } from "./ImpressionPanel";
 import { QAChecklist } from "./QAChecklist";
+import { AddendumPanel } from "./AddendumPanel";
+import { DraftNotice } from "./DraftNotice";
 import { TemplatesPanel } from "./TemplatesPanel";
 import { GuidelinesPanel } from "./GuidelinesPanel";
 import { ReportDiffPanel } from "./ReportDiffPanel";
+import type { ReportTexts } from "@/hooks/reporting/useReportStore";
+import { isFinalStatus } from "@/lib/reportStatus";
 import type { AutoSaveStatus } from "@/hooks/useAutoSave";
 import type { ImageRef, Report, QACheck, ReportTemplate } from "@/types/radiology";
 
 interface RightPanelProps {
   report: Report;
+  /** Whose report this is; shown before signing. */
+  reportSubject?: string;
   /** ASR input language (BCP-47), e.g. from user preferences. */
   asrLanguage?: string;
+  /** The text on screen. */
   findings: string;
   impression: string;
+  /** The part of it that is not saved. */
+  unsaved?: Partial<ReportTexts>;
+  /** The saved text is no longer the one the user started from. */
+  hasConflict?: boolean;
+  /** Set while there is no report to edit; a signed one is read-only by itself. */
+  isReadOnly?: boolean;
+  isSaving?: boolean;
   qaChecks: QACheck[];
   isGeneratingImpression: boolean;
   isAnalyzingImages?: boolean;
@@ -24,7 +38,12 @@ interface RightPanelProps {
   onGenerateImpression: () => Promise<void>;
   onAnalyzeImages?: () => Promise<void>;
   onApprove: (signature?: string) => void;
-  onSaveFindings?: () => void;
+  /** Resolves to whether the text is saved now. */
+  onSave?: () => Promise<boolean>;
+  onKeepDraft?: () => void;
+  onDiscardDraft?: () => void;
+  onDictated?: (reportId: string, text: string) => void;
+  onAddAddendum?: (text: string, author?: string) => Promise<boolean>;
   onAsrStatusChange?: (status: "idle" | "listening" | "processing", confidence: number) => void;
   onExportSr?: (format: "json" | "dicom") => void;
   onEvidenceSelect?: (ref: ImageRef) => void;
@@ -43,11 +62,18 @@ const AUTO_SAVE_COLORS: Record<AutoSaveStatus, string> = {
   error: "text-destructive",
 };
 
+const NOTHING_UNSAVED: Partial<ReportTexts> = {};
+
 export function RightPanel({
   report,
+  reportSubject,
   asrLanguage,
   findings,
   impression,
+  unsaved = NOTHING_UNSAVED,
+  hasConflict = false,
+  isReadOnly = false,
+  isSaving = false,
   qaChecks,
   isGeneratingImpression,
   isAnalyzingImages,
@@ -57,7 +83,11 @@ export function RightPanel({
   onGenerateImpression,
   onAnalyzeImages,
   onApprove,
-  onSaveFindings,
+  onSave,
+  onKeepDraft,
+  onDiscardDraft,
+  onDictated,
+  onAddAddendum,
   onAsrStatusChange,
   onExportSr,
   onEvidenceSelect,
@@ -65,6 +95,11 @@ export function RightPanel({
   onUseAllFramesChange,
 }: RightPanelProps) {
   const { t } = useTranslation("common");
+  const isFinal = isFinalStatus(report.status);
+  const isLocked = isReadOnly || isFinal;
+  // What was signed is what is saved, whatever a draft here still says.
+  const shownFindings = isFinal ? report.findingsText : findings;
+  const shownImpression = isFinal ? report.impressionText : impression;
   const handleApplyTemplate = useCallback(
     (template: ReportTemplate) => {
       const templateText = template.sections.map((section) => `${section}:\n`).join("\n");
@@ -81,12 +116,23 @@ export function RightPanel({
           {t(`autoSave.${autoSaveStatus}`)}
         </div>
       )}
+      <DraftNotice
+        unsaved={unsaved}
+        saved={{ findings: report.findingsText, impression: report.impressionText }}
+        isFinal={isFinal}
+        hasConflict={hasConflict}
+        onKeep={() => onKeepDraft?.()}
+        onDiscard={() => onDiscardDraft?.()}
+      />
       <FindingsPanel
         reportId={report.id}
         asrLanguage={asrLanguage}
-        findings={findings}
+        findings={shownFindings}
         onFindingsChange={onFindingsChange}
-        onSave={onSaveFindings}
+        isReadOnly={isLocked}
+        isSaving={isSaving}
+        onDictated={onDictated}
+        onSave={onSave}
         onAsrStatusChange={onAsrStatusChange}
         onAnalyzeImages={onAnalyzeImages}
         isAnalyzing={isAnalyzingImages}
@@ -94,8 +140,10 @@ export function RightPanel({
 
       <div className="flex-1 overflow-y-auto">
         <ImpressionPanel
-          impression={impression}
-          findings={findings}
+          reportId={report.id}
+          reportSubject={reportSubject}
+          impression={shownImpression}
+          findings={shownFindings}
           qaStatus={report.qaStatus}
           qaWarnings={report.qaWarnings}
           reportStatus={report.status}
@@ -116,21 +164,34 @@ export function RightPanel({
           onImpressionChange={onImpressionChange}
           onGenerateImpression={onGenerateImpression}
           onApprove={onApprove}
+          onSave={onSave}
+          hasUnsavedChanges={Object.keys(unsaved).length > 0}
+          isSaving={isSaving}
           onExportSr={onExportSr}
           isGenerating={isGeneratingImpression}
         />
 
         <QAChecklist checks={qaChecks} isLoading={report.qaStatus === "checking"} />
 
-        <TemplatesPanel onApplyTemplate={handleApplyTemplate} />
+        {onAddAddendum && (
+          <AddendumPanel
+            reportId={report.id}
+            addenda={report.addenda ?? []}
+            isFinal={isFinal}
+            isSaving={isSaving}
+            onAdd={onAddAddendum}
+          />
+        )}
+
+        {!isLocked && <TemplatesPanel onApplyTemplate={handleApplyTemplate} />}
 
         <GuidelinesPanel />
 
         <ReportDiffPanel
           patientId={report.patientId}
           currentReportId={report.id}
-          currentFindings={findings}
-          currentImpression={impression}
+          currentFindings={shownFindings}
+          currentImpression={shownImpression}
         />
       </div>
     </div>

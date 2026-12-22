@@ -10,6 +10,8 @@ import type { ReportStatus, QAStatus } from "@/types/radiology";
 
 export interface BatchReport {
   id: string;
+  /** The text as listed; approving signs this version or nothing. */
+  version?: string;
   patientName: string;
   mrn: string;
   accessionNumber: string;
@@ -70,6 +72,7 @@ export function useBatchReports() {
 
       return {
         id: report.id,
+        version: report.version,
         patientName: study?.patientName ?? `Report ${report.id.slice(0, 8)}...`,
         mrn: study?.mrn ?? report.patientId,
         accessionNumber: study?.accessionNumber ?? fallbackAccession,

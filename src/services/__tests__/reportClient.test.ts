@@ -93,21 +93,47 @@ describe("report endpoints", () => {
       actorId: "u-1",
     });
 
-    expect(patch).toHaveBeenCalledWith("/api/v1/reports/r-1", {
-      findings_text: "new findings",
-      impression_text: undefined,
-      status: "in_progress",
-      actorId: "u-1",
+    expect(patch).toHaveBeenCalledWith(
+      "/api/v1/reports/r-1",
+      {
+        findings_text: "new findings",
+        impression_text: undefined,
+        status: "in_progress",
+        actorId: "u-1",
+      },
+      undefined,
+    );
+  });
+
+  it("names the version a save or sign-off is based on", async () => {
+    patch.mockResolvedValue({ id: "r-1" });
+    post.mockResolvedValue({ id: "r-1" });
+    const ifMatch = { headers: { "If-Match": '"v1"' } };
+
+    await reportClient.updateReport("r-1", { impressionText: "new" }, "v1");
+    expect(patch).toHaveBeenCalledWith("/api/v1/reports/r-1", expect.anything(), ifMatch);
+
+    await reportClient.finalizeReport("r-1", "Dr. Who", "v1");
+    expect(post).toHaveBeenCalledWith("/api/v1/reports/r-1/finalize", expect.anything(), ifMatch);
+  });
+
+  it("posts an addendum to the report it supplements", async () => {
+    post.mockResolvedValue({ id: "r-1" });
+    await reportClient.addAddendum("r-1", "Links, nicht rechts.", "Dr. Who");
+    expect(post).toHaveBeenCalledWith("/api/v1/reports/r-1/addenda", {
+      text: "Links, nicht rechts.",
+      author: "Dr. Who",
     });
   });
 
   it("sends the signature on both fields the finalize endpoint accepts", async () => {
     post.mockResolvedValue({ id: "r-1" });
     await reportClient.finalizeReport("r-1", "Dr. Who");
-    expect(post).toHaveBeenCalledWith("/api/v1/reports/r-1/finalize", {
-      approvedBy: "Dr. Who",
-      signature: "Dr. Who",
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/reports/r-1/finalize",
+      { approvedBy: "Dr. Who", signature: "Dr. Who" },
+      undefined,
+    );
   });
 
   it("defaults the by-patient limit to 20", async () => {

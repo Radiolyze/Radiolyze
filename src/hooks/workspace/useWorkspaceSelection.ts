@@ -5,7 +5,7 @@ interface UseWorkspaceSelectionOptions {
   queueItems: QueueItem[];
   /**
    * Called when a different item is opened, to load its report. Not called when
-   * the open item is merely refreshed: loading replaces the unsaved draft.
+   * the open item is merely refreshed.
    */
   onSelectItem: (item: QueueItem) => void;
 }

@@ -1,21 +1,20 @@
 import i18n from "@/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import type { AIStatus, ImageRef, Report } from "@/types/radiology";
 import type { AnalyzeImagesResult, GenerateImpressionOptions } from "@/hooks/useReport";
 import type { QaCheckInput, QaCheckOutcome } from "@/hooks/reporting/useQaChecks";
+import type { ReportStore, ReportTexts } from "@/hooks/reporting/useReportStore";
 import { inferenceClient } from "@/services/inferenceClient";
 import { extractInferenceFindings, pollInferenceResult } from "@/hooks/reporting/inferenceHelpers";
 import { logger } from "@/lib/logger";
+import { isFinalStatus } from "@/lib/reportStatus";
 
 interface UseWorkspaceInferenceOptions {
   report: Report | null;
-  setReport: React.Dispatch<React.SetStateAction<Report | null>>;
+  store: Pick<ReportStore, "editText" | "getOpenId" | "getReport" | "getTexts" | "updateReport">;
   /** Study the loaded images belong to; frame analysis is refused without it. */
   studyId?: string;
-  findings: string;
-  setFindings: (text: string) => void;
-  setImpression: (text: string) => void;
   imageRefs: ImageRef[];
   priorImageRefs: ImageRef[];
   includeAllFrames: boolean;
@@ -47,14 +46,15 @@ export interface UseWorkspaceInferenceResult {
  * a job started elsewhere still shows up here. A local status wins once set,
  * except that a live `error` always wins: a failure the backend knows about is
  * not something a stale local `idle` should hide.
+ *
+ * A job runs for seconds to minutes, and the user keeps working meanwhile. Its
+ * status and result therefore stay with the report it was started for, and it
+ * never replaces text that was edited while it ran.
  */
 export function useWorkspaceInference({
   report,
-  setReport,
+  store,
   studyId,
-  findings,
-  setFindings,
-  setImpression,
   imageRefs,
   priorImageRefs,
   includeAllFrames,
@@ -63,11 +63,16 @@ export function useWorkspaceInference({
   runQAChecks,
   liveAiStatus,
 }: UseWorkspaceInferenceOptions): UseWorkspaceInferenceResult {
-  const [localAiStatus, setLocalAiStatus] = useState<AIStatus>("idle");
-  const [isAnalyzingImages, setIsAnalyzingImages] = useState(false);
-  const [isAnalyzingFrame, setIsAnalyzingFrame] = useState(false);
+  const { editText, getOpenId, getReport, getTexts, updateReport } = store;
+  const [statusByReport, setStatusByReport] = useState<Record<string, AIStatus>>({});
+  const [imageJobs, setImageJobs] = useState<Record<string, boolean>>({});
+  const [frameJobs, setFrameJobs] = useState<Record<string, boolean>>({});
 
   const reportId = report?.id;
+  const isFinal = isFinalStatus(report?.status);
+  const localAiStatus = (reportId && statusByReport[reportId]) || "idle";
+  const isAnalyzingImages = Boolean(reportId && imageJobs[reportId]);
+  const isAnalyzingFrame = Boolean(reportId && frameJobs[reportId]);
 
   const aiStatus: AIStatus =
     liveAiStatus === "error"
@@ -78,84 +83,115 @@ export function useWorkspaceInference({
 
   const isGenerating = aiStatus === "queued" || aiStatus === "processing";
 
-  useEffect(() => {
-    setLocalAiStatus("idle");
-  }, [reportId]);
+  const setStatus = useCallback(
+    (id: string, status: AIStatus) => setStatusByReport((prev) => ({ ...prev, [id]: status })),
+    [],
+  );
+
+  /**
+   * Put a suggestion into the draft of the report it was made for, then check
+   * the text that results.
+   */
+  const applySuggestion = useCallback(
+    async (id: string, suggestion: Partial<ReportTexts>, textsAtStart: ReportTexts) => {
+      if (isFinalStatus(getReport(id)?.status)) return;
+
+      const texts = getTexts(id);
+      let isKept = false;
+      for (const field of ["findings", "impression"] as const) {
+        const text = suggestion[field];
+        if (text === undefined) continue;
+        if (texts[field] === textsAtStart[field]) editText(id, field, text);
+        else isKept = true;
+      }
+      if (isKept) toast.info(i18n.t("report:toast.suggestionNotInserted"));
+      if (getOpenId() !== id) toast.info(i18n.t("report:toast.suggestionForOtherReport"));
+
+      const checked = getTexts(id);
+      await runQAChecks({
+        reportId: id,
+        findingsText: checked.findings,
+        impressionText: checked.impression,
+      });
+    },
+    [editText, getOpenId, getReport, getTexts, runQAChecks],
+  );
 
   const handleGenerateImpression = useCallback(async () => {
-    if (!findings?.trim() || isGenerating) return;
+    if (!reportId || isFinal || isGenerating) return;
+    const texts = getTexts(reportId);
+    if (!texts.findings.trim()) return;
 
     try {
-      const result = await generateImpression(findings, {
-        onStatus: setLocalAiStatus,
+      const impression = await generateImpression(texts.findings, {
+        reportId,
+        studyId,
+        onStatus: (status) => setStatus(reportId, status),
         imageRefs,
         priorImageRefs,
         includeAllFrames,
       });
-      setImpression(result);
-      await runQAChecks({
-        reportId,
-        findingsText: findings,
-        impressionText: result,
-      });
+      await applySuggestion(reportId, { impression }, texts);
     } catch (error) {
       logger.warn("Failed to generate impression", error);
-      setLocalAiStatus("error");
+      setStatus(reportId, "error");
       toast.error(i18n.t("errors:report.generateFailed"));
     }
   }, [
-    findings,
+    applySuggestion,
     generateImpression,
+    getTexts,
     imageRefs,
+    includeAllFrames,
+    isFinal,
     isGenerating,
     priorImageRefs,
     reportId,
-    runQAChecks,
-    setImpression,
-    includeAllFrames,
+    setStatus,
+    studyId,
   ]);
 
   const handleAnalyzeImages = useCallback(async () => {
-    if (isGenerating || isAnalyzingImages) return;
+    if (!reportId || isFinal || isGenerating || isAnalyzingImages) return;
     if (imageRefs.length === 0 && priorImageRefs.length === 0) {
       toast.error(i18n.t("errors:report.noImagesToAnalyze"));
       return;
     }
 
-    setIsAnalyzingImages(true);
+    const texts = getTexts(reportId);
+    setImageJobs((prev) => ({ ...prev, [reportId]: true }));
     try {
       const result = await analyzeImages({
-        onStatus: setLocalAiStatus,
+        reportId,
+        studyId,
+        onStatus: (status) => setStatus(reportId, status),
         imageRefs,
         priorImageRefs,
         includeAllFrames,
       });
-      setFindings(result.findings);
-      setImpression(result.impression);
-      await runQAChecks({
-        reportId,
-        findingsText: result.findings,
-        impressionText: result.impression,
-      });
-      toast.success(i18n.t("viewer:progress.ai.completed"));
+      await applySuggestion(reportId, result, texts);
+      if (getOpenId() === reportId) toast.success(i18n.t("viewer:progress.ai.completed"));
     } catch (error) {
       logger.warn("Failed to analyze images", error);
-      setLocalAiStatus("error");
+      setStatus(reportId, "error");
       toast.error(i18n.t("errors:report.generateFailed"));
     } finally {
-      setIsAnalyzingImages(false);
+      setImageJobs((prev) => ({ ...prev, [reportId]: false }));
     }
   }, [
     analyzeImages,
+    applySuggestion,
+    getOpenId,
+    getTexts,
     imageRefs,
+    includeAllFrames,
     isAnalyzingImages,
+    isFinal,
     isGenerating,
     priorImageRefs,
     reportId,
-    runQAChecks,
-    setFindings,
-    setImpression,
-    includeAllFrames,
+    setStatus,
+    studyId,
   ]);
 
   const analyzeFrame = useCallback(
@@ -165,7 +201,7 @@ export function useWorkspaceInference({
         toast.error(i18n.t("errors:report.noneSelected"));
         return;
       }
-      setIsAnalyzingFrame(true);
+      setFrameJobs((prev) => ({ ...prev, [reportId]: true }));
       try {
         const response = await inferenceClient.queueLocalize({
           reportId,
@@ -176,30 +212,26 @@ export function useWorkspaceInference({
         if (!jobId) {
           throw new Error("Keine Job-ID erhalten");
         }
-        const result = await pollInferenceResult(jobId, setLocalAiStatus);
+        const result = await pollInferenceResult(jobId, (status) => setStatus(reportId, status));
         const newFindings = extractInferenceFindings(result);
         if (newFindings && newFindings.length > 0) {
-          setReport((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  inferenceFindings: [...(prev.inferenceFindings ?? []), ...newFindings],
-                }
-              : prev,
-          );
+          updateReport(reportId, (prev) => ({
+            ...prev,
+            inferenceFindings: [...(prev.inferenceFindings ?? []), ...newFindings],
+          }));
           toast.success(`${newFindings.length} Befund(e) lokalisiert`);
         } else {
           toast.info("Keine Befunde in diesem Frame erkannt");
         }
       } catch (error) {
         logger.warn("Frame-Lokalisierung fehlgeschlagen", error);
-        setLocalAiStatus("error");
+        setStatus(reportId, "error");
         toast.error(i18n.t("errors:report.frameAnalysisFailed"));
       } finally {
-        setIsAnalyzingFrame(false);
+        setFrameJobs((prev) => ({ ...prev, [reportId]: false }));
       }
     },
-    [isAnalyzingFrame, isGenerating, reportId, studyId, setReport],
+    [isAnalyzingFrame, isGenerating, reportId, setStatus, studyId, updateReport],
   );
 
   return {

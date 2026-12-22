@@ -7,7 +7,6 @@
     "processing": "Processing speech...",
     "wordCount": "{{count}} words",
     "lastSaved": "Last saved: {{time}}",
-    "unsavedChanges": "Unsaved changes",
     "analyzeImages": "AI Analysis",
     "analyzeImagesHint": "Analyze images and generate findings",
     "analyzing": "Analyzing images...",
@@ -35,7 +34,10 @@
     "finalized": "Report is approved",
     "finalizedBy": "Approved by {{approver}}",
     "finalizedAt": "Approved on {{date}}",
-    "finalizedByAt": "Approved by {{approver}} on {{date}}"
+    "finalizedByAt": "Approved by {{approver}} on {{date}}",
+    "signingAs": "You are signing as {{name}}.",
+    "finalNotice": "Once approved, the text can no longer be changed, only supplemented by an addendum.",
+    "unsavedIncluded": "Unsaved changes are saved along with it."
   },
   "qa": {
     "title": "QA Checks",
@@ -157,7 +159,8 @@
     "promptSystem": "Prompt (system)",
     "promptTask": "Prompt (task)",
     "evidenceMissing": "Evidence missing",
-    "mockResult": "Demo text, not an AI result. It was not derived from these images and must not go into the report."
+    "mockResult": "Demo text, not an AI result. It was not derived from these images and must not go into the report.",
+    "insert": "Insert into impression"
   },
   "priorComparison": {
     "title": "Compare prior report",
@@ -195,9 +198,31 @@
     }
   },
   "toast": {
-    "saved": "Findings saved"
+    "saved": "Report saved",
+    "suggestionNotInserted": "You changed the text while the AI was running. It was not replaced; the suggestion is in the AI Analysis section.",
+    "suggestionForOtherReport": "The AI result belongs to another report and is an unsaved draft there."
   },
   "diff": {
     "noChanges": "No changes"
+  },
+  "draft": {
+    "unsaved": "Unsaved changes",
+    "conflictTitle": "The report was changed elsewhere in the meantime",
+    "conflictHint": "Your text is not saved yet. What is saved now:",
+    "keepMine": "Keep my text",
+    "takeSaved": "Use the saved text",
+    "finalTitle": "The report was approved before your text was saved",
+    "finalHint": "This text is not part of the report:",
+    "discard": "Discard my text",
+    "empty": "(empty)"
+  },
+  "addendum": {
+    "title": "Addenda",
+    "new": "Addendum",
+    "placeholder": "Enter a supplement or correction...",
+    "hint": "The approved text stays unchanged. An addendum is attached with name and time and cannot be deleted.",
+    "add": "Sign addendum",
+    "signedBy": "{{author}}, {{date}}",
+    "added": "Addendum added"
   }
 }

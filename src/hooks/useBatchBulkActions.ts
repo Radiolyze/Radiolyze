@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { authClient } from "@/services/authClient";
 import { reportClient } from "@/services/reportClient";
 import { mapReportResponse } from "@/services/reportMapping";
 import { logger } from "@/lib/logger";
@@ -54,7 +55,13 @@ export function useBatchBulkActions({
       }
 
       try {
-        const response = await reportClient.finalizeReport(id, "Batch");
+        // Signs exactly the text this list was loaded with, in the name of
+        // whoever is logged in.
+        const response = await reportClient.finalizeReport(
+          id,
+          authClient.getUser()?.username,
+          report.version,
+        );
         const updated = mapReportResponse(response);
         approved++;
         setReports((prev) =>

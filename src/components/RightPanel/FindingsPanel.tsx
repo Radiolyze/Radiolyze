@@ -14,7 +14,13 @@ interface FindingsPanelProps {
   asrLanguage?: string;
   findings: string;
   onFindingsChange: (text: string) => void;
-  onSave?: () => void;
+  /** Signed reports show their text and nothing that could change it. */
+  isReadOnly?: boolean;
+  isSaving?: boolean;
+  /** Dictated text, with the report that was open when the recording began. */
+  onDictated?: (reportId: string, text: string) => void;
+  /** Resolves to whether the text is saved now. */
+  onSave?: () => Promise<boolean>;
   onAsrStatusChange?: (status: "idle" | "listening" | "processing", confidence: number) => void;
   onAnalyzeImages?: () => Promise<void>;
   isAnalyzing?: boolean;
@@ -25,6 +31,9 @@ export function FindingsPanel({
   asrLanguage,
   findings,
   onFindingsChange,
+  isReadOnly = false,
+  isSaving = false,
+  onDictated,
   onSave,
   onAsrStatusChange,
   onAnalyzeImages,
@@ -41,20 +50,30 @@ export function FindingsPanel({
     language: asrLanguage,
   });
 
+  const dictatingForRef = useRef<string | undefined>(undefined);
+
+  const finishDictation = useCallback(async () => {
+    const target = dictatingForRef.current;
+    const result = await stopRecording();
+    if (result && target) {
+      onDictated?.(target, `[${formatTime(new Date())}] ${result.text}`);
+    }
+  }, [stopRecording, onDictated, formatTime]);
+
   const handleMicClick = useCallback(async () => {
     if (isRecording) {
-      const result = await stopRecording();
-      if (result) {
-        const timestamp = formatTime(new Date());
-        const newText = findings
-          ? `${findings}\n\n[${timestamp}] ${result.text}`
-          : `[${timestamp}] ${result.text}`;
-        onFindingsChange(newText);
-      }
-    } else {
+      await finishDictation();
+    } else if (!isReadOnly) {
+      dictatingForRef.current = reportId;
       await startRecording();
     }
-  }, [isRecording, startRecording, stopRecording, findings, onFindingsChange, formatTime]);
+  }, [finishDictation, isReadOnly, isRecording, reportId, startRecording]);
+
+  // Opening another patient ends the dictation. Whatever is said from then on
+  // is about someone else.
+  useEffect(() => {
+    if (isRecording && dictatingForRef.current !== reportId) void finishDictation();
+  }, [finishDictation, isRecording, reportId]);
 
   useKeyboardShortcuts({
     onToggleMic: handleMicClick,
@@ -64,10 +83,9 @@ export function FindingsPanel({
     onAsrStatusChange?.(status, confidence);
   }, [status, confidence, onAsrStatusChange]);
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
+    if (onSave && !(await onSave())) return;
     setIsEditing(false);
-    onSave?.();
-    // Show saved indicator
     setShowSaved(true);
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
     savedTimerRef.current = setTimeout(() => setShowSaved(false), 2000);
@@ -98,7 +116,7 @@ export function FindingsPanel({
               variant="outline"
               size="sm"
               onClick={onAnalyzeImages}
-              disabled={isAnalyzing || status === "processing"}
+              disabled={isAnalyzing || status === "processing" || isReadOnly}
               title={t("findings.analyzeImagesHint")}
               className={cn("transition-all", isAnalyzing && "animate-pulse")}
             >
@@ -118,7 +136,7 @@ export function FindingsPanel({
               status === "processing" && "opacity-50 cursor-wait",
             )}
             onClick={handleMicClick}
-            disabled={status === "processing" || isAnalyzing}
+            disabled={status === "processing" || isAnalyzing || (isReadOnly && !isRecording)}
             title={isRecording ? t("findings.stopDictation") : t("findings.startDictation")}
           >
             {isRecording ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
@@ -128,10 +146,10 @@ export function FindingsPanel({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => (isEditing ? handleSave() : setIsEditing(true))}
-            disabled={isAnalyzing}
+            onClick={() => (isEditing ? void handleSave() : setIsEditing(true))}
+            disabled={isAnalyzing || isReadOnly || isSaving}
           >
-            {isEditing ? (
+            {isEditing && !isReadOnly ? (
               <>
                 <Save className="h-4 w-4 mr-1.5" />
                 {tCommon("actions.save")}
@@ -171,7 +189,7 @@ export function FindingsPanel({
 
       {/* Content */}
       <div className="flex-1 overflow-hidden min-h-[200px] max-h-[300px]">
-        {isEditing ? (
+        {isEditing && !isReadOnly ? (
           <div className="animate-fade-in h-full">
             <ReportEditor
               value={findings}

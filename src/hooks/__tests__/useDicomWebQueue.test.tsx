@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ReactNode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { orthancClient } from "@/services/orthancClient";
 import { reportClient } from "@/services/reportClient";
@@ -115,5 +115,26 @@ describe("useDicomWebQueue", () => {
 
     await waitFor(() => expect(result.current.items).toHaveLength(2));
     expect(listStudies).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a saved report when an earlier reload finishes after the save", async () => {
+    listStudies.mockResolvedValue([studyRecord("study-a")]);
+    const client = testClient();
+    const { result } = setup(client);
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+
+    const saved = {
+      ...result.current.items[0].report,
+      findingsText: "Gespeichert",
+      updatedAt: "2026-06-01T12:05:00+00:00",
+    };
+    act(() => result.current.updateReport(saved));
+    await waitFor(() => expect(result.current.items[0].report.findingsText).toBe("Gespeichert"));
+
+    // The reload still answers with the copy from before the save.
+    await act(() => client.invalidateQueries({ queryKey: DICOM_WEB_QUEUE_QUERY_KEY }));
+
+    expect(listStudies).toHaveBeenCalledTimes(2);
+    expect(result.current.items[0].report.findingsText).toBe("Gespeichert");
   });
 });

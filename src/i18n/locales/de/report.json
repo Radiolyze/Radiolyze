@@ -7,7 +7,6 @@
     "processing": "Verarbeite Sprache...",
     "wordCount": "{{count}} Wörter",
     "lastSaved": "Zuletzt gespeichert: {{time}}",
-    "unsavedChanges": "Ungespeicherte Änderungen",
     "analyzeImages": "KI-Analyse",
     "analyzeImagesHint": "Bilder analysieren und Befund generieren",
     "analyzing": "Analysiere Bilder...",
@@ -35,7 +34,10 @@
     "finalized": "Befund ist freigegeben",
     "finalizedBy": "Freigegeben von {{approver}}",
     "finalizedAt": "Freigegeben am {{date}}",
-    "finalizedByAt": "Freigegeben von {{approver}} am {{date}}"
+    "finalizedByAt": "Freigegeben von {{approver}} am {{date}}",
+    "signingAs": "Sie unterschreiben als {{name}}.",
+    "finalNotice": "Nach der Freigabe lässt sich der Text nicht mehr ändern, nur durch einen Nachtrag ergänzen.",
+    "unsavedIncluded": "Ungespeicherte Änderungen werden dabei gespeichert."
   },
   "qa": {
     "title": "QA-Prüfungen",
@@ -157,7 +159,8 @@
     "promptSystem": "Prompt (System)",
     "promptTask": "Prompt (Task)",
     "evidenceMissing": "Evidenz fehlt",
-    "mockResult": "Demo-Text, kein KI-Ergebnis. Er wurde nicht aus diesen Bildern erzeugt und darf nicht in den Befund."
+    "mockResult": "Demo-Text, kein KI-Ergebnis. Er wurde nicht aus diesen Bildern erzeugt und darf nicht in den Befund.",
+    "insert": "In Beurteilung einfügen"
   },
   "priorComparison": {
     "title": "Vorbefund vergleichen",
@@ -195,9 +198,31 @@
     }
   },
   "toast": {
-    "saved": "Befund gespeichert"
+    "saved": "Bericht gespeichert",
+    "suggestionNotInserted": "Sie haben den Text während der KI-Analyse geändert. Er wurde nicht ersetzt; der Vorschlag steht im Bereich KI-Analyse.",
+    "suggestionForOtherReport": "Das KI-Ergebnis gehört zu einem anderen Bericht und liegt dort als ungespeicherter Entwurf."
   },
   "diff": {
     "noChanges": "Keine Änderungen"
+  },
+  "draft": {
+    "unsaved": "Ungespeicherte Änderungen",
+    "conflictTitle": "Der Bericht wurde inzwischen an anderer Stelle geändert",
+    "conflictHint": "Ihr Text ist noch nicht gespeichert. Gespeichert ist jetzt:",
+    "keepMine": "Meinen Text behalten",
+    "takeSaved": "Gespeicherten Text übernehmen",
+    "finalTitle": "Der Bericht wurde freigegeben, bevor Ihr Text gespeichert war",
+    "finalHint": "Dieser Text ist nicht Teil des Berichts:",
+    "discard": "Meinen Text verwerfen",
+    "empty": "(leer)"
+  },
+  "addendum": {
+    "title": "Nachträge",
+    "new": "Nachtrag",
+    "placeholder": "Ergänzung oder Korrektur eingeben...",
+    "hint": "Der freigegebene Text bleibt unverändert. Ein Nachtrag wird mit Name und Zeitpunkt angefügt und lässt sich nicht mehr löschen.",
+    "add": "Nachtrag unterschreiben",
+    "signedBy": "{{author}}, {{date}}",
+    "added": "Nachtrag hinzugefügt"
   }
 }

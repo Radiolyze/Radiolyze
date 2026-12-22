@@ -50,7 +50,9 @@
     "noneSelected": "Kein Report ausgewählt",
     "noImagesToAnalyze": "Keine Bilder zum Analysieren vorhanden",
     "frameAnalysisFailed": "Frame-Analyse fehlgeschlagen",
-    "signatureRequired": "Bitte Name/Unterschrift eingeben"
+    "alreadyFinalized": "Der Bericht ist bereits freigegeben. Ergänzen Sie ihn mit einem Nachtrag.",
+    "changedElsewhere": "Der Bericht wurde inzwischen an anderer Stelle geändert. Ihr Text ist nicht gespeichert.",
+    "addendumFailed": "Der Nachtrag konnte nicht gespeichert werden"
   },
   "notifications": {
     "loadFailed": "Benachrichtigungen konnten nicht geladen werden."

@@ -1,5 +1,5 @@
 import i18n from "@/i18n";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { QACheck, QAStatus, Report } from "@/types/radiology";
 import { mockQAChecks } from "@/data/mockData";
 import { qaClient } from "@/services/qaClient";
@@ -26,7 +26,7 @@ export interface QaCheckOutcome {
 
 interface UseQaChecksParams {
   report: Report | null;
-  setReport: React.Dispatch<React.SetStateAction<Report | null>>;
+  updateReport: (id: string, update: (report: Report) => Report) => void;
 }
 
 export interface UseQaChecksReturn {
@@ -34,40 +34,50 @@ export interface UseQaChecksReturn {
   runQAChecks: (input?: QaCheckInput) => Promise<QaCheckOutcome>;
 }
 
+const NO_CHECKS: QACheck[] = allowMockFallback ? mockQAChecks : [];
+
 /**
  * The QA half of `useReport`: run the checks and mirror the outcome onto the
- * report.
+ * report they were run for, which need not be the one on screen any more.
  *
  * `runQAChecks` never rejects. QA is advisory — a failed check run should show
  * the radiologist a warning, not break the editor — so a request failure
  * resolves to a `warn` outcome (or, when `VITE_ALLOW_MOCK_FALLBACK` is set,
  * to the canned checks).
  */
-export function useQaChecks({ report, setReport }: UseQaChecksParams): UseQaChecksReturn {
-  const [qaChecks, setQaChecks] = useState<QACheck[]>(allowMockFallback ? mockQAChecks : []);
+export function useQaChecks({ report, updateReport }: UseQaChecksParams): UseQaChecksReturn {
+  const [checksByReport, setChecksByReport] = useState<Record<string, QACheck[]>>({});
+  const latestRun = useRef<Record<string, number>>({});
 
   const reportId = report?.id;
   const findingsText = report?.findingsText;
   const impressionText = report?.impressionText;
 
-  const publish = useCallback(
-    (outcome: QaCheckOutcome): QaCheckOutcome => {
-      setQaChecks(outcome.checks);
-      setReport((prev) =>
-        prev ? { ...prev, qaStatus: outcome.status, qaWarnings: outcome.warnings } : null,
-      );
-      return outcome;
-    },
-    [setReport],
-  );
-
   const runQAChecks = useCallback(
     async (input?: QaCheckInput): Promise<QaCheckOutcome> => {
-      setReport((prev) => (prev ? { ...prev, qaStatus: "checking" } : null));
+      const targetId = input?.reportId ?? reportId;
+      const run = targetId ? (latestRun.current[targetId] ?? 0) + 1 : 0;
+      if (targetId) {
+        latestRun.current[targetId] = run;
+        updateReport(targetId, (prev) => ({ ...prev, qaStatus: "checking" }));
+      }
+
+      const publish = (outcome: QaCheckOutcome): QaCheckOutcome => {
+        // A slow run must not replace the verdict on a newer text.
+        if (targetId && latestRun.current[targetId] === run) {
+          setChecksByReport((prev) => ({ ...prev, [targetId]: outcome.checks }));
+          updateReport(targetId, (prev) => ({
+            ...prev,
+            qaStatus: outcome.status,
+            qaWarnings: outcome.warnings,
+          }));
+        }
+        return outcome;
+      };
 
       try {
         const response = await qaClient.runChecks({
-          reportId: input?.reportId ?? reportId,
+          reportId: targetId,
           findingsText: input?.findingsText ?? findingsText ?? "",
           impressionText: input?.impressionText ?? impressionText ?? "",
         });
@@ -96,8 +106,11 @@ export function useQaChecks({ report, setReport }: UseQaChecksParams): UseQaChec
         });
       }
     },
-    [findingsText, impressionText, publish, reportId, setReport],
+    [findingsText, impressionText, reportId, updateReport],
   );
 
-  return { qaChecks, runQAChecks };
+  return {
+    qaChecks: (reportId ? checksByReport[reportId] : undefined) ?? NO_CHECKS,
+    runQAChecks,
+  };
 }

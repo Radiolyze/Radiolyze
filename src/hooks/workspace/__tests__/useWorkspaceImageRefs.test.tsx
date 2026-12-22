@@ -30,6 +30,7 @@ const setup = (
 ) =>
   renderHook(() =>
     useWorkspaceImageRefs({
+      studyId: "study-1",
       currentStudyDate: "2026-03-14",
       priorStudyDateBySeries: new Map(priorDates),
       reportId: "report-1",
@@ -89,13 +90,13 @@ describe("useWorkspaceImageRefs — prior images", () => {
     });
   });
 
-  it("leaves the interval undefined when the series is not in the lookup", () => {
-    const { result } = setup({}, []);
+  it("drops images that are not from one of the patient's priors", () => {
+    const { result } = setup({}, [["series-old", "2026-03-07"]]);
 
     act(() => result.current.setPriorImageRefs([ref({ seriesId: "series-unknown" })]));
 
-    expect(result.current.priorImageRefs[0].studyDate).toBeUndefined();
-    expect(result.current.priorImageRefs[0].timeDeltaDays).toBeUndefined();
+    expect(result.current.priorImageRefs).toEqual([]);
+    expect(createComparison).not.toHaveBeenCalled();
   });
 });
 
@@ -189,5 +190,38 @@ describe("useWorkspaceImageRefs — evidence selection", () => {
     act(() => result.current.selectEvidence(ref({ seriesId: "series-2", stackIndex: 12 })));
 
     expect(result.current.evidenceSelection).toEqual({ seriesId: "series-2", stackIndex: 12 });
+  });
+});
+
+describe("useWorkspaceImageRefs — switching patients", () => {
+  it("offers none of the previous patient's images for the next report", () => {
+    const patientA = {
+      studyId: "study-1",
+      reportId: "report-1",
+      priorStudyDateBySeries: new Map([["series-old", "2026-03-07"]]),
+    };
+    const { result, rerender } = renderHook((props) => useWorkspaceImageRefs(props), {
+      initialProps: patientA,
+    });
+    act(() => {
+      result.current.setImageRefs([ref()]);
+      result.current.setPriorImageRefs([ref({ studyId: "study-old", seriesId: "series-old" })]);
+      result.current.selectEvidence(ref());
+    });
+    expect(result.current.imageRefs).toHaveLength(1);
+    expect(result.current.priorImageRefs).toHaveLength(1);
+    createComparison.mockClear();
+
+    // The viewer has not reported the next patient's images yet.
+    rerender({
+      studyId: "study-2",
+      reportId: "report-2",
+      priorStudyDateBySeries: new Map(),
+    });
+
+    expect(result.current.imageRefs).toEqual([]);
+    expect(result.current.priorImageRefs).toEqual([]);
+    expect(result.current.evidenceSelection).toBeNull();
+    expect(createComparison).not.toHaveBeenCalled();
   });
 });

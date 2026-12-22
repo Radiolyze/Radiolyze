@@ -2,26 +2,37 @@ import i18n from "@/i18n";
 import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import type { Report } from "@/types/radiology";
+import type { QaCheckInput, QaCheckOutcome } from "@/hooks/reporting/useQaChecks";
+import type { UseReportMutationsReturn } from "@/hooks/reporting/useReportMutations";
+import type { ReportStore } from "@/hooks/reporting/useReportStore";
+import { ApiError } from "@/services/apiClient";
 import { auditLogger } from "@/services/auditLogger";
 import { reportClient } from "@/services/reportClient";
 import { logger } from "@/lib/logger";
+import { isFinalStatus } from "@/lib/reportStatus";
 
 interface UseReportActionsOptions {
   report: Report | null;
-  /** Draft findings text, which is what a save writes back. */
-  findings: string;
-  approveReport: (signature: string) => Promise<void>;
-  updateFindings: (text: string) => Promise<void>;
+  getReport: ReportStore["getReport"];
+  saveReport: UseReportMutationsReturn["saveReport"];
+  approveReport: UseReportMutationsReturn["approveReport"];
+  addAddendum: UseReportMutationsReturn["addAddendum"];
+  runQAChecks: (input?: QaCheckInput) => Promise<QaCheckOutcome>;
 }
 
 export interface UseReportActionsResult {
+  /** `signature` only counts without a login; otherwise the session signs. */
   approve: (signature?: string) => Promise<void>;
-  saveFindings: () => Promise<void>;
+  /** Save findings and impression. Resolves to whether the text is saved now. */
+  save: () => Promise<boolean>;
+  /** Resolves to whether the addendum was added. */
+  addAddendum: (text: string, author?: string) => Promise<boolean>;
   exportStructuredReport: (format: "json" | "dicom") => Promise<void>;
 }
 
 /**
- * What a radiologist does to the open report: save it, sign it off, export it.
+ * What a radiologist does to the open report: save it, sign it off, supplement
+ * it afterwards, export it.
  *
  * Opening one is audited from here too, because the audit trail treats a read
  * as an event in its own right — a report that was looked at and left alone
@@ -29,12 +40,15 @@ export interface UseReportActionsResult {
  */
 export function useReportActions({
   report,
-  findings,
+  getReport,
+  saveReport,
   approveReport,
-  updateFindings,
+  addAddendum,
+  runQAChecks,
 }: UseReportActionsOptions): UseReportActionsResult {
   const reportId = report?.id;
   const studyId = report?.studyId;
+  const isFinal = isFinalStatus(report?.status);
 
   useEffect(() => {
     if (!reportId) return;
@@ -45,37 +59,71 @@ export function useReportActions({
     });
   }, [reportId, studyId]);
 
-  const approve = useCallback(
-    async (signature?: string) => {
-      const name = signature?.trim();
-      if (!name) {
-        toast.error(i18n.t("errors:report.signatureRequired"));
-        return;
-      }
-
-      try {
-        await approveReport(name);
-        toast.success(`Report freigegeben (${name})`);
-      } catch (error) {
-        logger.warn("Report finalize failed", error);
-        toast.error(i18n.t("errors:report.approveFailed"));
-      }
+  /** A refused write is not a fault: say what happened to the report instead. */
+  const describeFailure = useCallback(
+    (id: string, error: unknown, fallback: string) => {
+      if (!(error instanceof ApiError && error.status === 409)) return i18n.t(fallback);
+      return isFinalStatus(getReport(id)?.status)
+        ? i18n.t("errors:report.alreadyFinalized")
+        : i18n.t("errors:report.changedElsewhere");
     },
-    [approveReport],
+    [getReport],
   );
 
-  const saveFindings = useCallback(async () => {
-    if (!reportId) {
-      return;
-    }
+  const approve = useCallback(
+    async (signature?: string) => {
+      if (!reportId) return;
+      try {
+        await approveReport(reportId, signature?.trim() || undefined);
+        toast.success(
+          i18n.t("report:approval.finalizedBy", {
+            approver: getReport(reportId)?.approvedBy ?? signature,
+          }),
+        );
+      } catch (error) {
+        logger.warn("Report finalize failed", error);
+        toast.error(describeFailure(reportId, error, "errors:report.approveFailed"));
+      }
+    },
+    [approveReport, describeFailure, getReport, reportId],
+  );
+
+  const save = useCallback(async () => {
+    if (!reportId || isFinal) return false;
     try {
-      await updateFindings(findings);
+      const saved = await saveReport(reportId);
       toast.success(i18n.t("report:toast.saved"));
+      if (saved) {
+        const stored = getReport(reportId);
+        void runQAChecks({
+          reportId,
+          findingsText: stored?.findingsText,
+          impressionText: stored?.impressionText,
+        });
+      }
+      return true;
     } catch (error) {
-      logger.warn("Findings update failed", error);
-      toast.error(i18n.t("errors:report.saveFailed"));
+      logger.warn("Report update failed", error);
+      toast.error(describeFailure(reportId, error, "errors:report.saveFailed"));
+      return false;
     }
-  }, [findings, reportId, updateFindings]);
+  }, [describeFailure, getReport, isFinal, reportId, runQAChecks, saveReport]);
+
+  const supplement = useCallback(
+    async (text: string, author?: string) => {
+      if (!reportId) return false;
+      try {
+        await addAddendum(reportId, text, author);
+        toast.success(i18n.t("report:addendum.added"));
+        return true;
+      } catch (error) {
+        logger.warn("Adding the addendum failed", error);
+        toast.error(i18n.t("errors:report.addendumFailed"));
+        return false;
+      }
+    },
+    [addAddendum, reportId],
+  );
 
   const exportStructuredReport = useCallback(
     async (format: "json" | "dicom") => {
@@ -102,5 +150,5 @@ export function useReportActions({
     [reportId],
   );
 
-  return { approve, saveFindings, exportStructuredReport };
+  return { approve, save, addAddendum: supplement, exportStructuredReport };
 }

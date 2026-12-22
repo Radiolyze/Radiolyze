@@ -77,8 +77,19 @@ export interface ImageRef {
   instanceNumber?: number;
 }
 
+/** A signed supplement to a finalized report, whose own text can no longer change. */
+export interface ReportAddendum {
+  id: string;
+  text: string;
+  authorName: string;
+  createdAt: string;
+}
+
 export interface Report {
   id: string;
+  /** Identifies the saved text; sent back as `If-Match` on save and sign-off. */
+  version?: string;
+  addenda?: ReportAddendum[];
   studyId: string;
   patientId: string;
   status: ReportStatus;
