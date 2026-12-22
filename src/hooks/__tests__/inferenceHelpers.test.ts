@@ -1,5 +1,5 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
-import { awaitInferenceResult, pollInferenceResult } from "../reporting/inferenceHelpers";
+import { pollInferenceResult } from "../reporting/inferenceHelpers";
 
 // --- Mocks ---
 
@@ -8,20 +8,12 @@ vi.mock("@/services/inferenceClient", () => ({
   inferenceClient: { getStatus: (...args: unknown[]) => getStatusMock(...args) },
 }));
 
-// waitForReportStatus is mocked so we can control when it resolves/rejects
-// without needing a real WS connection.
-let waitForReportStatusImpl: (
-  reportId: string,
-  isTerminal: (p: { aiStatus?: string }) => boolean,
-  timeoutMs: number,
-) => Promise<{ aiStatus?: string }>;
-
+let listener: ((payload: { aiStatus?: string }) => void) | undefined;
 vi.mock("@/hooks/useWebSocket", () => ({
-  waitForReportStatus: (
-    reportId: string,
-    isTerminal: (p: { aiStatus?: string }) => boolean,
-    timeoutMs: number,
-  ) => waitForReportStatusImpl(reportId, isTerminal, timeoutMs),
+  subscribeReportStatus: (_id: string, next: typeof listener) => {
+    listener = next;
+    return () => (listener = undefined);
+  },
 }));
 
 // --- Helpers ---
@@ -75,60 +67,41 @@ describe("pollInferenceResult", () => {
     expect(onStatus).toHaveBeenCalledWith("queued");
     expect(onStatus).toHaveBeenCalledWith("processing");
   });
-});
 
-describe("awaitInferenceResult", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    getStatusMock.mockReset();
+  it("asks right away when the socket reports something about the AI", async () => {
+    getStatusMock
+      .mockResolvedValueOnce(makeGetStatusResponse("started"))
+      .mockResolvedValue(makeGetStatusResponse("finished", { summary: "done" }));
+
+    const promise = pollInferenceResult("job-ws", undefined, "report-1");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(getStatusMock).toHaveBeenCalledTimes(1);
+
+    listener?.({ aiStatus: "idle" });
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(promise).resolves.toEqual({ summary: "done" });
+    expect(listener).toBeUndefined();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
+  it("does not take an event for the result: a QA check says idle as well", async () => {
+    getStatusMock.mockResolvedValue(makeGetStatusResponse("started"));
+    const promise = pollInferenceResult("job-qa", undefined, "report-1");
+    await vi.advanceTimersByTimeAsync(10);
+    listener?.({ aiStatus: "idle" });
+    await vi.advanceTimersByTimeAsync(10);
+
+    getStatusMock.mockResolvedValue(makeGetStatusResponse("finished", { summary: "done" }));
+    await vi.advanceTimersByTimeAsync(4_000);
+    await expect(promise).resolves.toEqual({ summary: "done" });
   });
 
-  it("falls back to polling when reportId is undefined", async () => {
-    getStatusMock.mockResolvedValue(makeGetStatusResponse("finished", { summary: "poll-result" }));
+  it("waits as long as the backend says that the job is waiting", async () => {
+    getStatusMock.mockResolvedValue(makeGetStatusResponse("queued"));
+    const promise = pollInferenceResult("job-long");
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
 
-    const promise = awaitInferenceResult("job-noid", undefined);
-    await vi.runAllTimersAsync();
-
-    await expect(promise).resolves.toEqual({ summary: "poll-result" });
-    expect(getStatusMock).toHaveBeenCalled();
-  });
-
-  it("resolves via WS path when terminal status arrives", async () => {
-    waitForReportStatusImpl = async () => ({ aiStatus: "idle" });
-    getStatusMock.mockResolvedValue(makeGetStatusResponse("finished", { summary: "ws-result" }));
-
-    const result = await awaitInferenceResult("job-ws", "rep-ws");
-
-    expect(result).toEqual({ summary: "ws-result" });
-    // getStatus called exactly once (single fetch after WS signal)
-    expect(getStatusMock).toHaveBeenCalledOnce();
-  });
-
-  it('throws when WS signals aiStatus "error"', async () => {
-    waitForReportStatusImpl = async () => ({ aiStatus: "error" });
-
-    await expect(awaitInferenceResult("job-err", "rep-err")).rejects.toThrow("Inference failed");
-    // No getStatus call on error path
-    expect(getStatusMock).not.toHaveBeenCalled();
-  });
-
-  it("falls back to polling when WS does not signal within 4 seconds", async () => {
-    // WS never resolves within the fallback window
-    waitForReportStatusImpl = (_id, _isTerminal, timeoutMs) =>
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), timeoutMs));
-
-    getStatusMock.mockResolvedValue(makeGetStatusResponse("finished", { summary: "fallback" }));
-
-    const promise = awaitInferenceResult("job-fallback", "rep-fallback");
-
-    // Advance past the 4-second fallback delay
-    await vi.advanceTimersByTimeAsync(4_001);
-    await vi.runAllTimersAsync();
-
-    await expect(promise).resolves.toEqual({ summary: "fallback" });
+    getStatusMock.mockResolvedValue(makeGetStatusResponse("finished", { summary: "done" }));
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(promise).resolves.toEqual({ summary: "done" });
   });
 });

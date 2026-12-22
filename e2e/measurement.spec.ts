@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { STUDY_CT } from "./support/fixtures";
-import { drag, serveImages } from "./support/images";
+import { drag, serveImages, waitForImage } from "./support/images";
 import { mockWorkflowBackend, pinEnglishLocale } from "./support/mockBackend";
 import { viewer, waitForWorkspace } from "./support/workspace";
 
@@ -24,13 +24,11 @@ const openImage = async (page: Page) => {
     spacingMm: SPACING_MM,
     pixel: (column, row) => column + row,
   });
-  const frame = page.waitForResponse((response) => response.url().includes("/frames/1"));
   await page.goto("/");
   await waitForWorkspace(page);
-  await frame;
 
   const canvas = viewer(page).locator("canvas").first();
-  await expect(canvas).toBeVisible();
+  await waitForImage(canvas);
   const box = (await canvas.boundingBox())!;
   // The square image is fitted to the shorter side of the viewport.
   return { box, screenPixelsPerImagePixel: Math.min(box.width, box.height) / SIZE };

@@ -217,7 +217,7 @@ def test_handle_segmentation_failure_final_attempt_marks_failed_and_dead_letters
     refreshed = db.get(SegmentationJob, job_id)
     assert refreshed.status == "failed"
 
-    dlq = get_dead_letter_queue(get_queue_name())
+    dlq = get_dead_letter_queue("segmentation")
     assert dlq.count == 1
 
 

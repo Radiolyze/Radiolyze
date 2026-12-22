@@ -244,6 +244,12 @@ docker compose ps
 curl http://localhost:8000/api/v1/health
 ```
 
+**Upgrade auf die eigene Segmentierungs-Queue:** `docker compose up -d` startet
+den neuen Dienst `worker-segmentation`. Mit eigener Compose-Datei einen zweiten
+Worker mit `python -m app.worker segmentation` starten oder den vorhandenen ohne
+Argumente; er bearbeitet dann beide Queues. Laufende Segmentierungen vor dem
+Upgrade abschließen lassen.
+
 **Update von einem Deployment vor der Container-Härtung:** Die Backend-,
 Worker- und Segmenter-Images laufen jetzt als Non-Root-Benutzer `appuser`
 (UID 1000) statt als root. Wurden die Named Volumes `seg-data` (und bei

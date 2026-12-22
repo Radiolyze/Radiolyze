@@ -74,7 +74,7 @@ services:
       SEGMENTER_URL: http://segmenter:8200
       SEGMENTER_API_KEY: ${SEGMENTER_API_KEY:?set SEGMENTER_API_KEY - see env.example}
       SEGMENTATION_DATA_DIR: /data/segmentations
-      SEGMENTATION_JOB_TIMEOUT: "1800"
+      SEGMENTATION_JOB_TIMEOUT: ${SEGMENTATION_JOB_TIMEOUT:-1800}
       ENABLE_TRACING: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
     volumes:
@@ -101,10 +101,11 @@ services:
       db:
         condition: service_healthy
 
-  worker:
+  worker: &worker
     build:
       context: ./backend
-    command: ["python", "-m", "app.worker"]
+    # AI jobs only; "worker-segmentation" does the others.
+    command: ["python", "-m", "app.worker", "inference"]
     deploy:
       resources:
         limits:
@@ -139,7 +140,7 @@ services:
       SEGMENTER_URL: http://segmenter:8200
       SEGMENTER_API_KEY: ${SEGMENTER_API_KEY:?set SEGMENTER_API_KEY - see env.example}
       SEGMENTATION_DATA_DIR: /data/segmentations
-      SEGMENTATION_JOB_TIMEOUT: "1800"
+      SEGMENTATION_JOB_TIMEOUT: ${SEGMENTATION_JOB_TIMEOUT:-1800}
       ENABLE_TRACING: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       OTEL_SERVICE_NAME: radiolyze-worker
@@ -154,6 +155,17 @@ services:
         condition: service_started
       migrate:
         condition: service_completed_successfully
+
+  # Of its own, because a segmentation takes minutes and AI jobs would wait for
+  # it. It only follows the segmenter, which does the work.
+  worker-segmentation:
+    <<: *worker
+    command: ["python", "-m", "app.worker", "segmentation"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
 
   frontend:
     build:
@@ -376,6 +388,7 @@ services:
       DICOM_WEB_PASSWORD: ${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD - see env.example}
       BONE_HU_THRESHOLD: "300"
       SEGMENTER_MAX_PARALLEL_WADO: "8"
+      SEGMENTER_MAX_PARALLEL_JOBS: ${SEGMENTER_MAX_PARALLEL_JOBS:-1}
       SEGMENTER_API_KEY: ${SEGMENTER_API_KEY:?set SEGMENTER_API_KEY - see env.example}
     volumes:
       - seg-data:/data/segmentations

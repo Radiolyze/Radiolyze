@@ -7,13 +7,15 @@ the worker's metadata keys a client may see.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import HTTPException
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
 from sqlalchemy.orm import Session
 
 from ...models import InferenceJob
-from ...queue import get_redis
+from ...queue import get_redis, is_lost
 from ...schemas import InferenceStatusResponse
 from ...utils.time import format_datetime, utc_now
 from ..inference_service import InferenceService
@@ -37,6 +39,11 @@ _CLIENT_VISIBLE_METADATA_KEYS = frozenset(
     }
 )
 
+# The row is written after the job is in the queue.
+_QUEUE_GRACE = timedelta(minutes=1)
+# At the timeout the worker stops the job itself and decides about a retry.
+_TIMEOUT_MARGIN = timedelta(minutes=1)
+
 
 def filter_inference_metadata(metadata: dict | None) -> dict[str, object] | None:
     if not isinstance(metadata, dict):
@@ -49,22 +56,31 @@ def filter_inference_metadata(metadata: dict | None) -> dict[str, object] | None
 
 
 def _expire_if_stuck(db: Session, job_record: InferenceJob) -> None:
-    """Fail a job that started but never reported a result.
+    """Fail a job that nothing is working on any more.
 
     A worker killed mid-job leaves its row on "started" forever; nothing else
-    ever moves it, so the read path does it.
+    ever moves it, so the read path does it. Waiting is no failure: only a queued
+    job that is gone from the queue has failed.
     """
-    if job_record.status not in ("queued", "started") or not job_record.queued_at:
-        return
-
-    timeout_seconds = InferenceService.job_timeout()
-    # queued_at is loaded through UTCDateTime, so it is always aware
-    # and always UTC — no re-tagging needed before subtracting.
-    elapsed = (utc_now() - job_record.queued_at).total_seconds()
-    if elapsed > timeout_seconds:
+    now = utc_now()
+    error = None
+    if job_record.status == "queued" and job_record.queued_at:
+        if now - job_record.queued_at > _QUEUE_GRACE and is_lost(job_record.id):
+            error = "Job was lost before it ran"
+    elif job_record.status == "started":
+        timeout = timedelta(seconds=InferenceService.job_timeout())
+        started_at = job_record.started_at or job_record.queued_at
+        if started_at and now - started_at > timeout + _TIMEOUT_MARGIN:
+            error = f"Job timed out after {timeout.total_seconds():.0f}s"
+    if error:
+        # It may have been finished in this very moment.
+        status = job_record.status
+        db.refresh(job_record)
+        if job_record.status != status:
+            return
         job_record.status = "failed"
-        job_record.error_message = f"Job timed out after {timeout_seconds}s"
-        job_record.completed_at = utc_now()
+        job_record.error_message = error
+        job_record.completed_at = now
         db.commit()
 
 

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .config import (
@@ -15,18 +18,10 @@ from .config import (
     dicom_seg_enabled,
     dicom_web_base_url,
     gpu_available,
-    job_dir,
     segmenter_api_key,
 )
-from .dicom_loader import LoadedVolume, fetch_series_volume
-from .dicom_seg import (
-    DicomSegArtifact,
-    DicomSegUnavailable,
-    build_dicom_seg,
-)
-from .jobs import registry
-from .labels import LabeledMask
-from .manifest import build_manifest, write_manifest
+from .dicom_loader import fetch_series_volume
+from .jobs import JobState, runner
 from .medgemma_preprocess import (
     MAX_MODEL_SLICES,
     env_default_preset,
@@ -35,17 +30,19 @@ from .medgemma_preprocess import (
     env_max_slices,
     preprocess_volume,
 )
-from .meshing import build_mesh
-from .segment_bone import segment_bone
-from .segment_total import (
-    TotalSegmentatorUnavailable,
-    segment_total,
-)
+from .pipeline import JobRequest, Preset
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="Radiolyze Segmenter", version="0.1.0")
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    runner.shutdown()
+
+
+app = FastAPI(title="Radiolyze Segmenter", version="0.1.0", lifespan=_lifespan)
 
 _API_KEY_HEADER = "X-Segmenter-Api-Key"
 
@@ -69,7 +66,7 @@ def require_api_key(
 
 
 class SegmentRequest(BaseModel):
-    job_id: str = Field(..., min_length=1)
+    job_id: str = Field(..., pattern=r"^[\w-]+$")
     study_uid: str = Field(..., min_length=1)
     series_uid: str = Field(..., min_length=1)
     dicomweb_base_url: str | None = None
@@ -86,6 +83,8 @@ class JobStatusResponse(BaseModel):
     status: str
     progress: float
     error: str | None = None
+    # Whether a failed job may succeed if it is started again as it is.
+    retryable: bool = False
     manifest: dict | None = None
 
 
@@ -123,213 +122,29 @@ def health() -> dict:
     }
 
 
-def _maybe_build_dicom_seg(
-    *,
-    job_id_value: str,
-    preset: str,
-    masks: list[LabeledMask],
-    loaded: LoadedVolume,
-    out_dir: Path,
-) -> DicomSegArtifact | None:
-    """Best-effort DICOM SEG export; never fails the parent job."""
-    if not dicom_seg_enabled():
-        return None
-    if not masks:
-        return None
-    if loaded.source_datasets is None:
-        logger.warning(
-            "Skipping DICOM SEG for %s: source datasets were not retained.", job_id_value
-        )
-        return None
-    try:
-        return build_dicom_seg(
-            masks=masks,
-            source_datasets=loaded.source_datasets,
-            reference=loaded.image,
-            output_path=out_dir / "segmentation.dcm",
-            series_description=f"Radiolyze {preset} segmentation",
-        )
-    except DicomSegUnavailable as exc:
-        logger.info("DICOM SEG export skipped: %s", exc)
-        return None
-    except Exception:
-        logger.exception("DICOM SEG export failed for %s; mesh export already done", job_id_value)
-        return None
-
-
-def _resolve_base_url(request: SegmentRequest) -> str:
-    return (request.dicomweb_base_url or dicom_web_base_url()).rstrip("/")
-
-
-async def _run_bone_pipeline(req: SegmentRequest) -> None:
-    base_url = _resolve_base_url(req)
-    out_dir = job_dir(req.job_id)
-    registry.update(req.job_id, status="running", progress=0.05)
-
-    loaded = await fetch_series_volume(base_url, req.study_uid, req.series_uid)
-    registry.update(req.job_id, progress=0.4)
-
-    if loaded.modality not in {"CT", "CTA"}:
-        raise RuntimeError(f"Bone preset requires a CT series; got modality={loaded.modality}")
-    loaded.require_geometry()
-
-    masks = segment_bone(loaded.image)
-    registry.update(req.job_id, progress=0.6)
-
-    artifacts = []
-    warnings: list[str] = []
-    for labeled in masks:
-        artifact = build_mesh(
-            label_id=labeled.label_id,
-            name=labeled.name,
-            color=labeled.color,
-            mask=labeled.array,
-            reference=loaded.image,
-            job_dir=out_dir,
-        )
-        if artifact is None:
-            warnings.append(f"Empty mask for label {labeled.name}; skipped mesh export.")
-            continue
-        artifacts.append(artifact)
-    registry.update(req.job_id, progress=0.85)
-
-    seg_artifact = _maybe_build_dicom_seg(
-        job_id_value=req.job_id,
-        preset="bone",
-        masks=masks,
-        loaded=loaded,
-        out_dir=out_dir,
-    )
-    manifest = build_manifest(
-        job_id=req.job_id,
-        preset="bone",
-        study_uid=req.study_uid,
-        series_uid=req.series_uid,
-        modality=loaded.modality,
-        reference=loaded.image,
-        artifacts=artifacts,
-        warnings=warnings,
-        dicom_seg=seg_artifact,
-    )
-    write_manifest(out_dir, manifest)
-    registry.update(req.job_id, status="done", progress=1.0, manifest=manifest)
-
-
-async def _run_and_record(req: SegmentRequest) -> None:
-    try:
-        await _run_bone_pipeline(req)
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Job %s failed", req.job_id)
-        registry.update(req.job_id, status="failed", error=str(exc))
+def _submit(payload: SegmentRequest, preset: Preset) -> SegmentAck:
+    state = runner.submit(JobRequest(preset=preset, **payload.model_dump()))
+    return SegmentAck(job_id=payload.job_id, status=state.status)
 
 
 @app.post("/segment/bone", response_model=SegmentAck, status_code=202)
-async def segment_bone_endpoint(
-    payload: SegmentRequest,
-    background: BackgroundTasks,
-    _: None = Depends(require_api_key),
+def segment_bone_endpoint(
+    payload: SegmentRequest, _: None = Depends(require_api_key)
 ) -> SegmentAck:
-    registry.create(payload.job_id, preset="bone")
-    background.add_task(_run_and_record, payload)
-    return SegmentAck(job_id=payload.job_id, status="queued")
-
-
-async def _run_total_pipeline(req: SegmentRequest) -> None:
-    base_url = _resolve_base_url(req)
-    out_dir = job_dir(req.job_id)
-    registry.update(req.job_id, status="running", progress=0.05)
-
-    loaded = await fetch_series_volume(base_url, req.study_uid, req.series_uid)
-    registry.update(req.job_id, progress=0.20)
-
-    if loaded.modality not in {"CT", "CTA"}:
-        raise RuntimeError(
-            f"TotalSegmentator preset requires a CT series; got modality={loaded.modality}"
-        )
-    loaded.require_geometry()
-
-    options = req.options or {}
-    fast = bool(options.get("fast", True))
-    task = str(options.get("task", "total"))
-
-    masks = segment_total(loaded.image, job_dir=out_dir, fast=fast, task=task)
-    registry.update(req.job_id, progress=0.65)
-
-    artifacts = []
-    warnings: list[str] = []
-    for index, labeled in enumerate(masks):
-        artifact = build_mesh(
-            label_id=labeled.label_id,
-            name=labeled.name,
-            color=labeled.color,
-            mask=labeled.array,
-            reference=loaded.image,
-            job_dir=out_dir,
-        )
-        if artifact is None:
-            warnings.append(f"Empty mask for label {labeled.name}; skipped mesh export.")
-            continue
-        artifacts.append(artifact)
-        # Per-label progress so the UI can show a slow ramp during meshing.
-        registry.update(
-            req.job_id,
-            progress=0.65 + 0.30 * ((index + 1) / max(len(masks), 1)),
-        )
-    registry.update(req.job_id, progress=0.95)
-
-    seg_artifact = _maybe_build_dicom_seg(
-        job_id_value=req.job_id,
-        preset="total",
-        masks=masks,
-        loaded=loaded,
-        out_dir=out_dir,
-    )
-    manifest = build_manifest(
-        job_id=req.job_id,
-        preset="total",
-        study_uid=req.study_uid,
-        series_uid=req.series_uid,
-        modality=loaded.modality,
-        reference=loaded.image,
-        artifacts=artifacts,
-        warnings=warnings,
-        dicom_seg=seg_artifact,
-    )
-    write_manifest(out_dir, manifest)
-    registry.update(req.job_id, status="done", progress=1.0, manifest=manifest)
-
-
-async def _run_total_and_record(req: SegmentRequest) -> None:
-    try:
-        await _run_total_pipeline(req)
-    except TotalSegmentatorUnavailable as exc:
-        logger.error("TotalSegmentator missing for job %s: %s", req.job_id, exc)
-        registry.update(req.job_id, status="failed", error=str(exc))
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Total job %s failed", req.job_id)
-        registry.update(req.job_id, status="failed", error=str(exc))
+    return _submit(payload, "bone")
 
 
 @app.post("/segment/total", response_model=SegmentAck, status_code=202)
-async def segment_total_endpoint(
-    payload: SegmentRequest,
-    background: BackgroundTasks,
-    _: None = Depends(require_api_key),
+def segment_total_endpoint(
+    payload: SegmentRequest, _: None = Depends(require_api_key)
 ) -> SegmentAck:
     if _totalseg_version() is None:
-        return JSONResponse(  # type: ignore[return-value]
+        raise HTTPException(
             status_code=503,
-            content={
-                "detail": (
-                    "totalsegmentator is not installed in this image. "
-                    "Rebuild with the M2 requirements."
-                ),
-                "job_id": payload.job_id,
-            },
+            detail="totalsegmentator is not installed in this image. "
+            "Rebuild with the M2 requirements.",
         )
-    registry.create(payload.job_id, preset="total")
-    background.add_task(_run_total_and_record, payload)
-    return SegmentAck(job_id=payload.job_id, status="queued")
+    return _submit(payload, "total")
 
 
 def _load_manifest(job_id: str) -> dict | None:
@@ -344,19 +159,26 @@ def _load_manifest(job_id: str) -> dict | None:
 
 @app.get("/jobs/{job_id}", response_model=JobStatusResponse)
 def job_status(job_id: str, _: None = Depends(require_api_key)) -> JobStatusResponse:
-    state = registry.get(job_id)
-    manifest = state.manifest if state else None
-    if manifest is None:
-        manifest = _load_manifest(job_id)
-    if state is None and manifest is None:
+    state = runner.get(job_id)
+    # Jobs from before the state was a file have only the manifest.
+    if state is None and _load_manifest(job_id) is not None:
+        state = JobState("done", 1.0)
+    if state is None:
         raise HTTPException(status_code=404, detail="Unknown job")
     return JobStatusResponse(
         job_id=job_id,
-        status=state.status if state else "done",
-        progress=state.progress if state else 1.0,
-        error=state.error if state else None,
-        manifest=manifest,
+        status=state.status,
+        progress=state.progress,
+        error=state.error,
+        retryable=state.retryable,
+        manifest=_load_manifest(job_id) if state.status == "done" else None,
     )
+
+
+@app.delete("/jobs/{job_id}", status_code=204)
+def cancel_job(job_id: str, _: None = Depends(require_api_key)) -> None:
+    """Stop the calculation. Nothing happens if it is over or unknown."""
+    runner.cancel(job_id)
 
 
 @app.get("/jobs/{job_id}/manifest")
@@ -449,17 +271,20 @@ class PreprocessResponse(BaseModel):
 
 
 @app.post("/preprocess/medgemma", response_model=PreprocessResponse)
-async def preprocess_for_medgemma(
+def preprocess_for_medgemma(
     payload: PreprocessRequest, _: None = Depends(require_api_key)
 ) -> PreprocessResponse:
     """Render a DICOM CT/MR series into MedGemma-ready slice data URLs.
+
+    Not ``async``: FastAPI then runs it in a thread, and other requests are
+    answered meanwhile.
 
     Synchronous: typical 200-slice CT preprocesses in <10 s and the response
     is sized for an inline vLLM chat-completion call.
     """
     base_url = (payload.dicomweb_base_url or dicom_web_base_url()).rstrip("/")
     try:
-        loaded = await fetch_series_volume(base_url, payload.study_uid, payload.series_uid)
+        loaded = asyncio.run(fetch_series_volume(base_url, payload.study_uid, payload.series_uid))
     except Exception as exc:  # noqa: BLE001
         logger.exception("Volume fetch failed for %s/%s", payload.study_uid, payload.series_uid)
         raise HTTPException(status_code=502, detail=f"DICOMweb fetch failed: {exc}") from exc

@@ -29,6 +29,14 @@ def segmenter_timeout() -> float:
         return 30.0
 
 
+def segmentation_timeout() -> float:
+    """How long one segmentation may take, in seconds."""
+    try:
+        return float(os.getenv("SEGMENTATION_JOB_TIMEOUT", "1800"))
+    except ValueError:
+        return 1800.0
+
+
 def segmentation_data_dir() -> Path:
     path = Path(os.getenv("SEGMENTATION_DATA_DIR", "/data/segmentations"))
     path.mkdir(parents=True, exist_ok=True)
@@ -102,6 +110,15 @@ def get_job_status(job_id: str) -> dict[str, Any]:
         response = client.get(url)
         response.raise_for_status()
         return response.json()
+
+
+def cancel_segmentation(job_id: str) -> None:
+    """Stop the calculation, if there is one. Best effort: it only saves time."""
+    try:
+        with httpx.Client(timeout=segmenter_timeout(), headers=_auth_headers()) as client:
+            client.delete(f"{segmenter_base_url()}/jobs/{job_id}").raise_for_status()
+    except httpx.HTTPError as exc:
+        logger.warning("Could not cancel segmentation %s: %s", job_id, exc)
 
 
 def stream_mesh(job_id: str, label_id: int, *, fmt: str = "glb") -> Iterator[bytes]:

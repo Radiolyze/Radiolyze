@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { qidoInstanceRecord, type SeriesFixture } from "./fixtures";
 
 /**
@@ -67,6 +67,20 @@ export const serveImages = async (page: Page, series: SeriesFixture, image: Imag
     );
   }
 };
+
+/** Waits until the viewer shows an image. Having loaded it is not enough for the tools. */
+export const waitForImage = (canvas: Locator) =>
+  expect
+    .poll(
+      () =>
+        canvas.evaluate((element: HTMLCanvasElement) => {
+          const context = element.getContext("2d")!;
+          const [x, y] = [Math.floor(element.width / 2), Math.floor(element.height / 2)];
+          return context.getImageData(x, y, 1, 1).data[0];
+        }),
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(0);
 
 export const drag = async (page: Page, from: [number, number], to: [number, number]) => {
   await page.mouse.move(...from);

@@ -36,6 +36,14 @@ def wado_concurrency() -> int:
         return 8
 
 
+def max_parallel_jobs() -> int:
+    """Segmentations at the same time. Each needs several GB of memory."""
+    try:
+        return max(1, int(os.getenv("SEGMENTER_MAX_PARALLEL_JOBS", "1")))
+    except ValueError:
+        return 1
+
+
 def bone_hu_threshold() -> float:
     try:
         return float(os.getenv("BONE_HU_THRESHOLD", "300"))

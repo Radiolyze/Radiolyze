@@ -12,7 +12,7 @@ import {
   extractInferenceMetadata,
   extractInferenceModel,
   extractInferenceSummary,
-  awaitInferenceResult,
+  pollInferenceResult,
   selectInferenceImageRefs,
 } from "@/hooks/reporting/inferenceHelpers";
 import { logger } from "@/lib/logger";
@@ -132,7 +132,7 @@ export function useInference({
           inferenceImageRefs: selectedImageRefs,
         }));
 
-        const result = await awaitInferenceResult(jobId, targetReportId, onStatus);
+        const result = await pollInferenceResult(jobId, onStatus, targetReportId);
         const summary = extractInferenceSummary(result);
         if (!summary) {
           throw new Error("Inference result missing summary");

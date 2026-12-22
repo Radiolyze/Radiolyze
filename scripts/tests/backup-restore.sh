@@ -18,7 +18,14 @@ WORK="$(mktemp -d)"
 trap 'docker compose down --volumes --timeout 1 > /dev/null 2>&1; rm -rf "$WORK"' EXIT
 
 query() { docker compose exec -T db psql -qAt -U clinic "${2:-clinic-reports}" -c "$1"; }
-pacs() { curl -sSf --retry 30 --retry-delay 1 --retry-connrefused -u pacs:pacs-pw "http://127.0.0.1:18042$1" "${@:2}"; }
+pacs() {
+  # While Orthanc starts, Docker already accepts the connection and drops it.
+  for _ in $(seq 60); do
+    curl -sf -o /dev/null -u pacs:pacs-pw http://127.0.0.1:18042/system && break
+    sleep 1
+  done
+  curl -sSf -u pacs:pacs-pw "http://127.0.0.1:18042$1" "${@:2}"
+}
 seg() { docker compose exec -T backend sh -c "$1"; }
 expect() { # <what> <expected> <actual>
   if [ "$2" != "$3" ]; then

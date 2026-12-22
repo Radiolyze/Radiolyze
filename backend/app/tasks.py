@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
 from typing import Any
 
+import httpx
 from rq import get_current_job
 from sqlalchemy.orm import Session
 
@@ -18,7 +20,13 @@ from .inference_clients import (
     generate_volume_inference_summary,
 )
 from .models import InferenceJob, Report, SegmentationJob
-from .queue import get_dead_letter_queue, get_queue_name
+from .queue import get_dead_letter_queue, get_queue_name, get_segmentation_queue_name
+from .segmentation_client import (
+    cancel_segmentation,
+    get_job_status,
+    segmentation_timeout,
+    submit_segmentation,
+)
 from .tracing import get_tracer, traced_task
 from .utils.inference import build_image_metadata
 from .utils.time import format_datetime, utc_now
@@ -130,14 +138,16 @@ def _retries_remaining() -> int | None:
     return job.retries_left if job is not None else None
 
 
-def _route_to_dead_letter(task_fn, payload: dict[str, Any], job_id: str | None) -> None:
+def _route_to_dead_letter(
+    task_fn, payload: dict[str, Any], job_id: str | None, *, queue_name: str | None = None
+) -> None:
     """Move an exhausted job's payload onto a dedicated, unconsumed
     dead-letter queue so operators can see/count permanently-failed jobs
     (see ``app.worker`` - no worker listens on `failed-*` queues) instead of
     them only ever showing up as a DB row with status='failed'.
     """
     try:
-        dead_letter_queue = get_dead_letter_queue(get_queue_name())
+        dead_letter_queue = get_dead_letter_queue(queue_name or get_queue_name())
         # RQ job IDs may only contain letters, numbers, underscores and
         # dashes - job_id is a uuid4, so a dash-joined prefix is safe.
         dead_letter_queue.enqueue(
@@ -171,6 +181,8 @@ def _handle_inference_failure(
     attempt do we mark the job permanently failed, audit the failure, and
     route the payload to the dead-letter queue.
     """
+    # The failure may have been one of the database, and left a broken transaction.
+    db.rollback()
     retries_left = _retries_remaining()
     if retries_left is not None and retries_left > 0:
         _mark_inference_job_retrying(db, job_id, exc)
@@ -244,9 +256,15 @@ def _handle_segmentation_failure(
     series_uid: str | None,
     preset: str,
     requested_by: str,
+    is_permanent: bool = False,
 ) -> None:
-    """Segmentation counterpart of ``_handle_inference_failure``."""
-    retries_left = _retries_remaining()
+    """Segmentation counterpart of ``_handle_inference_failure``.
+
+    A permanent failure is final at once. It is not a matter for operators
+    either, so it stays out of the dead-letter queue.
+    """
+    db.rollback()
+    retries_left = 0 if is_permanent else _retries_remaining()
     if retries_left is not None and retries_left > 0:
         _mark_segmentation_job_retrying(db, job_id, exc)
         add_audit_event(
@@ -281,7 +299,10 @@ def _handle_segmentation_failure(
         source="worker",
     )
     db.commit()
-    _route_to_dead_letter(run_segmentation_job, payload, job_id)
+    if not is_permanent:
+        _route_to_dead_letter(
+            run_segmentation_job, payload, job_id, queue_name=get_segmentation_queue_name()
+        )
 
 
 @traced_task("task.inference")
@@ -844,25 +865,63 @@ def run_comparison_inference_job(payload: dict[str, Any]) -> dict[str, Any]:
         db.close()
 
 
+class PermanentSegmentationError(RuntimeError):
+    """Another attempt would fail the same way."""
+
+
+# A restart of the segmenter should not cost an attempt.
+_SEGMENTER_UNREACHABLE_AFTER_S = 120.0
+
+
+def _wait_for_segmentation(db: Session, job_id: str, timeout_s: float) -> dict[str, Any] | None:
+    """Follow the segmenter until the job is over and return its manifest.
+
+    None if the job was deleted meanwhile. ``updated_at`` is a sign of life with
+    every round, see ``SegmentationService.fail_if_lost``.
+    """
+    poll_interval = float(os.getenv("SEGMENTATION_POLL_INTERVAL", "3"))
+    deadline = time.monotonic() + timeout_s
+    last_contact = time.monotonic()
+    while time.monotonic() < deadline:
+        time.sleep(poll_interval)
+        try:
+            state = get_job_status(job_id)
+        except httpx.HTTPError as exc:
+            is_answer = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500
+            if is_answer or time.monotonic() - last_contact > _SEGMENTER_UNREACHABLE_AFTER_S:
+                raise
+            logger.warning("Segmenter did not answer for %s: %s", job_id, exc)
+            continue
+        last_contact = time.monotonic()
+
+        db.expire_all()
+        job = db.get(SegmentationJob, job_id)
+        if job is None:
+            return None
+        status = str(state.get("status") or "running")
+        if status == "failed":
+            error = state.get("error") or "Segmenter reported failure"
+            raise (
+                RuntimeError(error) if state.get("retryable") else PermanentSegmentationError(error)
+            )
+        if status == "done":
+            return state.get("manifest") or {}
+        job.progress = float(state.get("progress") or 0.0)
+        job.updated_at = utc_now()
+        db.commit()
+    raise PermanentSegmentationError(
+        f"Not finished after {timeout_s / 60:.0f} minutes. "
+        "SEGMENTATION_JOB_TIMEOUT sets how long a segmentation may take."
+    )
+
+
 def run_segmentation_job(payload: dict[str, Any]) -> dict[str, Any]:
     """Drive a segmentation job: call the segmenter, poll, persist the manifest."""
-    import time
-
-    from .segmentation_client import (
-        get_job_status as seg_get_status,
-    )
-    from .segmentation_client import (
-        submit_segmentation,
-    )
-
     job_id = payload["job_id"]
     study_uid = payload["study_uid"]
     series_uid = payload["series_uid"]
     preset = payload.get("preset", "bone")
     requested_by = payload.get("requested_by") or "system"
-
-    poll_interval = float(os.getenv("SEGMENTATION_POLL_INTERVAL", "3"))
-    timeout_s = float(os.getenv("SEGMENTATION_JOB_TIMEOUT", "1800"))
 
     db = SessionLocal()
     try:
@@ -873,6 +932,7 @@ def run_segmentation_job(payload: dict[str, Any]) -> dict[str, Any]:
 
         job.status = "started"
         job.updated_at = utc_now()
+        job.error_message = None
         db.commit()
 
         add_audit_event(
@@ -885,35 +945,17 @@ def run_segmentation_job(payload: dict[str, Any]) -> dict[str, Any]:
         )
         db.commit()
 
+        # Sent again after a lost contact, it picks up the running calculation.
         submit_segmentation(
             job_id=job_id,
             study_uid=study_uid,
             series_uid=series_uid,
             preset=preset,
         )
-
-        deadline = time.monotonic() + timeout_s
-        manifest: dict[str, Any] | None = None
-        last_progress: float | None = None
-        while time.monotonic() < deadline:
-            time.sleep(poll_interval)
-            status_payload = seg_get_status(job_id)
-            status = str(status_payload.get("status") or "running")
-            progress = float(status_payload.get("progress") or 0.0)
-            if last_progress != progress:
-                job.progress = progress
-                job.updated_at = utc_now()
-                db.commit()
-                last_progress = progress
-
-            if status == "done":
-                manifest = status_payload.get("manifest") or {}
-                break
-            if status == "failed":
-                error = status_payload.get("error") or "Segmenter reported failure"
-                raise RuntimeError(error)
-        else:
-            raise TimeoutError(f"Segmentation job {job_id} exceeded {timeout_s}s")
+        manifest = _wait_for_segmentation(db, job_id, segmentation_timeout())
+        if manifest is None:
+            cancel_segmentation(job_id)
+            return {"status": "deleted"}
 
         completed_at = utc_now()
         job.status = "finished"
@@ -931,7 +973,7 @@ def run_segmentation_job(payload: dict[str, Any]) -> dict[str, Any]:
                 "job_id": job_id,
                 "preset": preset,
                 "series_uid": series_uid,
-                "label_count": len(manifest.get("labels", [])) if manifest else 0,
+                "label_count": len(manifest.get("labels", [])),
             },
             source="worker",
         )
@@ -939,6 +981,9 @@ def run_segmentation_job(payload: dict[str, Any]) -> dict[str, Any]:
 
         return {"status": "finished", "manifest": manifest}
     except Exception as exc:
+        is_permanent = isinstance(exc, PermanentSegmentationError)
+        if is_permanent:
+            cancel_segmentation(job_id)
         _handle_segmentation_failure(
             db,
             payload=payload,
@@ -948,7 +993,11 @@ def run_segmentation_job(payload: dict[str, Any]) -> dict[str, Any]:
             series_uid=series_uid,
             preset=preset,
             requested_by=requested_by,
+            is_permanent=is_permanent,
         )
+        if is_permanent:
+            # Raising would make RQ try again.
+            return {"status": "failed"}
         raise
     finally:
         db.close()

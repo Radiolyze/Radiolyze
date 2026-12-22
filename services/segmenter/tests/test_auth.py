@@ -8,9 +8,7 @@ open/closed default is caught either way.
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
-import SimpleITK as sitk
 from fastapi.testclient import TestClient
 
 _API_KEY_HEADER = "X-Segmenter-Api-Key"
@@ -20,16 +18,8 @@ _API_KEY_HEADER = "X-Segmenter-Api-Key"
 def segmenter_app(tmp_path, monkeypatch):
     monkeypatch.setenv("SEGMENTATION_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("SEGMENTER_API_KEY", raising=False)
-    from app import dicom_loader
     from app import main as segmenter_main
 
-    async def _fake_fetch(*_args, **_kwargs):
-        arr = np.full((8, 16, 16), -500.0, dtype=np.float32)
-        image = sitk.GetImageFromArray(arr)
-        image.SetSpacing((1.0, 1.0, 1.0))
-        return dicom_loader.LoadedVolume(image=image, modality="CT", instance_count=8)
-
-    monkeypatch.setattr(segmenter_main, "fetch_series_volume", _fake_fetch)
     return segmenter_main.app
 
 
@@ -52,6 +42,7 @@ def test_requests_allowed_when_key_unconfigured(segmenter_app):
         ("POST", "/segment/bone", {"job_id": "x", "study_uid": "1", "series_uid": "2"}),
         ("POST", "/segment/total", {"job_id": "x", "study_uid": "1", "series_uid": "2"}),
         ("GET", "/jobs/x", None),
+        ("DELETE", "/jobs/x", None),
         ("GET", "/jobs/x/manifest", None),
         ("GET", "/jobs/x/mesh/1", None),
         ("GET", "/jobs/x/mask/1", None),

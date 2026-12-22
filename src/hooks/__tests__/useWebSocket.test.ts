@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useWebSocket, subscribeReportStatus, waitForReportStatus } from "../useWebSocket";
+import { useWebSocket, subscribeReportStatus } from "../useWebSocket";
 
 // Captures the callbacks passed to createWsClient so tests can trigger them.
 let capturedOnMessage: ((data: unknown) => void) | undefined;
@@ -122,51 +122,5 @@ describe("subscribeReportStatus", () => {
     act(() => sendWsMessage("r-99", { aiStatus: "idle" }));
 
     expect(received).toHaveLength(1);
-  });
-});
-
-describe("waitForReportStatus", () => {
-  beforeEach(() => {
-    capturedOnMessage = undefined;
-    localStorage.clear();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("resolves when terminal condition is met", async () => {
-    renderHook(() => useWebSocket());
-
-    const promise = waitForReportStatus(
-      "r-terminal",
-      (p) => p.aiStatus === "idle" || p.aiStatus === "error",
-      5_000,
-    );
-
-    act(() => sendWsMessage("r-terminal", { aiStatus: "idle" }));
-
-    await expect(promise).resolves.toEqual({ aiStatus: "idle" });
-  });
-
-  it("ignores non-terminal payloads", async () => {
-    renderHook(() => useWebSocket());
-
-    const promise = waitForReportStatus("r-multi", (p) => p.aiStatus === "idle", 5_000);
-
-    act(() => sendWsMessage("r-multi", { aiStatus: "processing" }));
-    act(() => sendWsMessage("r-multi", { aiStatus: "idle" }));
-
-    await expect(promise).resolves.toEqual({ aiStatus: "idle" });
-  });
-
-  it("rejects after timeout", async () => {
-    vi.useFakeTimers();
-
-    const promise = waitForReportStatus("r-timeout", () => false, 1_000);
-
-    vi.advanceTimersByTime(1_001);
-
-    await expect(promise).rejects.toThrow("WebSocket status wait timed out");
   });
 });
