@@ -27,6 +27,7 @@
     "all": "Alle"
   },
   "table": {
+    "notOpened": "Noch nicht geöffnet",
     "patient": "Patient",
     "study": "Studie",
     "modality": "Modalität",
@@ -56,8 +57,13 @@
     "refresh": "Aktualisieren"
   },
   "bulk": {
+    "onlyOpened": "Unterschrieben werden nur Berichte, die Sie in der aktuellen Fassung geöffnet haben.",
+    "leftOut_one": "{{count}} Bericht fehlt hier: Sie haben ihn in der aktuellen Fassung noch nicht geöffnet.",
+    "leftOut_other": "{{count}} Berichte fehlen hier: Sie haben sie in der aktuellen Fassung noch nicht geöffnet.",
+    "notOpened": "{{count}} nicht geöffnet",
     "title": "Massenaktionen",
-    "confirmApprove": "Möchten Sie {{count}} Befunde freigeben?",
+    "confirmApprove_one": "Möchten Sie {{count}} Befund freigeben?",
+    "confirmApprove_other": "Möchten Sie {{count}} Befunde freigeben?",
     "confirmExport": "Möchten Sie {{count}} Befunde exportieren?",
     "processing": "Verarbeite {{current}} von {{total}}...",
     "completed": "{{count}} Befunde erfolgreich verarbeitet",

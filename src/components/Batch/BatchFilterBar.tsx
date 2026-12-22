@@ -23,6 +23,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
+import { SignerNameField } from "@/components/Forms/SignerNameField";
+import type { BatchReport } from "@/hooks/useBatchReports";
+import { useSigner } from "@/hooks/useSigner";
 import type { ReportStatus } from "@/types/radiology";
 
 interface BatchFilterBarProps {
@@ -34,10 +37,12 @@ interface BatchFilterBarProps {
   onModalityFilterChange: (value: string) => void;
   modalities: string[];
   selectedCount: number;
-  approvableSelected: number;
+  approvable: BatchReport[];
+  /** Selected reports that could be signed if the user had opened them. */
+  unopenedCount: number;
   isProcessing: boolean;
   processProgress: number;
-  onBulkApprove: () => void;
+  onBulkApprove: (signature: string) => void;
   onBulkExport: () => void;
   onBulkDelete: () => void;
 }
@@ -53,7 +58,8 @@ export function BatchFilterBar({
   onModalityFilterChange,
   modalities,
   selectedCount,
-  approvableSelected,
+  approvable,
+  unopenedCount,
   isProcessing,
   processProgress,
   onBulkApprove,
@@ -62,6 +68,8 @@ export function BatchFilterBar({
 }: BatchFilterBarProps) {
   const { t } = useTranslation("batch");
   const { t: tCommon } = useTranslation("common");
+  const { t: tReport } = useTranslation("report");
+  const { signer, isLoggedIn, name, setName } = useSigner();
 
   return (
     <Card>
@@ -111,25 +119,46 @@ export function BatchFilterBar({
             <div className="flex items-center gap-2 ml-auto">
               <Badge variant="secondary">{t("actions.selected", { count: selectedCount })}</Badge>
 
+              {unopenedCount > 0 && (
+                <span className="text-xs text-warning">
+                  {t("bulk.notOpened", { count: unopenedCount })}
+                </span>
+              )}
+
               <AlertDialog>
                 <AlertDialogTrigger asChild>
-                  <Button variant="default" size="sm" disabled={approvableSelected === 0}>
+                  <Button variant="default" size="sm" disabled={approvable.length === 0}>
                     <Send className="h-4 w-4 mr-1" />
-                    {tCommon("actions.approve")} ({approvableSelected})
+                    {tCommon("actions.approve")} ({approvable.length})
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>
-                      {t("bulk.confirmApprove", { count: approvableSelected })}
+                      {t("bulk.confirmApprove", { count: approvable.length })}
                     </AlertDialogTitle>
                     <AlertDialogDescription>
-                      {t("bulk.confirmApprove", { count: approvableSelected })}
+                      {t("bulk.onlyOpened")}
+                      {unopenedCount > 0 && ` ${t("bulk.leftOut", { count: unopenedCount })}`}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
+                  <ul className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-border p-3 text-sm">
+                    {approvable.map((report) => (
+                      <li key={report.id}>
+                        {[report.patientName, report.mrn, report.studyDescription].join(" · ")}
+                      </li>
+                    ))}
+                  </ul>
+                  {isLoggedIn ? (
+                    <p className="text-sm font-medium text-foreground">
+                      {tReport("approval.signingAs", { name: signer })}
+                    </p>
+                  ) : (
+                    <SignerNameField id="bulk-signature" value={name} onChange={setName} />
+                  )}
                   <AlertDialogFooter>
                     <AlertDialogCancel>{tCommon("actions.cancel")}</AlertDialogCancel>
-                    <AlertDialogAction onClick={onBulkApprove}>
+                    <AlertDialogAction disabled={!signer} onClick={() => onBulkApprove(signer)}>
                       {tCommon("actions.approve")}
                     </AlertDialogAction>
                   </AlertDialogFooter>

@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { CheckCircle, Clock, FileText, RefreshCw, XCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { CheckCircle, Clock, FileText, FolderOpen, RefreshCw, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -112,6 +114,7 @@ export function BatchReportsTable({
             <TableHead>{t("table.priority")}</TableHead>
             <TableHead>-</TableHead>
             <TableHead className="text-right">TAT</TableHead>
+            <TableHead className="text-right">{t("table.actions")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -145,11 +148,14 @@ export function BatchReportsTable({
                 <TableCell>
                   <Skeleton className="h-4 w-8 ml-auto" />
                 </TableCell>
+                <TableCell>
+                  <Skeleton className="h-8 w-20 ml-auto" />
+                </TableCell>
               </TableRow>
             ))}
           {errorMessage && !isLoading && (
             <TableRow>
-              <TableCell colSpan={9}>
+              <TableCell colSpan={10}>
                 <EmptyState
                   icon={XCircle}
                   title={errorMessage}
@@ -196,6 +202,9 @@ export function BatchReportsTable({
                   <Badge variant="outline" className={statusConf.color}>
                     {statusConf.label}
                   </Badge>
+                  {report.status === "draft" && !report.isOpened && (
+                    <p className="mt-1 text-xs text-warning">{t("table.notOpened")}</p>
+                  )}
                 </TableCell>
                 <TableCell>
                   <span className={cn("text-sm font-medium", qaConf.color)}>{qaConf.label}</span>
@@ -209,13 +218,21 @@ export function BatchReportsTable({
                 <TableCell className="text-right font-mono text-sm">
                   {report.turnaroundMinutes ? `${report.turnaroundMinutes}m` : "—"}
                 </TableCell>
+                <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/?report=${encodeURIComponent(report.id)}`}>
+                      <FolderOpen className="h-4 w-4 mr-1" />
+                      {t("actions.open")}
+                    </Link>
+                  </Button>
+                </TableCell>
               </TableRow>
             );
           })}
 
           {reports.length === 0 && !isLoading && !errorMessage && (
             <TableRow>
-              <TableCell colSpan={9}>
+              <TableCell colSpan={10}>
                 <EmptyState
                   icon={FileText}
                   title={t("table.noResults")}

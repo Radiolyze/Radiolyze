@@ -27,10 +27,12 @@ export function useBatchSelection(filteredReports: BatchReport[]) {
   const isAllSelected = filteredReports.length > 0 && selectedIds.size === filteredReports.length;
   const isSomeSelected = selectedIds.size > 0 && selectedIds.size < filteredReports.length;
 
-  const approvableSelected = useMemo(() => {
-    return filteredReports.filter(
+  const { approvable, unopenedCount } = useMemo(() => {
+    const ready = filteredReports.filter(
       (r) => selectedIds.has(r.id) && r.status === "draft" && r.qaStatus === "pass",
-    ).length;
+    );
+    const opened = ready.filter((r) => r.isOpened);
+    return { approvable: opened, unopenedCount: ready.length - opened.length };
   }, [filteredReports, selectedIds]);
 
   return {
@@ -40,6 +42,7 @@ export function useBatchSelection(filteredReports: BatchReport[]) {
     handleSelectOne,
     isAllSelected,
     isSomeSelected,
-    approvableSelected,
+    approvable,
+    unopenedCount,
   };
 }

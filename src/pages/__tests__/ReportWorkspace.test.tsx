@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import type { ImageRef, QueueItem, Report, ReportStatus, Series } from "@/types/radiology";
 import { useDicomWebQueue } from "@/hooks/useDicomWebQueue";
 import { usePriorStudies } from "@/hooks/usePriorStudies";
@@ -121,7 +122,12 @@ vi.mock("@/hooks/useDateFormat", () => ({
 }));
 vi.mock("@/services/auditLogger", () => ({ auditLogger: { logEvent: vi.fn() } }));
 vi.mock("@/services/reportClient", () => ({
-  reportClient: { getReport: vi.fn(), updateReport: vi.fn(), createComparison: vi.fn() },
+  reportClient: {
+    getReport: vi.fn(),
+    updateReport: vi.fn(),
+    createComparison: vi.fn(),
+    recordView: vi.fn().mockResolvedValue(undefined),
+  },
 }));
 vi.mock("@/services/qaClient", () => ({
   qaClient: { runChecks: vi.fn().mockResolvedValue({ passes: true, warnings: [], failures: [] }) },
@@ -204,8 +210,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 // MainLayout renders the app header, which reads the current route.
-const workspace = () => (
-  <MemoryRouter>
+const workspace = (path = "/") => (
+  <MemoryRouter initialEntries={[path]}>
     <ReportWorkspace />
   </MemoryRouter>
 );
@@ -230,6 +236,22 @@ describe("ReportWorkspace — before a report is open", () => {
 });
 
 describe("ReportWorkspace — with a worklist", () => {
+  it("opens the report the address asks for", async () => {
+    mockQueue([queueItem("a", "Doe^Jane"), queueItem("b", "Roe^Jim")]);
+    render(workspace("/?report=report-b"));
+
+    await waitFor(() => expect(screen.getByTestId("report")).toHaveTextContent("report-b"));
+    expect(screen.getByTestId("patient")).toHaveTextContent("Roe^Jim");
+  });
+
+  it("says so when it opens another report than the one asked for", async () => {
+    mockQueue([queueItem("a", "Doe^Jane")]);
+    render(workspace("/?report=report-x"));
+
+    await waitFor(() => expect(screen.getByTestId("report")).toHaveTextContent("report-a"));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the first item, its series and its report", async () => {
     mockQueue([queueItem("a", "Doe^Jane", "Erster Befund"), queueItem("b", "Roe^Jim")]);
     renderWorkspace();

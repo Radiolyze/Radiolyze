@@ -16,7 +16,7 @@ vi.mock("@/services/auditLogger", () => ({
 }));
 
 vi.mock("@/services/reportClient", () => ({
-  reportClient: { exportStructuredReport: vi.fn() },
+  reportClient: { exportStructuredReport: vi.fn(), recordView: vi.fn() },
 }));
 
 vi.mock("@/lib/logger", () => ({
@@ -40,7 +40,9 @@ const report = (overrides: Partial<Report> = {}): Report => ({
   ...overrides,
 });
 
-const setup = (initial: Report | null) => {
+const recordView = vi.mocked(reportClient.recordView);
+
+const setup = (initial: Report | null, hasConflict = false) => {
   const current = { report: initial ?? undefined };
   const mocks = {
     getReport: vi.fn(() => current.report),
@@ -49,9 +51,10 @@ const setup = (initial: Report | null) => {
     addAddendum: vi.fn().mockResolvedValue(undefined),
     runQAChecks: vi.fn().mockResolvedValue({ status: "pass", checks: [], warnings: [] }),
   };
-  const view = renderHook(({ value }) => useReportActions({ report: value, ...mocks }), {
-    initialProps: { value: initial },
-  });
+  const view = renderHook(
+    (props) => useReportActions({ report: props.value, hasConflict: props.hasConflict, ...mocks }),
+    { initialProps: { value: initial, hasConflict } },
+  );
   return { ...view, ...mocks, current };
 };
 
@@ -60,6 +63,7 @@ const revokeObjectURL = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  recordView.mockResolvedValue(undefined);
   URL.createObjectURL = createObjectURL;
   URL.revokeObjectURL = revokeObjectURL;
   exportStructuredReport.mockResolvedValue({
@@ -90,14 +94,14 @@ describe("useReportActions — audit", () => {
 
   it("records once per report, not on every render", () => {
     const { rerender } = setup(report());
-    rerender({ value: report({ qaStatus: "pass" }) });
+    rerender({ value: report({ qaStatus: "pass" }), hasConflict: false });
 
     expect(logEvent).toHaveBeenCalledTimes(1);
   });
 
   it("records again when a different report is opened", () => {
     const { rerender } = setup(report());
-    rerender({ value: report({ id: "report-2", studyId: "study-2" }) });
+    rerender({ value: report({ id: "report-2", studyId: "study-2" }), hasConflict: false });
 
     expect(logEvent).toHaveBeenCalledTimes(2);
     expect(logEvent).toHaveBeenLastCalledWith({
@@ -105,6 +109,33 @@ describe("useReportActions — audit", () => {
       reportId: "report-2",
       studyId: "study-2",
     });
+  });
+});
+
+describe("useReportActions — what was on screen", () => {
+  it("tells the backend which version is shown, and again when that changes", () => {
+    const { rerender } = setup(report({ version: "v1" }));
+    rerender({ value: report({ version: "v1", qaStatus: "pass" }), hasConflict: false });
+    rerender({ value: report({ version: "v2" }), hasConflict: false });
+
+    expect(recordView.mock.calls).toEqual([
+      ["report-1", "v1"],
+      ["report-1", "v2"],
+    ]);
+  });
+
+  it("waits while the screen shows the user's own text instead", () => {
+    const changed = report({ version: "v2" });
+    const { rerender } = setup(changed, true);
+    expect(recordView).not.toHaveBeenCalled();
+
+    rerender({ value: changed, hasConflict: false });
+    expect(recordView).toHaveBeenCalledWith("report-1", "v2");
+  });
+
+  it("has nothing to say about a signed report", () => {
+    setup(report({ version: "v1", status: "finalized" }));
+    expect(recordView).not.toHaveBeenCalled();
   });
 });
 

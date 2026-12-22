@@ -62,7 +62,12 @@ export function useStudyLookup(studyIds: string[]) {
               : Array.isArray((response as { Studies?: unknown[] }).Studies)
                 ? (response as { Studies: unknown[] }).Studies
                 : [];
-            const record = records[0];
+            // Never another study's patient, even if the server ignores the filter.
+            const record = records.find((candidate) =>
+              typeof candidate === "string"
+                ? candidate === studyId
+                : resolveStudyId(candidate as DicomJsonRecord, studyId) === studyId,
+            );
             if (!record) {
               return { id: studyId, entry: buildFallbackEntry(studyId) };
             }

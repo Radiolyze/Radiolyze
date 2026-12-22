@@ -37,6 +37,8 @@ export interface ReportResponsePayload {
   id: string;
   /** Hash of the report's text; send it back as `If-Match`. */
   version?: string;
+  /** The version the logged-in user had open last; they can sign only that one. */
+  viewed_version?: string | null;
   addenda?: ReportAddendumResponsePayload[];
   study_id: string;
   patient_id: string;
@@ -131,6 +133,10 @@ export const reportClient = {
       findings_text: payload.findingsText,
       impression_text: payload.impressionText,
     });
+  },
+  /** Tell the backend that this version of the text is on screen. */
+  async recordView(reportId: string, version: string): Promise<void> {
+    await apiClient.post(`${REPORTS_ENDPOINT}/${reportId}/views`, { version });
   },
   /**
    * Sign the saved report. The backend takes the signer from the session;

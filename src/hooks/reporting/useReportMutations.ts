@@ -112,6 +112,9 @@ export function useReportMutations({
     (reportId: string, signature?: string) =>
       enqueue(reportId, async () => {
         const { version } = await writeDraft(reportId);
+        // The approval dialog showed this text. Noting it on opening may have
+        // failed, and the backend signs nothing the user did not have open.
+        if (version) await reportClient.recordView(reportId, version);
         accept(await reportClient.finalizeReport(reportId, signature, version));
       }),
     [accept, enqueue, writeDraft],

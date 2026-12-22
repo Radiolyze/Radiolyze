@@ -16,7 +16,7 @@ export default function Batch() {
   const { t } = useTranslation("batch");
   const { t: tCommon } = useTranslation("common");
 
-  const { reports, setReports, isLoading, errorMessage, wsConnected } = useBatchReports();
+  const { reports, updateReport, isLoading, errorMessage, wsConnected } = useBatchReports();
 
   const {
     searchQuery,
@@ -37,11 +37,12 @@ export default function Batch() {
     handleSelectOne,
     isAllSelected,
     isSomeSelected,
-    approvableSelected,
+    approvable,
+    unopenedCount,
   } = useBatchSelection(filteredReports);
 
   const { isProcessing, processProgress, handleBulkApprove, handleBulkExport, handleBulkDelete } =
-    useBatchBulkActions({ reports, selectedIds, setReports, setSelectedIds });
+    useBatchBulkActions({ approvable, selectedIds, updateReport, setSelectedIds });
 
   const hasActiveFilters =
     Boolean(searchQuery) || statusFilter !== "all" || modalityFilter !== "all";
@@ -94,7 +95,8 @@ export default function Batch() {
           onModalityFilterChange={setModalityFilter}
           modalities={modalities}
           selectedCount={selectedIds.size}
-          approvableSelected={approvableSelected}
+          approvable={approvable}
+          unopenedCount={unopenedCount}
           isProcessing={isProcessing}
           processProgress={processProgress}
           onBulkApprove={handleBulkApprove}
