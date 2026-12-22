@@ -7,11 +7,9 @@ tests run without a network or GPU.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
 from unittest.mock import patch
 
 import httpx
-import pytest
 
 
 def _seg_app_factory(handler):
@@ -93,67 +91,6 @@ def test_total_preset_is_accepted(client, db):
     record = db.get(SegmentationJob, body["job_id"])
     assert record is not None
     assert record.preset == "total"
-
-
-def test_get_job_returns_running_then_finished(client, db, monkeypatch):
-    create = client.post(
-        "/api/v1/segmentation/jobs",
-        json={"study_uid": "uid-1", "series_uid": "uid-1.1", "preset": "bone"},
-    )
-    job_id = create.json()["job_id"]
-
-    manifest = {
-        "job_id": job_id,
-        "preset": "bone",
-        "source": {"study_uid": "uid-1", "series_uid": "uid-1.1", "modality": "CT"},
-        "volume": {
-            "spacing": [1, 1, 1],
-            "origin": [0, 0, 0],
-            "direction": [1, 0, 0, 0, 1, 0, 0, 0, 1],
-            "shape": [10, 10, 10],
-        },
-        "labels": [
-            {
-                "id": 1,
-                "name": "bone",
-                "color": [0.93, 0.87, 0.74],
-                "volume_ml": 12.5,
-                "voxel_count": 1234,
-                "vertex_count": 500,
-                "face_count": 800,
-                "mask_url": f"/jobs/{job_id}/mask/1",
-                "mesh_url": f"/jobs/{job_id}/mesh/1",
-                "vtp_url": f"/jobs/{job_id}/mesh/1?format=vtp",
-            }
-        ],
-        "warnings": [],
-    }
-
-    statuses: Iterable[dict] = iter(
-        [
-            {"job_id": job_id, "status": "running", "progress": 0.4, "manifest": None},
-            {"job_id": job_id, "status": "done", "progress": 1.0, "manifest": manifest},
-        ]
-    )
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=next(statuses))
-
-    transport = _seg_app_factory(_handler)
-    real_client = httpx.Client
-
-    def _patched_client(*args, **kwargs):
-        kwargs["transport"] = transport
-        return real_client(*args, **kwargs)
-
-    with patch("app.segmentation_client.httpx.Client", _patched_client):
-        first = client.get(f"/api/v1/segmentation/jobs/{job_id}").json()
-        assert first["status"] in {"queued", "started"}
-        assert first["progress"] == pytest.approx(0.4)
-
-        second = client.get(f"/api/v1/segmentation/jobs/{job_id}").json()
-        assert second["status"] == "finished"
-        assert second["manifest"]["labels"][0]["name"] == "bone"
 
 
 def test_mesh_streaming_falls_back_to_segmenter_when_local_missing(

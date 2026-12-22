@@ -291,36 +291,41 @@ def test_each_queue_route_writes_its_own_audit_event_type(
 # ---------------------------------------------------------------------------
 # /status: the stuck-job transition and the metadata allow-list
 # ---------------------------------------------------------------------------
-def test_status_fails_a_job_that_outlived_the_timeout(client, db) -> None:
-    """A queued job older than INFERENCE_JOB_TIMEOUT is flipped to failed on
-    read, and the transition is persisted rather than only reported."""
-    timeout = int(os.getenv("INFERENCE_JOB_TIMEOUT", "600"))
-    db.add(
-        InferenceJob(
-            id="stale-job",
-            status="queued",
-            model_version="m1",
-            queued_at=utc_now() - timedelta(seconds=timeout + 60),
-        )
-    )
+def _status_after(client, db, job_id: str = "job", **times: float) -> dict:
+    """Store a job whose timestamps lie the given number of seconds back."""
+    ago = {name: utc_now() - timedelta(seconds=seconds) for name, seconds in times.items()}
+    status = "started" if "started_at" in ago else "queued"
+    db.add(InferenceJob(id=job_id, status=status, model_version="m1", **ago))
     db.commit()
+    return client.get(f"/api/v1/inference/status/{job_id}").json()
 
-    response = client.get("/api/v1/inference/status/stale-job")
-    assert response.status_code == 200
-    assert response.json()["status"] == "failed"
-    assert f"timed out after {timeout}s" in response.json()["error"]
 
+def test_waiting_in_the_queue_is_no_failure(client, db) -> None:
+    """Other jobs may take their time. It used to fail and run later all the same."""
+    from app.queue import get_queue
+
+    get_queue().enqueue("operator.add", 1, 2, job_id="job")
+    assert _status_after(client, db, queued_at=5000)["status"] == "queued"
+
+
+def test_a_queued_job_that_is_gone_from_the_queue_has_failed(client, db) -> None:
+    status = _status_after(client, db, queued_at=5000)
+    assert (status["status"], status["error"]) == ("failed", "Job was lost before it ran")
     db.expire_all()
-    stored = db.get(InferenceJob, "stale-job")
-    assert stored is not None
-    assert stored.status == "failed"
+    assert db.get(InferenceJob, "job").status == "failed"
+
+    # The row is written a moment after the job is queued, so give it time.
+    assert _status_after(client, db, "fresh", queued_at=5)["status"] == "queued"
 
 
-def test_status_leaves_a_fresh_queued_job_alone(client, db) -> None:
-    db.add(InferenceJob(id="fresh-job", status="queued", model_version="m1", queued_at=utc_now()))
-    db.commit()
+def test_the_timeout_counts_from_the_start(client, db) -> None:
+    timeout = int(os.getenv("INFERENCE_JOB_TIMEOUT", "600"))
+    running = _status_after(client, db, "running", queued_at=9000, started_at=timeout - 60)
+    assert running["status"] == "started"
 
-    assert client.get("/api/v1/inference/status/fresh-job").json()["status"] == "queued"
+    dead = _status_after(client, db, "dead", queued_at=9000, started_at=timeout + 120)
+    assert dead["status"] == "failed"
+    assert f"timed out after {timeout}s" in dead["error"]
 
 
 def test_status_filters_result_metadata_to_the_allow_list(client, db) -> None:

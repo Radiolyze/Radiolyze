@@ -22,6 +22,7 @@ from ..schemas_segmentation import (
     SegmentationStatusResponse,
 )
 from ..segmentation_client import (
+    cancel_segmentation,
     download_dicom_seg,
     stream_mask,
     stream_mesh,
@@ -95,7 +96,7 @@ def get_segmentation_job(job_id: str, db: Session = Depends(get_db)) -> Segmenta
     record = db.get(SegmentationJob, job_id)
     if not record:
         raise HTTPException(status_code=404, detail="Segmentation job not found")
-    record = SegmentationService(db).refresh_from_segmenter(record)
+    record = SegmentationService(db).fail_if_lost(record)
     manifest = (
         SegmentationManifest.model_validate(record.manifest_json)
         if isinstance(record.manifest_json, dict)
@@ -329,8 +330,14 @@ def delete_segmentation_job(
     record = db.get(SegmentationJob, job_id)
     if not record:
         raise HTTPException(status_code=404, detail="Segmentation job not found")
-    if record.data_dir:
-        base = Path(record.data_dir)
+    data_dir = record.data_dir
+    is_running = record.status in {"queued", "started"}
+    db.delete(record)
+    db.commit()
+    if is_running:
+        cancel_segmentation(job_id)
+    if data_dir:
+        base = Path(data_dir)
         if base.is_dir():
             for child in sorted(base.rglob("*"), key=lambda p: -len(p.parts)):
                 try:
@@ -341,5 +348,3 @@ def delete_segmentation_job(
                 base.rmdir()
             except OSError:
                 pass
-    db.delete(record)
-    db.commit()

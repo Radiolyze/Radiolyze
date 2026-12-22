@@ -43,7 +43,7 @@ write_volume() { # <service> <path> <archive>
 }
 
 # Everything that writes. Stopped containers stay stopped if a step fails.
-docker compose stop backend worker segmenter orthanc
+docker compose stop backend worker worker-segmentation segmenter orthanc
 docker compose up -d --wait db
 
 # SQL from stdin, against the maintenance database unless told otherwise.

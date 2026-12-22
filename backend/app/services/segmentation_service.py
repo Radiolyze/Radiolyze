@@ -1,8 +1,7 @@
 """Segmentation job creation and segmenter status reconciliation.
 
 Encapsulates the business logic behind the segmentation endpoints: creating a
-queued job (DB row + audit + RQ enqueue) and refreshing a job row from the
-segmenter microservice when the worker hasn't caught up yet. Streaming,
+queued job (DB row + audit + RQ enqueue) and noticing that one got lost. Streaming,
 path-safety and PACS push concerns remain in the route handlers.
 """
 
@@ -10,18 +9,21 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
 from ..audit import actor_id_of, add_audit_event
 from ..models import SegmentationJob, User
-from ..queue import default_retry, get_queue
+from ..queue import default_retry, get_segmentation_queue, is_lost
 from ..schemas_segmentation import SegmentationCreateRequest
-from ..segmentation_client import get_job_status as segmenter_status
-from ..segmentation_client import segmentation_data_dir
+from ..segmentation_client import segmentation_data_dir, segmentation_timeout
 from ..tasks import run_segmentation_job
 from ..utils.time import utc_now
+
+# The row is written before the job is in the queue.
+_QUEUE_GRACE = timedelta(minutes=1)
+_LOST_AFTER = timedelta(minutes=20)
 
 
 class SegmentationService:
@@ -30,10 +32,8 @@ class SegmentationService:
 
     @staticmethod
     def job_timeout() -> int:
-        try:
-            return int(os.getenv("SEGMENTATION_JOB_TIMEOUT", "1800"))
-        except ValueError:
-            return 1800
+        """When RQ stops the job. The task stops itself before, and says why."""
+        return int(segmentation_timeout()) + 300
 
     @staticmethod
     def result_ttl() -> int:
@@ -91,7 +91,7 @@ class SegmentationService:
             "preset": payload.preset,
             "requested_by": requested_by,
         }
-        queue = get_queue()
+        queue = get_segmentation_queue()
         queue.enqueue(
             run_segmentation_job,
             job_payload,
@@ -104,40 +104,25 @@ class SegmentationService:
 
         return job_id, queued_at
 
-    def refresh_from_segmenter(self, record: SegmentationJob) -> SegmentationJob:
-        """Refresh the DB row from the segmenter when the worker hasn't caught up."""
-        if record.status in {"finished", "failed"}:
-            return record
-        try:
-            payload = segmenter_status(record.id)
-        except Exception:
-            return record
+    def fail_if_lost(self, record: SegmentationJob) -> SegmentationJob:
+        """Fail a job that nothing is working on any more.
 
-        status = str(payload.get("status") or record.status)
-        progress = payload.get("progress")
-        manifest = payload.get("manifest")
-
-        changed = False
-        if isinstance(progress, (int, float)) and float(progress) != record.progress:
-            record.progress = float(progress)
-            changed = True
-        if status == "done" and record.status != "finished":
-            record.status = "finished"
-            record.progress = 1.0
-            if manifest:
-                record.manifest_json = manifest
-            record.updated_at = utc_now()
-            changed = True
-        elif status == "failed" and record.status != "failed":
+        The worker reports every few seconds while a job runs. After a crash RQ
+        gives the job to a worker again within about ten minutes.
+        """
+        silence = utc_now() - (record.updated_at or record.created_at)
+        if record.status == "queued":
+            is_over = silence > _QUEUE_GRACE and is_lost(record.id)
+        else:
+            is_over = record.status == "started" and silence > _LOST_AFTER
+        if is_over:
+            # It may have been picked up in this very moment.
+            status = record.status
+            self.db.refresh(record)
+            is_over = record.status == status
+        if is_over:
             record.status = "failed"
-            record.error_message = payload.get("error") or "Segmenter reported failure"
+            record.error_message = "The segmentation was interrupted. Please start it again."
             record.updated_at = utc_now()
-            changed = True
-        elif record.status == "queued" and status not in {"queued"}:
-            record.status = "started" if status == "running" else status
-            record.updated_at = utc_now()
-            changed = True
-
-        if changed:
             self.db.commit()
         return record
