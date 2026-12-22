@@ -27,6 +27,24 @@ for the full history.
   passwords need at least 12 characters.
 - `python-jose` replaced by `PyJWT`; OpenTelemetry updated past its advisory.
 
+### Clinical safety
+
+- **Changed default:** a failing AI model now fails the job. Before, a random
+  mock finding was written to the report under the real model's name, also with
+  the GPU overlay. `VLLM_FALLBACK_TO_MOCK` and `MEDASR_FALLBACK_TO_MOCK` default
+  to `false`. Mock text is stored under a `mock-…` model name and flagged in
+  the report panel. Rows written before this keep the wrong name:
+  `SELECT id, report_id FROM inference_jobs WHERE metadata->>'provider' = 'mock'`.
+- Lengths in the viewer use the pixel spacing from the DICOM header. A 1 mm
+  placeholder used to override it, so at 0.7 mm spacing a 70 mm distance read as
+  100 mm. Images without spacing are measured in px. Drawn training annotations
+  are converted to pixels, the unit the exports expect.
+- Report text keeps comparisons such as "<5 mm … >10 mm". Everything between
+  `<` and the next `>` used to be deleted on save. The PDF export escapes such
+  text instead of failing on it.
+- A status event no longer replaces the unsaved draft with the last fetched
+  version, nor resets the viewer to the first series.
+
 ### Added
 
 - `category` (`pathological` / `anatomical` / `other`) on every localization
