@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from sqlalchemy.orm import Session
 
 from ..audit import add_audit_event
-from ..models import InferenceJob, Report, ReportAddendum, ReportRevision, User
+from ..models import InferenceJob, Report, ReportAddendum, ReportRevision, ReportView, User
 from ..schemas import (
     ReportAddendumRequest,
     ReportAddendumResponse,
@@ -33,8 +33,10 @@ from .report_lock import is_final, load_for_write
 
 
 class ReportService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, user: User | None = None) -> None:
+        """``user`` is whoever is logged in; None only with AUTH_REQUIRED=false."""
         self.db = db
+        self.user = user
 
     # ------------------------------------------------------------------
     # Inference-job lookups
@@ -77,6 +79,7 @@ class ReportService:
         report: Report,
         inference_job: InferenceJob | None = None,
         addenda: Iterable[ReportAddendum] = (),
+        viewed_version: str | None = None,
     ) -> ReportResponse:
         return ReportResponse(
             id=report.id,
@@ -99,6 +102,7 @@ class ReportService:
             inference_job_id=inference_job.id if inference_job else None,
             inference_completed_at=inference_job.completed_at if inference_job else None,
             version=ReportService.compute_etag(report),
+            viewed_version=viewed_version,
             addenda=[ReportService.serialize_addendum(a) for a in addenda],
         )
 
@@ -121,7 +125,11 @@ class ReportService:
         ids = [r.id for r in reports]
         latest = self.get_latest_inference_jobs(ids)
         addenda = self.get_addenda(ids)
-        return [self.serialize(r, latest.get(r.id), addenda.get(r.id, ())) for r in reports]
+        viewed = self.get_viewed_versions(ids)
+        return [
+            self.serialize(r, latest.get(r.id), addenda.get(r.id, ()), viewed.get(r.id))
+            for r in reports
+        ]
 
     @staticmethod
     def compute_etag(report: Report) -> str:
@@ -181,9 +189,42 @@ class ReportService:
                 grouped.setdefault(addendum.report_id, []).append(addendum)
         return grouped
 
+    def get_viewed_versions(self, report_ids: builtins.list[str]) -> dict[str, str]:
+        """The version the logged-in user had open last, per report id."""
+        if self.user is None or not report_ids:
+            return {}
+        views = self.db.query(ReportView).filter(
+            ReportView.user_id == self.user.id, ReportView.report_id.in_(report_ids)
+        )
+        return {view.report_id: view.version for view in views}
+
+    def _get_view(self, report_id: str) -> ReportView | None:
+        if self.user is None:
+            return None
+        return self.db.get(ReportView, (report_id, self.user.id))
+
     # ------------------------------------------------------------------
     # Mutations
     # ------------------------------------------------------------------
+    def record_view(self, report_id: str, version: str) -> None:
+        """Note that the logged-in user has this version of the text on screen.
+
+        Signing requires it. An outdated version is not noted: a late request
+        must not hide that the user has seen the current one since.
+        """
+        # Under the report's lock, so that two requests cannot both insert.
+        report = load_for_write(self.db, report_id)
+        if not report:
+            raise NotFoundError(f"Report {report_id} not found")
+        if self.user is not None and version == self.compute_etag(report):
+            view = self._get_view(report_id)
+            if view is None:
+                view = ReportView(report_id=report_id, user_id=self.user.id)
+                self.db.add(view)
+            view.version = version
+            view.viewed_at = utc_now()
+        self.db.commit()
+
     def create(self, payload: ReportCreateRequest, *, actor_id: str = "system") -> Report:
         report_id = payload.report_id or str(uuid.uuid4())
         now = utc_now()
@@ -239,6 +280,7 @@ class ReportService:
                 return report, False, None
             raise
 
+        old_version = self.compute_etag(report)
         old_findings = report.findings_text
         old_impression = report.impression_text
 
@@ -269,6 +311,12 @@ class ReportService:
                 changed_at=now,
             )
             self.db.add(revision)
+
+            view = self._get_view(report_id)
+            if view is not None and view.version == old_version:
+                # Whoever knew the old text and wrote the change knows the new one.
+                view.version = self.compute_etag(report)
+                view.viewed_at = now
 
             report.updated_at = now
             if (old_findings, old_impression) != (report.findings_text, report.impression_text):
@@ -322,10 +370,9 @@ class ReportService:
             ).items()
         )
 
-    @staticmethod
-    def _signer(user: User | None, claimed_name: str | None) -> str:
+    def _signer(self, claimed_name: str | None) -> str:
         """The session decides who signs; a claimed name counts only without one."""
-        name = user.username if user is not None else (claimed_name or "").strip()
+        name = self.user.username if self.user is not None else (claimed_name or "").strip()
         if not name:
             raise ValidationError("A signer is required", status_code=422)
         return name
@@ -335,18 +382,23 @@ class ReportService:
         report_id: str,
         payload: ReportFinalizeRequest,
         *,
-        user: User | None = None,
         if_match: str | None = None,
     ) -> Report:
         """Sign the stored text. From here on it can only gain addenda.
 
         QA runs here on that text. A verdict from an earlier run says nothing,
         because the client chooses what it sends to ``/qa-check``.
+
+        The signer must have had this version open. Without a login there is
+        nobody to ask that of.
         """
         report = self._load_editable(report_id)
         self._check_version(report, if_match)
-        signer = self._signer(user, payload.approved_by or payload.signature)
-        actor_id = user.id if user is not None else signer
+        signer = self._signer(payload.approved_by or payload.signature)
+        actor_id = self.user.id if self.user is not None else signer
+        view = self._get_view(report_id)
+        if self.user is not None and (view is None or view.version != self.compute_etag(report)):
+            raise ConflictError("Open the report in its current version before signing it")
 
         qa_service = QAService(self.db)
         qa = qa_service.check(report.findings_text, report.impression_text)
@@ -386,7 +438,11 @@ class ReportService:
             actor_id=actor_id,
             report_id=report_id,
             study_id=report.study_id,
-            metadata={"signature": signer, "content_version": self.compute_etag(report)},
+            metadata={
+                "signature": signer,
+                "content_version": self.compute_etag(report),
+                "viewed_at": view.viewed_at.isoformat() if view is not None else None,
+            },
             timestamp=now,
             source="api",
         )
@@ -394,23 +450,21 @@ class ReportService:
         self.db.refresh(report)
         return report
 
-    def add_addendum(
-        self, report_id: str, payload: ReportAddendumRequest, *, user: User | None = None
-    ) -> Report:
+    def add_addendum(self, report_id: str, payload: ReportAddendumRequest) -> Report:
         """Append a signed supplement to a finalized report."""
         report = load_for_write(self.db, report_id)
         if not report:
             raise NotFoundError(f"Report {report_id} not found")
         if not is_final(report):
             raise ConflictError("Report is not finalized; edit it instead")
-        author = self._signer(user, payload.author)
+        author = self._signer(payload.author)
 
         now = utc_now()
         addendum = ReportAddendum(
             id=str(uuid.uuid4()),
             report_id=report_id,
             text=payload.text,
-            author_id=user.id if user is not None else None,
+            author_id=self.user.id if self.user is not None else None,
             author_name=author,
             created_at=now,
         )
@@ -419,7 +473,7 @@ class ReportService:
         add_audit_event(
             self.db,
             event_type="report_addendum_added",
-            actor_id=user.id if user is not None else author,
+            actor_id=self.user.id if self.user is not None else author,
             report_id=report_id,
             study_id=report.study_id,
             metadata={"addendum_id": addendum.id, "signature": author},

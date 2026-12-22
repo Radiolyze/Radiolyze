@@ -54,6 +54,10 @@ class ReportFinalizeRequest(ApiBaseModel):
     signature: str | None = Field(default=None, max_length=256)
 
 
+class ReportViewRequest(ApiBaseModel):
+    version: str = Field(min_length=1, max_length=64)
+
+
 class ReportAddendumRequest(ApiBaseModel):
     text: str
     # Like ``approvedBy`` above: only read when there is no session.
@@ -126,6 +130,8 @@ class ReportResponse(ApiBaseModel):
     inference_completed_at: IsoDateTime | None = None
     # Send back as ``If-Match`` to save or sign exactly the text shown.
     version: str
+    # What the logged-in user had open last; they can sign only this version.
+    viewed_version: str | None = None
     addenda: list[ReportAddendumResponse] = Field(default_factory=list)
 
 
