@@ -39,7 +39,7 @@ const NO_LABELS: SegmentationManifest["labels"] = [];
  */
 export function MeshViewer({ series, studyUid, className }: MeshViewerProps) {
   const { t } = useTranslation("viewer");
-  const { jobId, status, isStarting, start, error } = useSegmentation();
+  const { jobId, status, isStarting, start, reset: resetJob, error } = useSegmentation();
   const scene = useMeshScene();
   const labelColors = useLabelColors();
 
@@ -68,6 +68,7 @@ export function MeshViewer({ series, studyUid, className }: MeshViewerProps) {
 
   const handleStart = useCallback(async () => {
     if (!series || !studyUid) return;
+    resetJob();
     labelsReset();
     filtersReset();
     clipPlaneReset();
@@ -77,7 +78,17 @@ export function MeshViewer({ series, studyUid, className }: MeshViewerProps) {
       seriesUid: series.id,
       preset,
     });
-  }, [series, studyUid, preset, start, labelsReset, filtersReset, clipPlaneReset, pacsPushReset]);
+  }, [
+    series,
+    studyUid,
+    preset,
+    start,
+    resetJob,
+    labelsReset,
+    filtersReset,
+    clipPlaneReset,
+    pacsPushReset,
+  ]);
 
   if (!series) {
     return <ViewerEmptyState title={t("mesh.noSeries")} />;

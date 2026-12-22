@@ -26,6 +26,8 @@ export type ClipAxis = "x" | "y" | "z";
 export interface UseMeshSceneResult {
   containerRef: React.RefObject<HTMLDivElement | null>;
   loadVtp: (labelId: number, data: ArrayBuffer) => void;
+  /** Removes every mesh. */
+  clear: () => void;
   setVisibility: (labelId: number, visible: boolean) => void;
   setOpacity: (labelId: number, opacity: number) => void;
   setColor: (labelId: number, rgb: [number, number, number]) => void;
@@ -170,6 +172,18 @@ export function useMeshScene(): UseMeshSceneResult {
     [_aggregateBounds],
   );
 
+  const clear = useCallback(() => {
+    const scene = sceneRef.current;
+    actorsRef.current.forEach(({ actor, mapper }) => {
+      scene?.renderer.removeActor(actor);
+      actor.delete?.();
+      mapper.delete?.();
+    });
+    actorsRef.current.clear();
+    boundsRef.current = null;
+    scene?.renderWindow.render();
+  }, []);
+
   const setVisibility = useCallback((labelId: number, visible: boolean) => {
     const scene = sceneRef.current;
     const entry = actorsRef.current.get(labelId);
@@ -273,6 +287,7 @@ export function useMeshScene(): UseMeshSceneResult {
   return {
     containerRef,
     loadVtp,
+    clear,
     setVisibility,
     setOpacity,
     setColor,

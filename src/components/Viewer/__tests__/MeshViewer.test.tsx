@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   setOpacity: vi.fn(),
   setColor: vi.fn(),
   loadVtp: vi.fn(),
+  clear: vi.fn(),
   resetCamera: vi.fn(),
   start: vi.fn(async () => undefined),
   fetchMesh: vi.fn(async () => new ArrayBuffer(8)),
@@ -47,6 +48,7 @@ vi.mock("@/hooks/useMeshScene", () => ({
   useMeshScene: () => ({
     containerRef: { current: null },
     loadVtp: mocks.loadVtp,
+    clear: mocks.clear,
     setVisibility: mocks.setVisibility,
     setOpacity: mocks.setOpacity,
     setColor: mocks.setColor,
