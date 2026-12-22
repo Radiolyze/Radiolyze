@@ -70,6 +70,17 @@ class ReportAddendum(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
 
 
+class ReportView(Base):
+    """The version of a report's text that a user had open last."""
+
+    __tablename__ = "report_views"
+
+    report_id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    version: Mapped[str] = mapped_column(String, nullable=False)
+    viewed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
 class ReportComparison(Base):
     """Persisted current-study ↔ prior-study pairing for longitudinal context."""
 

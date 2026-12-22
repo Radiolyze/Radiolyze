@@ -37,8 +37,17 @@ def alice() -> dict[str, str]:
     return {"Authorization": f"Bearer {token_for_new_user('alice')}"}
 
 
+def _open(client, report_id: str, headers: dict[str, str]) -> None:
+    """Have the report on screen, like the workspace reports it."""
+    url = f"/api/v1/reports/{report_id}"
+    version = client.get(url, headers=headers).json()["version"]
+    response = client.post(f"{url}/views", json={"version": version}, headers=headers)
+    assert response.status_code == 204, response.text
+
+
 @pytest.fixture()
 def signed(client, draft, alice) -> dict:
+    _open(client, draft["id"], alice)
     response = client.post(f"/api/v1/reports/{draft['id']}/finalize", json={}, headers=alice)
     assert response.status_code == 200, response.text
     return response.json()
@@ -53,6 +62,7 @@ def _text(client, report_id: str) -> tuple[str, str]:
 
 
 def test_the_session_signs_whatever_name_the_client_sends(client, db, draft, alice):
+    _open(client, draft["id"], alice)
     response = client.post(
         f"/api/v1/reports/{draft['id']}/finalize",
         json={"approvedBy": "Dr. Bob", "signature": "Dr. Bob"},
@@ -77,6 +87,7 @@ def test_without_a_session_a_name_is_required(client, draft):
 @pytest.mark.parametrize("missing", ["findings_text", "impression_text"])
 def test_an_incomplete_report_cannot_be_signed(client, draft, alice, missing):
     client.patch(f"/api/v1/reports/{draft['id']}", json={missing: "  "})
+    _open(client, draft["id"], alice)
 
     response = client.post(f"/api/v1/reports/{draft['id']}/finalize", json={}, headers=alice)
 
@@ -101,6 +112,7 @@ def test_custom_rules_do_not_allow_an_empty_report(client, db, draft, alice):
     )
     db.commit()
     client.patch(f"/api/v1/reports/{draft['id']}", json={"impression_text": ""})
+    _open(client, draft["id"], alice)
 
     response = client.post(f"/api/v1/reports/{draft['id']}/finalize", json={}, headers=alice)
 
@@ -110,6 +122,7 @@ def test_custom_rules_do_not_allow_an_empty_report(client, db, draft, alice):
 
 def test_qa_runs_on_the_stored_text_not_on_what_the_client_checked(client, draft, alice):
     client.patch(f"/api/v1/reports/{draft['id']}", json={"impression_text": ""})
+    _open(client, draft["id"], alice)
     checked = client.post(
         "/api/v1/reports/qa-check",
         json={"report_id": draft["id"], "findings_text": FINDINGS, "impression_text": IMPRESSION},
@@ -132,6 +145,61 @@ def test_finalize_is_the_only_way_to_a_signed_report(client, draft, status):
     assert client.get(f"/api/v1/reports/{draft['id']}").json()["status"] == "pending"
 
 
+# --- Only what the signer had open --------------------------------------------
+
+
+def _finalize(client, report_id: str, headers: dict[str, str]) -> int:
+    return client.post(
+        f"/api/v1/reports/{report_id}/finalize", json={}, headers=headers
+    ).status_code
+
+
+def test_a_report_must_be_opened_before_it_is_signed(client, db, draft, alice):
+    bob = {"Authorization": f"Bearer {token_for_new_user('bob')}"}
+    _open(client, draft["id"], bob)
+
+    assert _finalize(client, draft["id"], alice) == 409, "someone else opened it"
+    assert client.get("/api/v1/reports", headers=alice).json()[0]["viewed_version"] is None
+
+    _open(client, draft["id"], alice)
+    listed = client.get("/api/v1/reports", headers=alice).json()[0]
+    assert listed["viewed_version"] == listed["version"]
+    assert _finalize(client, draft["id"], alice) == 200
+    event = db.query(AuditEvent).filter(AuditEvent.event_type == "report_approved").one()
+    assert event.metadata_json["viewed_at"]
+
+
+def test_a_change_by_someone_else_has_to_be_opened_again(client, draft, alice):
+    _open(client, draft["id"], alice)
+    bob = {"Authorization": f"Bearer {token_for_new_user('bob')}"}
+    url = f"/api/v1/reports/{draft['id']}"
+    client.patch(url, json={"impression_text": "Neu."}, headers=bob)
+
+    assert _finalize(client, draft["id"], alice) == 409
+    client.post(f"{url}/views", json={"version": draft["version"]}, headers=alice)
+    assert _finalize(client, draft["id"], alice) == 409, "an outdated copy does not count"
+
+    _open(client, draft["id"], alice)
+    client.post(f"{url}/views", json={"version": draft["version"]}, headers=alice)
+    assert _finalize(client, draft["id"], alice) == 200, "a late request undoes nothing"
+
+
+def test_whoever_writes_the_change_knows_the_text(client, draft, alice):
+    _open(client, draft["id"], alice)
+    client.patch(f"/api/v1/reports/{draft['id']}", json={"impression_text": "Neu."}, headers=alice)
+    assert _finalize(client, draft["id"], alice) == 200
+
+
+def test_changing_half_an_unopened_report_is_not_opening_it(client, draft, alice):
+    client.patch(f"/api/v1/reports/{draft['id']}", json={"impression_text": "Neu."}, headers=alice)
+    assert _finalize(client, draft["id"], alice) == 409
+
+
+def test_a_view_needs_an_existing_report(client, alice):
+    response = client.post("/api/v1/reports/none/views", json={"version": "x"}, headers=alice)
+    assert response.status_code == 404
+
+
 # --- Which version is signed --------------------------------------------------
 
 
@@ -144,6 +212,7 @@ def test_only_the_version_on_screen_can_be_signed_or_replaced(client, draft, ali
     assert client.patch(url, json={"impression_text": "x"}, headers=stale).status_code == 409
     assert _text(client, draft["id"])[1] == "Neuer Text."
 
+    _open(client, draft["id"], alice)
     current = {**alice, "If-Match": f'"{changed["version"]}"'}
     assert client.post(f"{url}/finalize", json={}, headers=current).status_code == 200
 
@@ -193,9 +262,10 @@ def test_new_text_needs_a_new_qa_verdict(client, draft):
         {"structuredData": {"a": 1}},
     ],
 )
-def test_a_signed_report_cannot_be_edited(client, signed, body):
-    assert client.patch(f"/api/v1/reports/{signed['id']}", json=body).status_code == 409
-    assert client.get(f"/api/v1/reports/{signed['id']}").json() == signed
+def test_a_signed_report_cannot_be_edited(client, signed, alice, body):
+    url = f"/api/v1/reports/{signed['id']}"
+    assert client.patch(url, json=body, headers=alice).status_code == 409
+    assert client.get(url, headers=alice).json() == signed
 
 
 def test_a_signed_report_cannot_be_signed_again(client, signed):
@@ -226,6 +296,8 @@ def test_a_job_queued_from_a_stale_draft_does_not_reopen_the_report(client, db, 
     from unittest.mock import patch
 
     from app.services.inference_service import InferenceService
+
+    _open(client, draft["id"], alice)
 
     def sign_meanwhile(*_args, **_kwargs):
         client.post(f"/api/v1/reports/{draft['id']}/finalize", json={}, headers=alice)

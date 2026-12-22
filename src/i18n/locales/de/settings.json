@@ -70,8 +70,6 @@
   },
   "report": {
     "title": "Befundung",
-    "autoGenerateImpression": "Beurteilung automatisch generieren",
-    "autoGenerateImpressionDescription": "KI-Entwurf automatisch erstellen, wenn Befund lang genug",
     "showQAWarnings": "QA-Warnungen anzeigen",
     "showQAWarningsDescription": "Warnungen der Qualitätsprüfung einblenden",
     "defaultTemplate": "Standard-Template",

@@ -3,6 +3,10 @@ import type { QueueItem, Series } from "@/types/radiology";
 
 interface UseWorkspaceSelectionOptions {
   queueItems: QueueItem[];
+  /** Open this report first instead of the top of the worklist. */
+  initialReportId?: string | null;
+  /** The worklist has no such report, so the top of it was opened instead. */
+  onInitialReportMissing?: () => void;
   /**
    * Called when a different item is opened, to load its report. Not called when
    * the open item is merely refreshed.
@@ -35,6 +39,8 @@ export interface UseWorkspaceSelectionResult {
  */
 export function useWorkspaceSelection({
   queueItems,
+  initialReportId,
+  onInitialReportMissing,
   onSelectItem,
 }: UseWorkspaceSelectionOptions): UseWorkspaceSelectionResult {
   const [selectedQueueItem, setSelectedQueueItem] = useState<QueueItem | null>(null);
@@ -75,12 +81,13 @@ export function useWorkspaceSelection({
     if (queueItems.length === 0) return;
 
     const previousId = selectedItemIdRef.current;
-    const nextItem = previousId
-      ? queueItems.find((item) => item.id === previousId) || queueItems[0]
-      : queueItems[0];
+    const wanted = queueItems.find((item) =>
+      previousId ? item.id === previousId : item.report.id === initialReportId,
+    );
+    if (!previousId && initialReportId && !wanted) onInitialReportMissing?.();
 
-    selectQueueItem(nextItem);
-  }, [queueItems, selectQueueItem]);
+    selectQueueItem(wanted ?? queueItems[0]);
+  }, [initialReportId, onInitialReportMissing, queueItems, selectQueueItem]);
 
   return { selectedQueueItem, selectedSeries, selectQueueItem, selectSeries };
 }

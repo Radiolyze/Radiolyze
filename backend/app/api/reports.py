@@ -41,6 +41,7 @@ from ..schemas import (
     ReportResponse,
     ReportRevisionResponse,
     ReportUpdateRequest,
+    ReportViewRequest,
 )
 from ..services import (
     ASRService,
@@ -80,8 +81,9 @@ def create_report(
     payload: ReportCreateRequest,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> ReportResponse:
-    service = ReportService(db)
+    service = ReportService(db, current_user)
     report = service.create(payload)
     return service.serialize_one(report)
 
@@ -93,8 +95,9 @@ def list_reports(
     offset: int = Query(0, ge=0),
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> list[ReportResponse]:
-    service = ReportService(db)
+    service = ReportService(db, current_user)
     reports = service.list(status=status, limit=limit, offset=offset)
     return service.serialize_many(reports)
 
@@ -106,9 +109,10 @@ def list_reports_by_patient(
     offset: int = Query(0, ge=0),
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> list[ReportResponse]:
     """List all reports for a patient, sorted by creation date (newest first)."""
-    service = ReportService(db)
+    service = ReportService(db, current_user)
     reports = service.list_by_patient(patient_id, limit=limit, offset=offset)
     return service.serialize_many(reports)
 
@@ -118,8 +122,9 @@ def get_report(
     report_id: str,
     _: None = require_radiologist_or_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> Response:
-    service = ReportService(db)
+    service = ReportService(db, current_user)
     report = service.get(report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
@@ -152,7 +157,7 @@ async def update_report(
     if_match = request.headers.get("If-Match")
 
     def _update_sync() -> tuple[ReportResponse, bool, str | None]:
-        service = ReportService(db)
+        service = ReportService(db, current_user)
         try:
             report, should_broadcast, qa_status = service.update(
                 report_id, payload, actor_id=actor_id, if_match=if_match
@@ -193,9 +198,9 @@ async def finalize_report(
 
     # In a worker thread, because it may wait for another writer's row lock.
     def _finalize_sync() -> ReportResponse:
-        service = ReportService(db)
+        service = ReportService(db, current_user)
         try:
-            report = service.finalize(report_id, payload, user=current_user, if_match=if_match)
+            report = service.finalize(report_id, payload, if_match=if_match)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail="Report not found") from exc
         except ConflictError as exc:
@@ -229,9 +234,9 @@ def add_report_addendum(
     current_user: User | None = Depends(get_current_user),
 ) -> ReportResponse:
     """Add a signed supplement to a finalized report and return the report."""
-    service = ReportService(db)
+    service = ReportService(db, current_user)
     try:
-        report = service.add_addendum(report_id, payload, user=current_user)
+        report = service.add_addendum(report_id, payload)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail="Report not found") from exc
     except ConflictError as exc:
@@ -239,6 +244,21 @@ def add_report_addendum(
     except ValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return service.serialize_one(report)
+
+
+@router.post("/api/v1/reports/{report_id}/views", status_code=204)
+def record_report_view(
+    report_id: str,
+    payload: ReportViewRequest,
+    _: None = require_radiologist_or_admin,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
+) -> None:
+    """The caller has this version of the report on screen; needed to sign it."""
+    try:
+        ReportService(db, current_user).record_view(report_id, payload.version)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Report not found") from exc
 
 
 @router.get("/api/v1/reports/{report_id}/export-sr")

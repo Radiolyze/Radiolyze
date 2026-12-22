@@ -13,6 +13,8 @@ import { isFinalStatus } from "@/lib/reportStatus";
 
 interface UseReportActionsOptions {
   report: Report | null;
+  /** The screen shows the user's own text while the saved one differs. */
+  hasConflict: boolean;
   getReport: ReportStore["getReport"];
   saveReport: UseReportMutationsReturn["saveReport"];
   approveReport: UseReportMutationsReturn["approveReport"];
@@ -40,6 +42,7 @@ export interface UseReportActionsResult {
  */
 export function useReportActions({
   report,
+  hasConflict,
   getReport,
   saveReport,
   approveReport,
@@ -58,6 +61,14 @@ export function useReportActions({
       studyId,
     });
   }, [reportId, studyId]);
+
+  const version = report?.version;
+  useEffect(() => {
+    if (!reportId || !version || hasConflict || isFinal) return;
+    reportClient
+      .recordView(reportId, version)
+      .catch((error) => logger.warn("Failed to record that the report was opened", error));
+  }, [hasConflict, isFinal, reportId, version]);
 
   /** A refused write is not a fault: say what happened to the report instead. */
   const describeFailure = useCallback(

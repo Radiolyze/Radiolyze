@@ -27,6 +27,7 @@
     "all": "All"
   },
   "table": {
+    "notOpened": "Not opened yet",
     "patient": "Patient",
     "study": "Study",
     "modality": "Modality",
@@ -56,8 +57,13 @@
     "refresh": "Refresh"
   },
   "bulk": {
+    "onlyOpened": "Only reports that you have opened in their current version are signed.",
+    "leftOut_one": "{{count}} report is left out: you have not opened its current version.",
+    "leftOut_other": "{{count}} reports are left out: you have not opened their current version.",
+    "notOpened": "{{count}} not opened",
     "title": "Bulk Actions",
-    "confirmApprove": "Do you want to approve {{count}} reports?",
+    "confirmApprove_one": "Do you want to approve {{count}} report?",
+    "confirmApprove_other": "Do you want to approve {{count}} reports?",
     "confirmExport": "Do you want to export {{count}} reports?",
     "processing": "Processing {{current}} of {{total}}...",
     "completed": "{{count}} reports processed successfully",

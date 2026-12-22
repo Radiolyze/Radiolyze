@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { reportClient, type ReportResponsePayload } from "@/services/reportClient";
 import { mapReportResponse } from "@/services/reportMapping";
+import { authClient } from "@/services/authClient";
 import { useStudyLookup } from "@/hooks/useStudyLookup";
 import { useWebSocket, type ReportStatusEvent } from "@/hooks/useWebSocket";
 import type { ReportStatus, QAStatus } from "@/types/radiology";
@@ -12,6 +13,11 @@ export interface BatchReport {
   id: string;
   /** The text as listed; approving signs this version or nothing. */
   version?: string;
+  /**
+   * Whether the logged-in user had this version open. Where nobody logs in, the
+   * backend cannot tell and does not ask.
+   */
+  isOpened: boolean;
   patientName: string;
   mrn: string;
   accessionNumber: string;
@@ -34,20 +40,24 @@ const resolveTurnaroundMinutes = (createdAt: string, updatedAt: string) => {
   return diffMinutes > 0 ? diffMinutes : undefined;
 };
 
+const BATCH_REPORTS_QUERY_KEY = ["batchReports"];
+
 export function useBatchReports() {
   const { t } = useTranslation("batch");
   const { t: tCommon } = useTranslation("common");
   const { t: tReport } = useTranslation("report");
 
-  const [reports, setReports] = useState<BatchReport[]>([]);
+  const queryClient = useQueryClient();
 
   const {
     data: reportPayloads = [],
     isLoading,
     isError: hasReportsError,
   } = useQuery<ReportResponsePayload[]>({
-    queryKey: ["batchReports"],
+    queryKey: BATCH_REPORTS_QUERY_KEY,
     queryFn: () => reportClient.listReports({ limit: 200 }),
+    // Coming back from the workspace, the reports opened there have to show.
+    refetchOnMount: "always",
   });
   const errorMessage = hasReportsError ? t("table.loading") : null;
 
@@ -63,7 +73,8 @@ export function useBatchReports() {
     }
   }, [studyLookupError]);
 
-  const mappedReports = useMemo(() => {
+  const reports = useMemo((): BatchReport[] => {
+    const isLoggedIn = Boolean(authClient.getUser());
     const safePayloads = Array.isArray(reportPayloads) ? reportPayloads : [];
     return safePayloads.map((payload) => {
       const report = mapReportResponse(payload);
@@ -73,6 +84,7 @@ export function useBatchReports() {
       return {
         id: report.id,
         version: report.version,
+        isOpened: !isLoggedIn || payload.viewed_version === payload.version,
         patientName: study?.patientName ?? `Report ${report.id.slice(0, 8)}...`,
         mrn: study?.mrn ?? report.patientId,
         accessionNumber: study?.accessionNumber ?? fallbackAccession,
@@ -89,41 +101,20 @@ export function useBatchReports() {
     });
   }, [reportPayloads, studyMap, tCommon]);
 
-  useEffect(() => {
-    if (mappedReports.length === 0) {
-      if (!isLoading) {
-        setReports([]);
-      }
-      return;
-    }
-
-    setReports((prev) => {
-      if (prev.length === 0) return mappedReports;
-      const prevMap = new Map(prev.map((report) => [report.id, report]));
-      return mappedReports.map((report) => {
-        const existing = prevMap.get(report.id);
-        if (!existing) return report;
-        return {
-          ...report,
-          qaStatus: existing.qaStatus ?? report.qaStatus,
-        };
-      });
-    });
-  }, [mappedReports, isLoading]);
+  const updateReport = useCallback(
+    (id: string, change: Partial<ReportResponsePayload>) => {
+      queryClient.setQueryData<ReportResponsePayload[]>(BATCH_REPORTS_QUERY_KEY, (payloads) =>
+        payloads?.map((payload) => (payload.id === id ? { ...payload, ...change } : payload)),
+      );
+    },
+    [queryClient],
+  );
 
   const handleReportStatus = useCallback(
     (event: ReportStatusEvent) => {
       const { reportId, payload } = event;
 
-      setReports((prev) =>
-        prev.map((report) => {
-          if (report.id !== reportId) return report;
-          return {
-            ...report,
-            qaStatus: payload.qaStatus || report.qaStatus,
-          };
-        }),
-      );
+      if (payload.qaStatus) updateReport(reportId, { qa_status: payload.qaStatus });
 
       if (payload.qaStatus === "fail") {
         toast.error(`Report ${reportId.slice(0, 8)}... ${tReport("qa.failed")}`);
@@ -131,12 +122,12 @@ export function useBatchReports() {
         toast.success(`Report ${reportId.slice(0, 8)}... ${tReport("qa.passed")}`);
       }
     },
-    [tReport],
+    [tReport, updateReport],
   );
 
   const { isConnected: wsConnected } = useWebSocket({
     onReportStatus: handleReportStatus,
   });
 
-  return { reports, setReports, isLoading, errorMessage, wsConnected };
+  return { reports, updateReport, isLoading, errorMessage, wsConnected };
 }

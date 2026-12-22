@@ -20,7 +20,7 @@ No. Daily use (opening studies, dictating findings, reviewing AI suggestions, ap
 
 **How do I start reporting on a study?**
 
-Click a study in the worklist on the left sidebar. The DICOM viewer loads the images in the centre. Open the Findings panel on the right, start voice dictation or type your findings, then click "Generate Impression" to receive an AI draft. Review the draft, edit if necessary, and click "Approve" to finalise.
+Click a study in the worklist on the left sidebar. The DICOM viewer loads the images in the centre. Open the Findings panel on the right, start voice dictation or type your findings, then click "Generate" to receive an AI draft. Review the draft, edit if necessary, and click "Approve" to finalise.
 
 Full walkthrough: [Fast Reporting Workflow](workflows/fast-report.md)
 

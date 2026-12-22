@@ -92,7 +92,7 @@ Wenn KI nicht konfiguriert ist (kein GPU-Overlay), können Sie trotzdem normal b
 | :material-numeric-1-circle: Studie wählen | Studie in der linken Arbeitsliste anklicken |
 | :material-numeric-2-circle: Bilder prüfen | Serien navigieren, Fensterungs-Presets anwenden |
 | :material-numeric-3-circle: Findings diktieren oder tippen | Mikrofon klicken oder in das Findings-Panel tippen |
-| :material-numeric-4-circle: KI-Impression anfordern | „Impression generieren" klicken |
+| :material-numeric-4-circle: KI-Impression anfordern | „Generieren" klicken |
 | :material-numeric-5-circle: KI-Entwurf prüfen | KI-Vorschlag lesen, bearbeiten oder löschen |
 | :material-numeric-6-circle: QA-Check | Warnungen im QA-Panel prüfen |
 | :material-numeric-7-circle: Freigeben | „Freigeben" klicken — der Bericht wird finalisiert |

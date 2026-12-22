@@ -78,13 +78,13 @@ Bones: No acute fracture.
 
 ## Step 4: Request AI Impression
 
-Click **"Generate Impression"** in the Impression panel.
+Click **"Generate"** in the Impression panel.
 
 The system sends your findings text and a sample of the DICOM images to the AI model. A progress indicator appears while the AI processes (typically 10–30 seconds with GPU, or a mock response without GPU).
 
 The AI draft appears in the Impression text field and is marked as unsaved. It becomes part of the report when you save or approve.
 
-If you edit the text while the AI is running, your text stays. The suggestion is then in the **AI Analysis** section, from where you can insert it.
+The AI only runs when you ask it to. If the field already contains text, it stays. The suggestion is then in the **AI Analysis** section, where you can insert it or replace your text with it.
 
 !!! warning "Always review the AI output"
     Read every line of the AI impression before accepting it. The AI can generate plausible but incorrect text. You are responsible for the final report.
@@ -140,6 +140,9 @@ When you are satisfied with the report:
 Unsaved changes are saved first. If someone else changed the report in the meantime, nothing is signed and you see both versions.
 
 The report is saved to the database and logged in the audit trail with your identity, timestamp, and the AI model version used.
+
+!!! note "Approving several reports at once"
+    The **Batch** page only signs reports that you have opened in their current version. **Open** in each row takes you there. If someone changes a report after that, open it again.
 
 !!! warning "An approved report cannot be changed"
     Correct it with an **addendum** below the impression. It is attached with your name and the time and appears in the PDF and SR exports.

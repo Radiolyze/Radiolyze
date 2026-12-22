@@ -70,8 +70,6 @@
   },
   "report": {
     "title": "Reporting",
-    "autoGenerateImpression": "Auto-generate impression",
-    "autoGenerateImpressionDescription": "Automatically create AI draft when findings are sufficient",
     "showQAWarnings": "Show QA warnings",
     "showQAWarningsDescription": "Display quality check warnings",
     "defaultTemplate": "Default template",

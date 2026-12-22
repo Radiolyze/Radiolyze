@@ -134,7 +134,7 @@ test.describe("core report workflow", () => {
     expect(backend.calls.reportPatch[0].body?.findings_text).toBe(findings);
     expect(backend.reports.get(reportIdForStudy(STUDY_CT))?.findings_text).toBe(findings);
 
-    await reportPanel(page).getByRole("button", { name: "Regenerate" }).click();
+    await reportPanel(page).getByRole("button", { name: "Generate" }).click();
 
     await expect(reportPanel(page).getByText(summary).first()).toBeVisible({ timeout: AI_TIMEOUT });
     await expect(reportPanel(page).getByText("Passed")).toBeVisible({ timeout: AI_TIMEOUT });

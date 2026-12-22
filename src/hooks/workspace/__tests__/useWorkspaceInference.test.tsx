@@ -203,8 +203,8 @@ describe("useWorkspaceInference — impression from findings", () => {
 });
 
 describe("useWorkspaceInference — full image read", () => {
-  it("writes both fields and runs QA over what came back", async () => {
-    const { result, runQAChecks } = setup();
+  it("fills both empty fields and runs QA over what came back", async () => {
+    const { result, runQAChecks } = setup({ findings: "" });
 
     await act(async () => result.current.analyzeImages());
 
@@ -319,7 +319,7 @@ describe("useWorkspaceInference — single frame", () => {
 
 describe("useWorkspaceInference — while the user moves on", () => {
   it("puts the result into the report it was started for, not the open one", async () => {
-    const { result, analyzeImages, runQAChecks } = setup();
+    const { result, analyzeImages, runQAChecks } = setup({ findings: "" });
     const job = pendingJob<{ findings: string; impression: string }>();
     analyzeImages.mockReturnValue(job.promise);
 
@@ -367,7 +367,7 @@ describe("useWorkspaceInference — while the user moves on", () => {
   });
 
   it("does not replace text that was edited while the job ran", async () => {
-    const { result, analyzeImages } = setup();
+    const { result, analyzeImages } = setup({ findings: "" });
     const job = pendingJob<{ findings: string; impression: string }>();
     analyzeImages.mockReturnValue(job.promise);
 
@@ -386,6 +386,26 @@ describe("useWorkspaceInference — while the user moves on", () => {
       impression: "KI-Beurteilung",
     });
     expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refill a field that was emptied while the job ran", async () => {
+    const { result, generateImpression } = setup({
+      report: report({ findingsText: "Befund", impressionText: "Alt" }),
+    });
+    const job = pendingJob<string>();
+    generateImpression.mockReturnValue(job.promise);
+
+    let run!: Promise<void>;
+    act(() => {
+      run = result.current.generateImpression();
+    });
+    act(() => result.current.store.editText("report-1", "impression", ""));
+    await act(async () => {
+      job.finish("Beurteilung");
+      await run;
+    });
+
+    expect(result.current.store.texts.impression).toBe("");
   });
 
   it("leaves a report alone that was signed while the job ran", async () => {
@@ -419,5 +439,79 @@ describe("useWorkspaceInference — while the user moves on", () => {
 
     expect(analyzeImages).not.toHaveBeenCalled();
     expect(generateImpression).not.toHaveBeenCalled();
+  });
+});
+
+describe("useWorkspaceInference — text that is already there", () => {
+  const written = { findingsText: "Befund", impressionText: "Von Hand" };
+  const lastUndo = () =>
+    (vi.mocked(toast.info).mock.lastCall![1]!.action as unknown as { onClick: () => void }).onClick;
+
+  it("keeps a written impression and says where the suggestion is", async () => {
+    const { result, runQAChecks } = setup({ report: report(written) });
+
+    await act(async () => result.current.generateImpression());
+
+    expect(result.current.store.unsaved).toEqual({});
+    expect(toast.info).toHaveBeenCalledWith(
+      "Your text was not replaced. The AI suggestion is in the AI Analysis section.",
+    );
+    expect(runQAChecks).toHaveBeenCalledWith(
+      expect.objectContaining({ findingsText: "Befund", impressionText: "Von Hand" }),
+    );
+  });
+
+  it("keeps written findings and fills only the empty impression", async () => {
+    const { result } = setup({ findings: "Befund" });
+
+    await act(async () => result.current.analyzeImages());
+
+    expect(result.current.store.texts).toEqual({
+      findings: "Befund",
+      impression: "KI-Beurteilung",
+    });
+  });
+
+  it("appends the suggestion to either field on request", () => {
+    const { result } = setup({ report: report({ ...written, inferenceSummary: "KI-Text" }) });
+
+    act(() => result.current.takeSuggestion("findings", "append"));
+    act(() => result.current.takeSuggestion("impression", "append"));
+
+    expect(result.current.store.unsaved).toEqual({
+      findings: "Befund\n\nKI-Text",
+      impression: "Von Hand\n\nKI-Text",
+    });
+  });
+
+  it("replaces unsaved text on request and can bring it back", () => {
+    const { result } = setup({ report: report({ ...written, inferenceSummary: "KI-Text" }) });
+    act(() => result.current.store.editText("report-1", "impression", "Ungespeichert"));
+
+    act(() => result.current.takeSuggestion("impression", "replace"));
+    expect(result.current.store.unsaved).toEqual({ impression: "KI-Text" });
+
+    act(() => lastUndo()());
+    expect(result.current.store.unsaved).toEqual({ impression: "Ungespeichert" });
+  });
+
+  it("does not undo over text edited after the replacement", () => {
+    const { result } = setup({ report: report({ ...written, inferenceSummary: "KI-Text" }) });
+    act(() => result.current.takeSuggestion("impression", "replace"));
+    act(() => result.current.store.editText("report-1", "impression", "KI-Text, korrigiert"));
+
+    act(() => lastUndo()());
+
+    expect(result.current.store.texts.impression).toBe("KI-Text, korrigiert");
+  });
+
+  it("takes nothing into a signed report", () => {
+    const { result } = setup({
+      report: report({ ...written, inferenceSummary: "KI-Text", status: "finalized" }),
+    });
+
+    act(() => result.current.takeSuggestion("impression", "replace"));
+
+    expect(result.current.store.unsaved).toEqual({});
   });
 });

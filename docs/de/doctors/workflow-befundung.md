@@ -72,13 +72,13 @@ Knochen: Keine akute Fraktur.
 
 ## Schritt 4: KI-Impression anfordern
 
-**„Impression generieren"** im Impression-Panel klicken.
+**„Generieren"** im Impression-Panel klicken.
 
 Das System sendet Ihren Findings-Text und Bildausschnitte an das KI-Modell. Ein Fortschrittsindikator erscheint während der Verarbeitung (typisch 10–30 Sekunden mit GPU).
 
 Der KI-Entwurf erscheint im Impression-Textfeld und ist als ungespeichert markiert. Teil des Berichts wird er, wenn Sie speichern oder freigeben.
 
-Ändern Sie den Text, während die KI läuft, bleibt Ihr Text stehen. Der Vorschlag steht dann im Bereich **KI-Analyse** und lässt sich von dort einfügen.
+Die KI läuft nur, wenn Sie sie starten. Steht im Feld schon Text, bleibt er stehen. Der Vorschlag steht dann im Bereich **KI-Analyse**. Dort können Sie ihn einfügen oder Ihren Text durch ihn ersetzen.
 
 !!! warning "KI-Output immer prüfen"
     Lesen Sie jeden Satz der KI-Impression vor der Bestätigung. KI kann plausibel klingende, aber falsche Texte generieren. Sie sind für den endgültigen Bericht verantwortlich.
@@ -132,6 +132,9 @@ Wenn Sie mit dem Bericht zufrieden sind:
 Ungespeicherte Änderungen werden vorher gespeichert. Hat jemand anderes den Bericht inzwischen geändert, wird nichts unterschrieben und Sie sehen beide Fassungen.
 
 Der Bericht wird in der Datenbank gespeichert und im Audit-Trail protokolliert — mit Ihrer Identität, Zeitstempel und der verwendeten KI-Modell-Version.
+
+!!! note "Mehrere Berichte auf einmal freigeben"
+    Die Seite **Batch** unterschreibt nur Berichte, die Sie in der aktuellen Fassung geöffnet haben. **Öffnen** in der Zeile führt dorthin. Ändert danach jemand den Bericht, öffnen Sie ihn erneut.
 
 !!! warning "Ein freigegebener Bericht lässt sich nicht ändern"
     Korrigieren Sie ihn mit einem **Nachtrag** unterhalb der Impression. Er wird mit Ihrem Namen und dem Zeitpunkt angefügt und erscheint im PDF- und SR-Export.

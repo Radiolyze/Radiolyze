@@ -20,6 +20,7 @@ UNPROTECTED_ENDPOINTS = [
     ("GET", "/api/v1/reports/nonexistent/export-pdf", None, None),
     ("GET", "/api/v1/reports/nonexistent/revisions", None, None),
     ("POST", "/api/v1/reports/nonexistent/finalize", {}, None),
+    ("POST", "/api/v1/reports/nonexistent/views", {"version": "x"}, None),
     ("POST", "/api/v1/reports/nonexistent/addenda", {"text": "x"}, None),
     (
         "POST",

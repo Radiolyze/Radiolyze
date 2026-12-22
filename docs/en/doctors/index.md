@@ -90,7 +90,7 @@ If AI is not configured (no GPU overlay), you can still report normally and appr
 | :material-numeric-1-circle: Select study | Click a study in the left worklist |
 | :material-numeric-2-circle: Review images | Navigate series, apply windowing presets |
 | :material-numeric-3-circle: Dictate or type findings | Click the microphone or type in the Findings panel |
-| :material-numeric-4-circle: Request AI impression | Click "Generate Impression" |
+| :material-numeric-4-circle: Request AI impression | Click "Generate" |
 | :material-numeric-5-circle: Review AI draft | Read, edit, or delete AI suggestion |
 | :material-numeric-6-circle: QA check | Review warnings from the QA panel |
 | :material-numeric-7-circle: Approve | Click "Approve" — the report is finalised |

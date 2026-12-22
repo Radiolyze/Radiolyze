@@ -8,8 +8,9 @@ import { DraftNotice } from "./DraftNotice";
 import { TemplatesPanel } from "./TemplatesPanel";
 import { GuidelinesPanel } from "./GuidelinesPanel";
 import { ReportDiffPanel } from "./ReportDiffPanel";
-import type { ReportTexts } from "@/hooks/reporting/useReportStore";
+import type { ReportField, ReportTexts } from "@/hooks/reporting/useReportStore";
 import { isFinalStatus } from "@/lib/reportStatus";
+import type { SuggestionMode } from "@/hooks/workspace/useWorkspaceInference";
 import type { AutoSaveStatus } from "@/hooks/useAutoSave";
 import type { ImageRef, Report, QACheck, ReportTemplate } from "@/types/radiology";
 
@@ -36,6 +37,7 @@ interface RightPanelProps {
   onFindingsChange: (text: string) => void;
   onImpressionChange: (text: string) => void;
   onGenerateImpression: () => Promise<void>;
+  onTakeSuggestion?: (field: ReportField, mode: SuggestionMode) => void;
   onAnalyzeImages?: () => Promise<void>;
   onApprove: (signature?: string) => void;
   /** Resolves to whether the text is saved now. */
@@ -81,6 +83,7 @@ export function RightPanel({
   onFindingsChange,
   onImpressionChange,
   onGenerateImpression,
+  onTakeSuggestion,
   onAnalyzeImages,
   onApprove,
   onSave,
@@ -151,6 +154,7 @@ export function RightPanel({
           approvedAt={report.approvedAt}
           inferenceStatus={report.inferenceStatus}
           inferenceSummary={report.inferenceSummary}
+          isInferenceFromImages={report.isInferenceFromImages}
           inferenceConfidence={report.inferenceConfidence}
           inferenceModelVersion={report.inferenceModelVersion}
           inferenceJobId={report.inferenceJobId}
@@ -163,6 +167,7 @@ export function RightPanel({
           onUseAllFramesChange={onUseAllFramesChange}
           onImpressionChange={onImpressionChange}
           onGenerateImpression={onGenerateImpression}
+          onTakeSuggestion={onTakeSuggestion}
           onApprove={onApprove}
           onSave={onSave}
           hasUnsavedChanges={Object.keys(unsaved).length > 0}

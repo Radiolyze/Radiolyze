@@ -43,6 +43,7 @@
     "instancesLoadFailed": "DICOM-Daten konnten nicht geladen werden."
   },
   "report": {
+    "notInWorklist": "Dieser Bericht ist nicht in der Arbeitsliste. Geöffnet ist stattdessen der erste.",
     "saveFailed": "Befund konnte nicht gespeichert werden",
     "approveFailed": "Freigabe fehlgeschlagen",
     "exportFailed": "Export fehlgeschlagen",

@@ -104,6 +104,8 @@ export interface Report {
   aiStatus?: AIStatus;
   inferenceStatus?: string;
   inferenceSummary?: string;
+  /** The AI read the images, so its text can serve as findings. Known to this tab only. */
+  isInferenceFromImages?: boolean;
   inferenceConfidence?: number;
   inferenceModelVersion?: string;
   inferenceJobId?: string;

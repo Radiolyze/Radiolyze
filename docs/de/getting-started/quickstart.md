@@ -70,7 +70,7 @@ Die linke Sidebar zeigt eine Arbeitsliste der geladenen Studien. Klicken Sie auf
 1. **Röntgen-Thorax öffnen** aus der Arbeitsliste — der DICOM-Viewer lädt im mittleren Panel.
 2. **Fensterungs-Presets** verwenden — auf Presets in der Viewer-Toolbar klicken.
 3. **Findings-Panel** rechts — Findings tippen oder diktieren (ASR benötigt MedASR/Whisper-Overlay, s.u.).
-4. **KI-Impression anfordern** — „Impression generieren" klicken (benötigt GPU-Overlay, sonst Mock-Antwort).
+4. **KI-Impression anfordern** — „Generieren" klicken (benötigt GPU-Overlay, sonst Mock-Antwort).
 5. **QA-Status prüfen** — das QA-Panel zeigt automatische Qualitätsprüfungen.
 6. **Bericht freigeben** — „Freigeben" im Impression-Panel klicken, um den Workflow abzuschließen.
 

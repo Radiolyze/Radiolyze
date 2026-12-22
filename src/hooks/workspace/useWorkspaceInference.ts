@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { AIStatus, ImageRef, Report } from "@/types/radiology";
 import type { AnalyzeImagesResult, GenerateImpressionOptions } from "@/hooks/useReport";
 import type { QaCheckInput, QaCheckOutcome } from "@/hooks/reporting/useQaChecks";
-import type { ReportStore, ReportTexts } from "@/hooks/reporting/useReportStore";
+import type { ReportField, ReportStore, ReportTexts } from "@/hooks/reporting/useReportStore";
 import { inferenceClient } from "@/services/inferenceClient";
 import { extractInferenceFindings, pollInferenceResult } from "@/hooks/reporting/inferenceHelpers";
 import { logger } from "@/lib/logger";
@@ -25,6 +25,8 @@ interface UseWorkspaceInferenceOptions {
   liveAiStatus?: AIStatus;
 }
 
+export type SuggestionMode = "append" | "replace";
+
 export interface UseWorkspaceInferenceResult {
   /** Local status merged with the live one — what the viewer should display. */
   aiStatus: AIStatus;
@@ -34,6 +36,8 @@ export interface UseWorkspaceInferenceResult {
   generateImpression: () => Promise<void>;
   analyzeImages: () => Promise<void>;
   analyzeFrame: (imageRef: ImageRef) => Promise<void>;
+  /** Put the last AI text into a field that already has text. */
+  takeSuggestion: (field: ReportField, mode: SuggestionMode) => void;
 }
 
 /**
@@ -48,8 +52,8 @@ export interface UseWorkspaceInferenceResult {
  * not something a stale local `idle` should hide.
  *
  * A job runs for seconds to minutes, and the user keeps working meanwhile. Its
- * status and result therefore stay with the report it was started for, and it
- * never replaces text that was edited while it ran.
+ * status and result therefore stay with the report it was started for. It only
+ * ever fills an empty field; replacing text takes `takeSuggestion`.
  */
 export function useWorkspaceInference({
   report,
@@ -89,7 +93,7 @@ export function useWorkspaceInference({
   );
 
   /**
-   * Put a suggestion into the draft of the report it was made for, then check
+   * Fill the empty fields of the report the suggestion was made for, then check
    * the text that results.
    */
   const applySuggestion = useCallback(
@@ -100,12 +104,13 @@ export function useWorkspaceInference({
       let isKept = false;
       for (const field of ["findings", "impression"] as const) {
         const text = suggestion[field];
-        if (text === undefined) continue;
-        if (texts[field] === textsAtStart[field]) editText(id, field, text);
+        if (text === undefined || text === texts[field]) continue;
+        // One that was emptied while the job ran stays empty.
+        if (!texts[field].trim() && texts[field] === textsAtStart[field]) editText(id, field, text);
         else isKept = true;
       }
-      if (isKept) toast.info(i18n.t("report:toast.suggestionNotInserted"));
       if (getOpenId() !== id) toast.info(i18n.t("report:toast.suggestionForOtherReport"));
+      else if (isKept) toast.info(i18n.t("report:toast.suggestionNotInserted"));
 
       const checked = getTexts(id);
       await runQAChecks({
@@ -234,6 +239,27 @@ export function useWorkspaceInference({
     [isAnalyzingFrame, isGenerating, reportId, setStatus, studyId, updateReport],
   );
 
+  const suggestion = report?.inferenceSummary;
+  const takeSuggestion = useCallback(
+    (field: ReportField, mode: SuggestionMode) => {
+      if (!reportId || isFinal || !suggestion) return;
+      const before = getTexts(reportId)[field];
+      if (mode === "append") {
+        editText(reportId, field, [before.trim(), suggestion].filter(Boolean).join("\n\n"));
+        return;
+      }
+      editText(reportId, field, suggestion);
+      // The replaced text may never have been saved.
+      toast.info(i18n.t(`report:toast.${field}Replaced`), {
+        action: {
+          label: i18n.t("report:toast.undo"),
+          onClick: () => editText(reportId, field, (text) => (text === suggestion ? before : text)),
+        },
+      });
+    },
+    [editText, getTexts, isFinal, reportId, suggestion],
+  );
+
   return {
     aiStatus,
     isGenerating,
@@ -242,5 +268,6 @@ export function useWorkspaceInference({
     generateImpression: handleGenerateImpression,
     analyzeImages: handleAnalyzeImages,
     analyzeFrame,
+    takeSuggestion,
   };
 }

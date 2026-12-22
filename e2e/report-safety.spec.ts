@@ -95,7 +95,7 @@ test("a signed report can only be supplemented", async ({ page }) => {
   await expect(editButton(page, "Findings")).toBeDisabled();
   await expect(editButton(page, "Impression")).toBeDisabled();
   await expect(reportPanel(page).getByRole("button", { name: "AI Analysis" })).toBeDisabled();
-  await expect(reportPanel(page).getByRole("button", { name: "Regenerate" })).toBeDisabled();
+  await expect(reportPanel(page).getByRole("button", { name: "Generate" })).toBeDisabled();
 
   await reportPanel(page).getByRole("textbox", { name: "Addendum" }).fill("Right, not left.");
   await reportPanel(page).getByRole("button", { name: "Sign addendum" }).click();
@@ -160,4 +160,41 @@ test("a change made elsewhere is shown instead of being overwritten", async ({ p
   await editButton(page, "Findings").click();
   await expect.poll(() => backend.reports.get(CT_REPORT)?.findings_text).toBe("My text.");
   await expect(notice).toHaveCount(0);
+});
+
+test("the AI neither starts by itself nor replaces what was written", async ({ page }) => {
+  const summary = "Small left pleural effusion.";
+  const findings = "Clear lungs, normal heart size, no effusion, no pneumothorax.";
+  const backend = await mockWorkflowBackend(page, {
+    reportOverrides: { [CT_REPORT]: { status: "draft", findings_text: findings } },
+    inference: { summary },
+  });
+  await page.goto("/");
+  await waitForWorkspace(page);
+
+  await expect(reportPanel(page).getByText("No impression yet.")).toBeVisible();
+  // Longer than the two seconds after which it used to start.
+  await page.waitForTimeout(3_000);
+  expect(backend.calls.inferenceQueue).toHaveLength(0);
+
+  await editText(page, "Impression", "Normal chest.");
+  await reportPanel(page).getByRole("button", { name: "AI Analysis" }).click();
+  await expect(page.getByText("Your text was not replaced.")).toBeVisible({ timeout: AI_TIMEOUT });
+  await expect(reportPanel(page).getByText(findings)).toBeVisible();
+  const impression = reportPanel(page).getByRole("textbox", { name: "Impression" });
+  await expect(impression).toHaveValue("Normal chest.");
+
+  await reportPanel(page).getByRole("button", { name: "Replace impression" }).click();
+  await expect(impression).toHaveValue(summary);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(impression).toHaveValue("Normal chest.");
+
+  await reportPanel(page).getByRole("button", { name: "Insert into findings" }).click();
+  await editButton(page, "Impression").click();
+  await expect
+    .poll(() => backend.reports.get(CT_REPORT))
+    .toMatchObject({
+      findings_text: `${findings}\n\n${summary}`,
+      impression_text: "Normal chest.",
+    });
 });

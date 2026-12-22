@@ -81,6 +81,7 @@ export interface MockBackend {
     finalize: RecordedCall[];
     reportPatch: RecordedCall[];
     addenda: RecordedCall[];
+    views: RecordedCall[];
     asrTranscript: RecordedCall[];
   };
 }
@@ -191,6 +192,7 @@ export async function mockWorkflowBackend(
     finalize: [],
     reportPatch: [],
     addenda: [],
+    views: [],
     asrTranscript: [],
   };
 
@@ -203,7 +205,13 @@ export async function mockWorkflowBackend(
   // another one, or on a signed report, is refused.
   const version = (report: ReportPayload) =>
     encodeURIComponent(`${report.findings_text}|${report.impression_text}`);
-  const withVersion = (report: ReportPayload) => ({ ...report, version: version(report) });
+  /** What the session user had open last, which is all they may sign. */
+  const viewed = new Map<string, string>();
+  const withVersion = (report: ReportPayload) => ({
+    ...report,
+    version: version(report),
+    viewed_version: options.sessionUser ? (viewed.get(report.id) ?? null) : null,
+  });
   const refusal = (route: Route, report: ReportPayload) => {
     if (report.status === "finalized") return "Report is finalized; add an addendum instead";
     const ifMatch = route.request().headers()["if-match"];
@@ -253,9 +261,11 @@ export async function mockWorkflowBackend(
     (url) => url.pathname === "/dicom-web/studies",
     (route) => {
       const patientId = new URL(route.request().url()).searchParams.get("PatientID");
-      const matching = patientId
-        ? studies.filter((study) => study.patientId === patientId)
-        : studies;
+      const studyUid = new URL(route.request().url()).searchParams.get("StudyInstanceUID");
+      const matching = studies.filter(
+        (study) =>
+          (!patientId || study.patientId === patientId) && (!studyUid || study.uid === studyUid),
+      );
       return dicomJson(route, matching.map(qidoStudyRecord));
     },
   );
@@ -367,6 +377,9 @@ export async function mockWorkflowBackend(
         const body = readBody(route) ?? {};
         const refused = refusal(route, report);
         if (refused) return json(route, { detail: refused }, 409);
+        if (options.sessionUser && viewed.get(report.id) !== version(report)) {
+          return json(route, { detail: "Open the report before signing it" }, 409);
+        }
         const claimed = typeof body.signature === "string" ? body.signature : null;
         const signature = options.sessionUser ?? claimed;
         const updated: ReportPayload = {
@@ -378,6 +391,15 @@ export async function mockWorkflowBackend(
         };
         reports.set(updated.id, updated);
         return json(route, withVersion(updated));
+      }
+
+      const viewsMatch = tail.match(/^(.+)\/views$/);
+      if (viewsMatch && method === "POST") {
+        record(calls.views, route);
+        const report = reports.get(viewsMatch[1]);
+        if (!report) return json(route, { detail: "Report not found" }, 404);
+        if (readBody(route)?.version === version(report)) viewed.set(report.id, version(report));
+        return route.fulfill({ status: 204 });
       }
 
       const addendaMatch = tail.match(/^(.+)\/addenda$/);
@@ -410,6 +432,8 @@ export async function mockWorkflowBackend(
         return json(route, method === "POST" ? { id: "comparison-1" } : []);
       }
 
+      if (!tail && method === "GET") return json(route, [...reports.values()].map(withVersion));
+
       const report = reports.get(tail);
       if (!report) return json(route, { detail: "Report not found" }, 404);
 
@@ -429,6 +453,7 @@ export async function mockWorkflowBackend(
           status: report.status === "pending" ? "draft" : report.status,
           updated_at: nextTimestamp(),
         };
+        if (viewed.get(report.id) === version(report)) viewed.set(report.id, version(updated));
         reports.set(updated.id, updated);
         return json(route, withVersion(updated));
       }

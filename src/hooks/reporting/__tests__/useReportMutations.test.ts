@@ -11,6 +11,7 @@ vi.mock("@/services/reportClient", () => ({
     getReport: vi.fn(),
     updateReport: vi.fn(),
     finalizeReport: vi.fn(),
+    recordView: vi.fn(),
     addAddendum: vi.fn(),
   },
 }));
@@ -142,6 +143,7 @@ describe("approveReport", () => {
     await act(() => result.current.approveReport("rep-1", "Dr. Meier"));
 
     expect(updateReport).toHaveBeenCalledWith("rep-1", { impressionText: "Korrigiert" }, "v1");
+    expect(reportClient.recordView).toHaveBeenCalledWith("rep-1", "v2");
     expect(finalizeReport).toHaveBeenCalledWith("rep-1", "Dr. Meier", "v2");
     expect(result.current.store.report?.status).toBe("finalized");
   });

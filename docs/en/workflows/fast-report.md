@@ -75,7 +75,7 @@ Stop dictation with `Ctrl + M`. Review and correct the transcription text.
 
 ### 4. Generate AI Impression
 
-Click **"Generate Impression"** in the Impression panel.
+Click **"Generate"** in the Impression panel.
 
 Wait 10–30 seconds (longer on first call after startup). A draft impression appears.
 

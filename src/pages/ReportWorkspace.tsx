@@ -1,4 +1,7 @@
+import i18n from "@/i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import type { QueueItem } from "@/types/radiology";
 import { LeftSidebar } from "@/components/Sidebar/LeftSidebar";
 import { ComparisonViewer } from "@/components/Viewer/ComparisonViewer";
@@ -17,6 +20,8 @@ import { useWorkspaceSelection } from "@/hooks/workspace/useWorkspaceSelection";
 import { logger } from "@/lib/logger";
 import { isFinalStatus } from "@/lib/reportStatus";
 import { ReportWorkspaceView } from "./ReportWorkspaceView";
+
+const reportNotInWorklist = () => toast.error(i18n.t("errors:report.notInWorklist"));
 
 export const ReportWorkspace = () => {
   const { preferences } = useUserPreferences();
@@ -55,8 +60,21 @@ export const ReportWorkspace = () => {
     syncReports(queueItems.map((item) => item.report));
   }, [queueItems, syncReports]);
 
+  // `?report=` is a one-time request; left in the address, a reload would go
+  // back to that patient after the user has moved on.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialReportId] = useState(() => searchParams.get("report"));
+  useEffect(() => {
+    if (initialReportId) setSearchParams({}, { replace: true });
+  }, [initialReportId, setSearchParams]);
+
   const { selectedQueueItem, selectedSeries, selectQueueItem, selectSeries } =
-    useWorkspaceSelection({ queueItems, onSelectItem: handleSelectItem });
+    useWorkspaceSelection({
+      queueItems,
+      initialReportId,
+      onInitialReportMissing: reportNotInWorklist,
+      onSelectItem: handleSelectItem,
+    });
 
   const { priorStudies, priorStudiesForViewer, priorStudyDateBySeries } = useWorkspacePriors(
     selectedQueueItem?.patient.id,
@@ -109,6 +127,7 @@ export const ReportWorkspace = () => {
 
   const { approve, save, addAddendum, exportStructuredReport } = useReportActions({
     report: liveReport,
+    hasConflict: reporting.hasConflict,
     getReport: reporting.getReport,
     saveReport: reporting.saveReport,
     approveReport: reporting.approveReport,
@@ -201,6 +220,7 @@ export const ReportWorkspace = () => {
           onFindingsChange={setFindings}
           onImpressionChange={setImpression}
           onGenerateImpression={inference.generateImpression}
+          onTakeSuggestion={inference.takeSuggestion}
           onAnalyzeImages={inference.analyzeImages}
           onApprove={approve}
           onSave={save}

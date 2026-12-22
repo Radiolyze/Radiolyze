@@ -1,31 +1,22 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { authClient } from "@/services/authClient";
-import { reportClient } from "@/services/reportClient";
-import { mapReportResponse } from "@/services/reportMapping";
+import { reportClient, type ReportResponsePayload } from "@/services/reportClient";
 import { logger } from "@/lib/logger";
 import type { BatchReport } from "@/hooks/useBatchReports";
 
-const resolveTurnaroundMinutes = (createdAt: string, updatedAt: string) => {
-  const created = Date.parse(createdAt);
-  const updated = Date.parse(updatedAt);
-  if (Number.isNaN(created) || Number.isNaN(updated)) return undefined;
-  const diffMinutes = Math.round((updated - created) / 60000);
-  return diffMinutes > 0 ? diffMinutes : undefined;
-};
-
 interface UseBatchBulkActionsArgs {
-  reports: BatchReport[];
+  /** The selected reports that may be signed, as the dialog lists them. */
+  approvable: BatchReport[];
   selectedIds: Set<string>;
-  setReports: React.Dispatch<React.SetStateAction<BatchReport[]>>;
+  updateReport: (id: string, change: Partial<ReportResponsePayload>) => void;
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>;
 }
 
 export function useBatchBulkActions({
-  reports,
+  approvable,
   selectedIds,
-  setReports,
+  updateReport,
   setSelectedIds,
 }: UseBatchBulkActionsArgs) {
   const { t } = useTranslation("batch");
@@ -35,68 +26,43 @@ export function useBatchBulkActions({
   const [isProcessing, setIsProcessing] = useState(false);
   const [processProgress, setProcessProgress] = useState(0);
 
-  const handleBulkApprove = useCallback(async () => {
-    if (selectedIds.size === 0) return;
+  const handleBulkApprove = useCallback(
+    async (signature: string) => {
+      if (approvable.length === 0) return;
 
-    setIsProcessing(true);
-    setProcessProgress(0);
+      setIsProcessing(true);
+      setProcessProgress(0);
 
-    const total = selectedIds.size;
-    let processed = 0;
-    let approved = 0;
-    let failed = 0;
+      let processed = 0;
+      let failed = 0;
 
-    for (const id of selectedIds) {
-      const report = reports.find((item) => item.id === id);
-      if (!report || report.status !== "draft" || report.qaStatus !== "pass") {
-        processed++;
-        setProcessProgress((processed / total) * 100);
-        continue;
+      for (const { id, version } of approvable) {
+        try {
+          // Signs exactly the text this list was loaded with. The backend also
+          // refuses it if the signer never had that text open.
+          updateReport(id, await reportClient.finalizeReport(id, signature, version));
+        } catch (error) {
+          logger.warn("Failed to finalize report", error);
+          failed++;
+        } finally {
+          processed++;
+          setProcessProgress((processed / approvable.length) * 100);
+        }
       }
 
-      try {
-        // Signs exactly the text this list was loaded with, in the name of
-        // whoever is logged in.
-        const response = await reportClient.finalizeReport(
-          id,
-          authClient.getUser()?.username,
-          report.version,
-        );
-        const updated = mapReportResponse(response);
-        approved++;
-        setReports((prev) =>
-          prev.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  status: updated.status,
-                  qaStatus: updated.qaStatus,
-                  assignedTo: updated.approvedBy ?? item.assignedTo,
-                  turnaroundMinutes: resolveTurnaroundMinutes(updated.createdAt, updated.updatedAt),
-                }
-              : item,
-          ),
-        );
-      } catch (error) {
-        logger.warn("Failed to finalize report", error);
-        failed++;
-      } finally {
-        processed++;
-        setProcessProgress((processed / total) * 100);
+      setIsProcessing(false);
+      setProcessProgress(0);
+      setSelectedIds(new Set());
+
+      if (processed > failed) {
+        toast.success(t("bulk.completed", { count: processed - failed }));
       }
-    }
-
-    setIsProcessing(false);
-    setProcessProgress(0);
-    setSelectedIds(new Set());
-
-    if (approved > 0) {
-      toast.success(t("bulk.completed", { count: approved }));
-    }
-    if (failed > 0) {
-      toast.error(t("bulk.failed", { count: failed }));
-    }
-  }, [reports, selectedIds, setReports, setSelectedIds, t]);
+      if (failed > 0) {
+        toast.error(t("bulk.failed", { count: failed }));
+      }
+    },
+    [approvable, setSelectedIds, t, updateReport],
+  );
 
   const handleBulkExport = useCallback(async () => {
     if (selectedIds.size === 0) return;
