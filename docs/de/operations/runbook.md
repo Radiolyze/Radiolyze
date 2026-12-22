@@ -96,6 +96,9 @@ docker compose logs backend | grep -i error | tail -20
 
 # Worker-Logs
 docker compose logs worker | tail -50
+
+# Segmentierungen: Verfolgung des Jobs und die Berechnung selbst
+docker compose logs worker-segmentation segmenter | tail -50
 ```
 
 ---
@@ -183,7 +186,7 @@ docker compose logs --tail=30 orthanc
 | KI liefert Fehler | vLLM | GPU prüfen; siehe [GPU-Fehlerbehebung](../admin/gpu-setup.md#fehlerbehebung) |
 | ASR transkribiert nicht | Worker / Whisper | `docker compose restart worker` |
 | „Datenbank-Verbindungsfehler" | PostgreSQL | `docker compose restart postgres backend` |
-| „Redis-Verbindungsfehler" | Redis | `docker compose restart redis worker` |
+| „Redis-Verbindungsfehler" | Redis | `docker compose restart redis worker worker-segmentation` |
 | Berichte werden nicht gespeichert | Backend / DB | Backend-Logs prüfen; `docker compose restart backend` |
 
 ### Schritt 3: Eskalationspfad

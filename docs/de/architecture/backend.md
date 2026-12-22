@@ -32,7 +32,7 @@ Vollstaendige aktuelle Liste: [API Endpunkte](../api/endpoints.md).
 - Optional ASR Overlay: `docker/compose/whisper.yml` (lokaler OpenAI-kompatibler Whisper-STT)
 - ASR: `ASR_ENABLED` / `ASR_PROVIDER` (`medasr` oder `whisper` + `ASR_OPENAI_*`) oder Legacy `MEDASR_ENABLED`; sonst Mock-Fallback
 - Impression/Inference nutzen vLLM/MedGemma bei `VLLM_ENABLED=true`. Ohne diese Einstellung liefern sie Demo-Text, der unter einem `mock-…`-Modellnamen gespeichert und in der Oberfläche gekennzeichnet wird. Ist vLLM aktiviert und fällt aus, schlägt der Job fehl; `VLLM_FALLBACK_TO_MOCK=true` setzt stattdessen den Demo-Text ein (nur für Demos)
-- Inference Queue via RQ Worker + Redis, Ergebnisse werden in Postgres persistiert
+- Queues via RQ + Redis, Ergebnisse in Postgres: `inference` (Dienst `worker`) und `segmentation` (Dienst `worker-segmentation`). `python -m app.worker` ohne Argumente bearbeitet beide
 - WebSocket Status-Events werden ueber Redis PubSub an den API-Server gebridged
 
 ## DICOM Server (Orthanc)

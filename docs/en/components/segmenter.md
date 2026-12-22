@@ -15,7 +15,7 @@ analogous to vLLM and medasr, so segmentation never blocks the main API.
 Browser (vtk.js MeshViewer)
    │  POST /api/v1/segmentation/jobs
    ▼
-FastAPI orchestrator   ──RQ enqueue──▶  Worker
+FastAPI orchestrator   ──RQ enqueue──▶  worker-segmentation
    │ (SegmentationJob row + audit)         │ HTTP
    │                                       ▼
    ◀──────────────── shared volume ── radiolyze-segmenter
@@ -53,7 +53,16 @@ FastAPI orchestrator   ──RQ enqueue──▶  Worker
 | `/api/v1/segmentation/jobs/{id}/mesh/{label_id}?format=glb\|vtp` | GET | Binary mesh stream |
 | `/api/v1/segmentation/jobs/{id}/mask/{label_id}` | GET | NIfTI mask stream |
 | `/api/v1/segmentation/jobs/{id}/push-to-pacs` | POST | Upload the multi-class DICOM SEG to Orthanc; persists Orthanc URL on the job row |
-| `/api/v1/segmentation/jobs/{id}` | DELETE | Drop row + on-disk artifacts |
+| `/api/v1/segmentation/jobs/{id}` | DELETE | Stop the job if it runs, drop row + on-disk artifacts |
+
+## How a job runs
+
+- Segmentations have a queue (`segmentation`) and a worker (`worker-segmentation`) of their own. AI jobs do not wait for them.
+- The segmenter runs each one in **its own process**, one after the other. It keeps answering status requests meanwhile, and a job that runs out of memory does not take the service down.
+- The state is in `<job_id>/status.json`. A job that is sent again, for example after a lost connection, picks up the running calculation.
+- **Retries:** if the PACS or the segmenter was unreachable, the job is tried again after 10, 30 and 60 seconds. An unsuitable series, too little memory and a timeout fail at once, because another attempt would end the same way.
+- After `SEGMENTATION_JOB_TIMEOUT` the calculation is stopped. On a CPU, the full `total` model may need more than the default of 30 minutes.
+- If the worker dies, the queue hands the job to a worker again within about ten minutes. After 20 minutes without a sign of life it counts as failed.
 
 ## Which series can be segmented
 
@@ -221,7 +230,9 @@ mapping is out of scope for this milestone.
 | `SEGMENTER_URL` | `http://segmenter:8200` | Orchestrator → segmenter base URL |
 | `SEGMENTER_API_KEY` | *(unset)* | Shared secret required on every segmenter route but `/health`; set the same value on the backend/worker and the segmenter service |
 | `SEGMENTATION_DATA_DIR` | `/data/segmentations` | Shared volume mount |
-| `SEGMENTATION_JOB_TIMEOUT` | `1800` | Worker poll timeout (s) |
+| `SEGMENTATION_JOB_TIMEOUT` | `1800` | How long one segmentation may take (s); set it for `backend` and `worker-segmentation` |
+| `SEGMENTATION_QUEUE_NAME` | `segmentation` | Queue; the worker has to be started with the same name |
+| `SEGMENTER_MAX_PARALLEL_JOBS` | `1` | Segmentations at the same time; each needs several GB of memory |
 | `SEGMENTATION_POLL_INTERVAL` | `3` | Worker poll cadence (s) |
 | `BONE_HU_THRESHOLD` | `300` | HU cutoff for the bone preset |
 | `SEGMENTER_MAX_PARALLEL_WADO` | `8` | Concurrent WADO instance fetches |
@@ -235,10 +246,10 @@ Without Docker, run the test suites; they cover the HTTP surface and the
 voxel-to-LPS pipeline with a synthetic CT:
 
 ```bash
-# Backend orchestrator (8 tests)
-pytest backend/tests/test_segmentation_api.py
+# Backend orchestrator
+pytest backend/tests/test_segmentation_api.py backend/tests/test_segmentation_job.py
 
-# Segmenter microservice (15 tests across 4 files)
+# Segmenter microservice, with real processes and a small fake PACS
 pytest services/segmenter/tests/
 
 # Frontend MeshViewer (3 tests)

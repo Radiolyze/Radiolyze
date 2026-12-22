@@ -129,6 +129,20 @@ for the full history.
 - **The documented backup did not work:** it named a service and a database that
   do not exist. `scripts/backup.sh` and `scripts/restore.sh` replace it and are
   tested in CI. If you followed the old guide, check whether you have a backup.
+- Long segmentations no longer count as failed. The calculation kept the
+  segmenter from answering, so its status requests timed out. It now runs in a
+  process of its own; one that runs out of memory says so and leaves the service
+  alone.
+- **Changed:** segmentations have their own queue and the new service
+  `worker-segmentation`. AI jobs used to wait for them, failed after ten minutes
+  in the queue, and ran afterwards all the same. See `docs/en/admin/deployment.md`
+  if you use a compose file of your own.
+- Failed jobs are really tried again. The worker lacked the scheduler for the
+  retries, so a job that failed once stayed "queued". An unsuitable series, too
+  little memory and a timeout fail at once instead.
+- The browser waits for an AI job as long as the backend works on it. It gave up
+  after two minutes, or as soon as the report was saved meanwhile.
+- Deleting a running segmentation stops the calculation.
 
 ### Added
 

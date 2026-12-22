@@ -97,6 +97,9 @@ docker compose logs backend | grep -i error | tail -20
 
 # ASR worker logs
 docker compose logs worker | tail -50
+
+# Segmentations: following the job, and the calculation itself
+docker compose logs worker-segmentation segmenter | tail -50
 ```
 
 ---
@@ -189,7 +192,7 @@ docker compose logs --tail=30 orthanc
 | AI returns errors | vLLM | Check GPU; see [GPU Troubleshooting](../admin/gpu-setup.md#troubleshooting) |
 | ASR not transcribing | Worker / Whisper | `docker compose restart worker` |
 | "Database connection error" | PostgreSQL | `docker compose restart postgres backend` |
-| "Redis connection error" | Redis | `docker compose restart redis worker` |
+| "Redis connection error" | Redis | `docker compose restart redis worker worker-segmentation` |
 | Reports not saving | Backend / DB | Check backend logs; `docker compose restart backend` |
 
 ### Step 3: Escalation Path

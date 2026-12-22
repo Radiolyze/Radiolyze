@@ -336,6 +336,12 @@ refuses to start until `ADMIN_PASSWORD` is in `.env` (existing accounts are not
 touched), all ports close to other machines until opened with the `*_BIND`
 variables above, and everyone has to log in again once.
 
+**Upgrading to the separate segmentation queue:** `docker compose up -d` starts
+the new service `worker-segmentation`. With a compose file of your own, start a
+second worker with `python -m app.worker segmentation`, or run the one you have
+without arguments; it then works on both queues. Let running segmentations finish
+before the upgrade.
+
 **Upgrading from a pre-hardening deployment:** the backend/worker/segmenter
 images now run as a non-root `appuser` (uid 1000) instead of root. If your
 `seg-data` (and, for GPU segmenter deployments, `totalseg-models`) named

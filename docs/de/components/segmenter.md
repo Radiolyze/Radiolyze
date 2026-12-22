@@ -16,7 +16,7 @@ analog zu vLLM und MedASR, damit Segmentierung niemals den Haupt-Workflow blocki
 Browser (vtk.js MeshViewer)
    │  POST /api/v1/segmentation/jobs
    ▼
-FastAPI Orchestrator  ──RQ enqueue──▶  Worker
+FastAPI Orchestrator  ──RQ enqueue──▶  worker-segmentation
    │ (SegmentationJob + Audit)           │ HTTP
    │                                     ▼
    ◀──────────── shared volume ── services/segmenter
@@ -63,7 +63,16 @@ Der MeshViewer ist ein eigener Viewer-Modus:
 | `/api/v1/segmentation/jobs/{id}/mesh/{label_id}?format=glb|vtp` | GET | Mesh streamen (GLB/VTP) |
 | `/api/v1/segmentation/jobs/{id}/mask/{label_id}` | GET | NIfTI Maske streamen |
 | `/api/v1/segmentation/jobs/{id}/push-to-pacs` | POST | DICOM SEG in Orthanc hochladen (opt-in) |
-| `/api/v1/segmentation/jobs/{id}` | DELETE | Job-Row + Artefakte löschen |
+| `/api/v1/segmentation/jobs/{id}` | DELETE | Laufenden Job stoppen, Job-Row + Artefakte löschen |
+
+## Wie ein Job abläuft
+
+- Segmentierungen haben eine eigene Queue (`segmentation`) und einen eigenen Worker (`worker-segmentation`). KI-Jobs warten nicht auf sie.
+- Der Segmenter führt jede in **einem eigenen Prozess** aus, eine nach der anderen. Statusabfragen beantwortet er währenddessen weiter, und ein Job, dem der Speicher ausgeht, reißt den Dienst nicht mit.
+- Der Zustand steht in `<job_id>/status.json`. Ein erneut gesendeter Job, etwa nach einem Verbindungsabbruch, übernimmt die laufende Berechnung.
+- **Wiederholungen:** Waren PACS oder Segmenter nicht erreichbar, läuft der Job nach 10, 30 und 60 Sekunden erneut. Eine ungeeignete Serie, zu wenig Speicher und ein Timeout schlagen sofort fehl, weil ein weiterer Versuch genauso enden würde.
+- Nach `SEGMENTATION_JOB_TIMEOUT` wird die Berechnung abgebrochen. Auf einer CPU kann das volle `total`-Modell länger brauchen als die voreingestellten 30 Minuten.
+- Stirbt der Worker, gibt die Queue den Job innerhalb von etwa zehn Minuten erneut an einen Worker. Nach 20 Minuten ohne Lebenszeichen gilt er als fehlgeschlagen.
 
 ## Welche Serien segmentiert werden können
 
@@ -172,7 +181,9 @@ Um die SEG-Erzeugung komplett zu deaktivieren (z.B. in reinen Research-Setups oh
 | `SEGMENTER_URL` | `http://segmenter:8200` | Orchestrator → Segmenter Base URL |
 | `SEGMENTER_API_KEY` | *(nicht gesetzt)* | Shared Secret, erforderlich auf jeder Segmenter-Route außer `/health`; denselben Wert bei Backend/Worker und Segmenter setzen |
 | `SEGMENTATION_DATA_DIR` | `/data/segmentations` | Shared Volume Mount |
-| `SEGMENTATION_JOB_TIMEOUT` | `1800` | Worker Poll Timeout (s) |
+| `SEGMENTATION_JOB_TIMEOUT` | `1800` | Wie lange eine Segmentierung dauern darf (s); für `backend` und `worker-segmentation` setzen |
+| `SEGMENTATION_QUEUE_NAME` | `segmentation` | Queue; der Worker muss mit demselben Namen gestartet werden |
+| `SEGMENTER_MAX_PARALLEL_JOBS` | `1` | Gleichzeitige Segmentierungen; jede braucht mehrere GB Speicher |
 | `SEGMENTATION_POLL_INTERVAL` | `3` | Worker Poll Cadence (s) |
 | `BONE_HU_THRESHOLD` | `300` | HU Cutoff für `bone` |
 | `SEGMENTER_MAX_PARALLEL_WADO` | `8` | Concurrent WADO Instanz-Fetches |
