@@ -57,9 +57,10 @@ Repository öffentlich sind. (Für eine lokale Wegwerf-Sandbox genügt
 # KI-Modell-Zugang (erforderlich für MedGemma)
 HUGGINGFACE_HUB_TOKEN=hf_xxx
 
-# Orthanc-Zugangsdaten (IN PRODUKTION ÄNDERN!)
-VITE_DICOM_WEB_USERNAME=orthanc
-VITE_DICOM_WEB_PASSWORD=orthanc
+# Orthanc-Zugangsdaten. Nie in eine VITE_*-Variable schreiben: Die landen im
+# JavaScript, das jeder Besucher erhält.
+ORTHANC_USERNAME=orthanc
+ORTHANC_PASSWORD=<openssl rand -hex 24>
 
 # API-Proxy-Ziele (lokale Entwicklung ohne Docker)
 VITE_API_PROXY_TARGET=http://localhost:8000

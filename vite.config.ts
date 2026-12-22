@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { createRequire } from "module";
+import { dicomWebGuard } from "./server/dicomWebGuard";
 
 const require = createRequire(import.meta.url);
 
@@ -30,6 +31,7 @@ export default defineConfig(({ mode }) => {
         "/dicom-web": {
           target: dicomWebProxyTarget,
           changeOrigin: true,
+          // Only reached by requests dicomWebGuard (see plugins) has let through.
           // Add auth headers for Orthanc DICOMweb requests and CORP headers for COEP compatibility
           configure: (proxy) => {
             proxy.on("proxyReq", (proxyReq) => {
@@ -42,6 +44,8 @@ export default defineConfig(({ mode }) => {
               const password = env.DICOM_WEB_PROXY_PASSWORD || "orthanc";
               const auth = Buffer.from(`${username}:${password}`).toString("base64");
               proxyReq.setHeader("Authorization", `Basic ${auth}`);
+              // The session token is for the backend, Orthanc has no use for it.
+              proxyReq.removeHeader("cookie");
             });
             // Add CORP header to response for COEP compatibility
             proxy.on("proxyRes", (proxyRes) => {
@@ -62,7 +66,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    plugins: [react()],
+    plugins: [dicomWebGuard(apiProxyTarget), react()],
     resolve: {
       alias: {
         // import.meta.dirname, not __dirname: Vite 8 warns that the latter is

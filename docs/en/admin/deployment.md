@@ -85,6 +85,9 @@ HUGGINGFACE_HUB_TOKEN=hf_xxxxxxxxxxxxxxxx
 DICOMweb credentials are never handed to the browser: the frontend reaches
 Orthanc through the nginx `/dicom-web/` proxy, which injects Basic Auth from
 `DICOM_WEB_PROXY_USERNAME` / `DICOM_WEB_PROXY_PASSWORD` server-side.
+The proxy only forwards read requests (`GET`/`HEAD` on studies, series and
+instances) and only for logged-in users; it asks the backend per request
+(`GET /api/v1/auth/session`) and refuses while the backend is unreachable.
 
 ---
 

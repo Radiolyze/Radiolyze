@@ -191,9 +191,10 @@ HUGGINGFACE_HUB_TOKEN=hf_xxx
 VITE_API_PROXY_TARGET=http://localhost:8000
 VITE_DICOM_WEB_PROXY_TARGET=http://localhost:8042
 
-# DICOMweb authentication
-VITE_DICOM_WEB_USERNAME=orthanc
-VITE_DICOM_WEB_PASSWORD=orthanc
+# DICOMweb credentials, used by the dev-server proxy only. Never put them in a
+# VITE_* variable: those are compiled into the JavaScript every visitor gets.
+DICOM_WEB_PROXY_USERNAME=orthanc
+DICOM_WEB_PROXY_PASSWORD=orthanc
 
 # Inference frame sampling
 VITE_INFERENCE_MAX_FRAMES_CURRENT=16

@@ -56,9 +56,10 @@ Copy `env.example` to `.env` and adjust:
 # AI model access (required for MedGemma)
 HUGGINGFACE_HUB_TOKEN=hf_xxx
 
-# Orthanc credentials (CHANGE IN PRODUCTION)
-VITE_DICOM_WEB_USERNAME=orthanc
-VITE_DICOM_WEB_PASSWORD=orthanc
+# Orthanc credentials. Never put them in a VITE_* variable: those are
+# compiled into the JavaScript every visitor gets.
+ORTHANC_USERNAME=orthanc
+ORTHANC_PASSWORD=<openssl rand -hex 24>
 
 # API proxy targets (local dev without Docker)
 VITE_API_PROXY_TARGET=http://localhost:8000
