@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import bcrypt
+import jwt
 from fastapi import Response
-from jose import jwt
 
 _DEV_SECRET = "medgemma-dev-secret-change-in-production"
 

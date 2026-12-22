@@ -226,7 +226,7 @@ Authentication and authorisation is implemented as follows:
 
 | Component | Details | Status |
 |---|---|---|
-| Auth provider | JWT (HS256) via `python-jose` | ✅ Active |
+| Auth provider | JWT (HS256) via `PyJWT` | ✅ Active |
 | Password hashing | bcrypt ≥ 4.1.2 | ✅ Active |
 | Roles defined | `radiologist`, `admin` (extensible) | ✅ Active |
 | Role enforcement | `require_role()` dependency in `backend/app/deps.py` | ✅ Active |
