@@ -93,5 +93,5 @@ async def queue_comparison_inference(
 
 @router.get("/api/v1/inference/status/{job_id}", response_model=InferenceStatusResponse)
 def inference_status(job_id: str, db: Session = Depends(get_db)) -> InferenceStatusResponse:
-    """Report a job's state. Deliberately not role-gated: the viewer polls it."""
+    """Report a job's state. Any logged-in user may poll it, whatever their role."""
     return read_job_status(db, job_id)

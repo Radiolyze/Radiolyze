@@ -127,7 +127,7 @@ Send studies to the Orthanc PACS via:
 
 **How do I change the default Orthanc credentials?**
 
-Set the `VITE_DICOM_WEB_USERNAME` and `VITE_DICOM_WEB_PASSWORD` environment variables in your `.env` file, and configure matching credentials in the Orthanc configuration. Never use the default `orthanc/orthanc` credentials in production.
+Set `ORTHANC_USERNAME` and `ORTHANC_PASSWORD` in your `.env` file. Orthanc and every service that talks to it, including the frontend's `/dicom-web` proxy, read them from there. Do not use the `VITE_DICOM_WEB_*` variables for this: everything prefixed `VITE_` is compiled into the JavaScript that every visitor downloads. Never use the default `orthanc/orthanc` credentials in production.
 
 ---
 

@@ -19,15 +19,13 @@ from app.api.ws import (
     idle_timeout_seconds,
     query_token_allowed,
 )
-from app.auth import AUTH_COOKIE_NAME, create_access_token
+from app.auth import AUTH_COOKIE_NAME
+
+from .conftest import token_for_new_user
 
 # Short enough to keep the suite fast, long enough that a slow CI runner does
 # not trip the idle close while a test is still setting up.
 FAST_HEARTBEAT = {"WS_HEARTBEAT_INTERVAL_SECONDS": "0.05", "WS_IDLE_TIMEOUT_SECONDS": "5"}
-
-
-def _token_for(user_id: str) -> str:
-    return create_access_token({"sub": user_id, "username": user_id, "role": "radiologist"})
 
 
 def test_server_pings_an_idle_connection(client):
@@ -162,7 +160,7 @@ class TestQueryTokenDeprecation:
             {"AUTH_REQUIRED": "true", "WS_ALLOW_QUERY_TOKEN": "false"},
         ):
             client.cookies.clear()
-            token = _token_for("user-query")
+            token = token_for_new_user("user-query")
             with pytest.raises(Exception):
                 with client.websocket_connect(f"/api/v1/ws?token={token}"):
                     pass
@@ -176,7 +174,7 @@ class TestQueryTokenDeprecation:
                 "WS_HEARTBEAT_INTERVAL_SECONDS": "0",
             },
         ):
-            client.cookies.set(AUTH_COOKIE_NAME, _token_for("user-cookie"))
+            client.cookies.set(AUTH_COOKIE_NAME, token_for_new_user("user-cookie"))
             with client.websocket_connect("/api/v1/ws") as ws:
                 ws.send_json({"type": "ping"})
                 assert ws.receive_json() == {"type": "pong"}
@@ -189,6 +187,8 @@ class TestQueryTokenDeprecation:
         ):
             client.cookies.clear()
             with caplog.at_level("WARNING", logger="app.api.ws"):
-                with client.websocket_connect(f"/api/v1/ws?token={_token_for('user-query')}"):
+                with client.websocket_connect(
+                    f"/api/v1/ws?token={token_for_new_user('user-query')}"
+                ):
                     pass
             assert any("deprecated" in record.message for record in caplog.records)

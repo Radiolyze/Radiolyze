@@ -16,7 +16,7 @@ in a hospital or private cloud environment.
 | Storage | 20 GB for stack + additional space for DICOM archive |
 | OS | Linux (any modern distribution) |
 | Docker | Engine 24.x + Compose v2 plugin |
-| Network | Ports 5173 (UI), 8000 (API), 8042 (Orthanc) accessible from clients |
+| Network | Port 5173 (UI) reachable for clients, 4242 for modalities; see [Ports](deployment.md#ports) |
 
 ### Recommended (Clinical / GPU AI)
 
@@ -45,8 +45,8 @@ in a hospital or private cloud environment.
 ## Key Configuration (Environment Variables)
 
 All commands above require a configured `.env` first — `docker-compose.yml`
-declares `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`, `SEGMENTER_API_KEY` and
-`JWT_SECRET_KEY` as required variables and refuses to start without them, so
+declares `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`, `SEGMENTER_API_KEY`,
+`JWT_SECRET_KEY` and `ADMIN_PASSWORD` as required variables and refuses to start without them, so
 that no deployment ever comes up on credentials that are public in this
 repository. (`cp env.dev .env` covers a throwaway local sandbox.)
 
@@ -56,9 +56,10 @@ Copy `env.example` to `.env` and adjust:
 # AI model access (required for MedGemma)
 HUGGINGFACE_HUB_TOKEN=hf_xxx
 
-# Orthanc credentials (CHANGE IN PRODUCTION)
-VITE_DICOM_WEB_USERNAME=orthanc
-VITE_DICOM_WEB_PASSWORD=orthanc
+# Orthanc credentials. Never put them in a VITE_* variable: those are
+# compiled into the JavaScript every visitor gets.
+ORTHANC_USERNAME=orthanc
+ORTHANC_PASSWORD=<openssl rand -hex 24>
 
 # API proxy targets (local dev without Docker)
 VITE_API_PROXY_TARGET=http://localhost:8000

@@ -16,7 +16,7 @@ in einer Krankenhausumgebung oder Private Cloud.
 | Speicher | 20 GB Stack + Speicher für DICOM-Archiv |
 | Betriebssystem | Linux (aktuelle Distribution) |
 | Docker | Engine 24.x + Compose v2 Plugin |
-| Netzwerk | Ports 5173 (UI), 8000 (API), 8042 (Orthanc) von Clients erreichbar |
+| Netzwerk | Port 5173 (UI) für Clients erreichbar, 4242 für Modalitäten; siehe [Ports](deployment.md#ports) |
 
 ### Empfohlen (Klinisch / GPU KI)
 
@@ -46,7 +46,7 @@ in einer Krankenhausumgebung oder Private Cloud.
 
 Alle obigen Befehle setzen ein konfiguriertes `.env` voraus:
 `docker-compose.yml` deklariert `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`,
-`SEGMENTER_API_KEY` und `JWT_SECRET_KEY` als Pflichtvariablen und startet ohne
+`SEGMENTER_API_KEY`, `JWT_SECRET_KEY` und `ADMIN_PASSWORD` als Pflichtvariablen und startet ohne
 sie nicht — damit keine Installation mit Zugangsdaten hochkommt, die in diesem
 Repository öffentlich sind. (Für eine lokale Wegwerf-Sandbox genügt
 `cp env.dev .env`.)
@@ -57,9 +57,10 @@ Repository öffentlich sind. (Für eine lokale Wegwerf-Sandbox genügt
 # KI-Modell-Zugang (erforderlich für MedGemma)
 HUGGINGFACE_HUB_TOKEN=hf_xxx
 
-# Orthanc-Zugangsdaten (IN PRODUKTION ÄNDERN!)
-VITE_DICOM_WEB_USERNAME=orthanc
-VITE_DICOM_WEB_PASSWORD=orthanc
+# Orthanc-Zugangsdaten. Nie in eine VITE_*-Variable schreiben: Die landen im
+# JavaScript, das jeder Besucher erhält.
+ORTHANC_USERNAME=orthanc
+ORTHANC_PASSWORD=<openssl rand -hex 24>
 
 # API-Proxy-Ziele (lokale Entwicklung ohne Docker)
 VITE_API_PROXY_TARGET=http://localhost:8000

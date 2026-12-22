@@ -76,6 +76,32 @@ def db():
         session.close()
 
 
+def token_for_new_user(username: str) -> str:
+    """Create an active radiologist and return a session token for them.
+
+    For tests about transport rather than login: a token is only accepted for
+    an account that exists, so a made-up subject will not do.
+    """
+    from app.auth import create_user_token
+    from app.models import User
+    from app.utils.time import utc_now
+
+    session = TestSession()
+    try:
+        user = User(
+            username=username,
+            password_hash="unused",
+            role="radiologist",
+            is_active=True,
+            created_at=utc_now(),
+        )
+        session.add(user)
+        session.commit()
+        return create_user_token(user)
+    finally:
+        session.close()
+
+
 @pytest.fixture()
 def seed_admin():
     """Create a default admin user and return its ID."""

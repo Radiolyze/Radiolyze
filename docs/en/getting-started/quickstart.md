@@ -57,7 +57,9 @@ On first start it also downloads and loads sample DICOM studies automatically. E
 | Backend API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
 | Orthanc PACS UI | [http://localhost:8042](http://localhost:8042) |
 
-Orthanc login for local development: `orthanc` / `orthanc`
+Orthanc login for local development: `orthanc` / `orthanc`. Radiolyze login: `admin` / `admin`
+
+All of these listen on this machine only.
 
 ---
 

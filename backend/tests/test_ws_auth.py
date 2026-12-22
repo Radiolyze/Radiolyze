@@ -10,16 +10,17 @@ from __future__ import annotations
 import os
 from unittest.mock import patch
 
-from app.auth import AUTH_COOKIE_NAME, create_access_token
+import pytest
+from starlette.websockets import WebSocketDisconnect
 
+from app.auth import AUTH_COOKIE_NAME
 
-def _token_for(user_id: str) -> str:
-    return create_access_token({"sub": user_id, "username": user_id, "role": "radiologist"})
+from .conftest import token_for_new_user
 
 
 def test_ws_authenticates_via_cookie(client):
     with patch.dict(os.environ, {"AUTH_REQUIRED": "true"}):
-        client.cookies.set(AUTH_COOKIE_NAME, _token_for("user-cookie"))
+        client.cookies.set(AUTH_COOKIE_NAME, token_for_new_user("user-cookie"))
         with client.websocket_connect("/api/v1/ws") as ws:
             # Connection accepted (no close exception raised on entry).
             ws.close()
@@ -38,7 +39,7 @@ def test_ws_rejects_when_auth_required_and_no_credentials(client):
 def test_ws_falls_back_to_query_token_without_cookie(client):
     with patch.dict(os.environ, {"AUTH_REQUIRED": "true"}):
         client.cookies.clear()
-        token = _token_for("user-query")
+        token = token_for_new_user("user-query")
         with client.websocket_connect(f"/api/v1/ws?token={token}") as ws:
             ws.close()
 
@@ -46,6 +47,21 @@ def test_ws_falls_back_to_query_token_without_cookie(client):
 def test_ws_cookie_takes_precedence_over_query_token(client):
     """An invalid query token is ignored when a valid cookie is present."""
     with patch.dict(os.environ, {"AUTH_REQUIRED": "true"}):
-        client.cookies.set(AUTH_COOKIE_NAME, _token_for("user-cookie"))
+        client.cookies.set(AUTH_COOKIE_NAME, token_for_new_user("user-cookie"))
         with client.websocket_connect("/api/v1/ws?token=not-a-real-token") as ws:
             ws.close()
+
+
+def test_ws_rejects_a_deactivated_user(client, db):
+    from app.models import User
+
+    with patch.dict(os.environ, {"AUTH_REQUIRED": "true"}):
+        client.cookies.set(AUTH_COOKIE_NAME, token_for_new_user("leaver"))
+        with client.websocket_connect("/api/v1/ws") as ws:
+            ws.close()
+        db.query(User).filter(User.username == "leaver").one().is_active = False
+        db.commit()
+        with pytest.raises(WebSocketDisconnect) as rejected:
+            with client.websocket_connect("/api/v1/ws"):
+                pass
+        assert rejected.value.code == 4401

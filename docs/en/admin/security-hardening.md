@@ -22,8 +22,8 @@ Radiolyze processes protected health information (PHI). The primary threats are:
 ## Step 1: Set All Credentials
 
 There are no default credentials to change: `docker-compose.yml` declares
-`ORTHANC_PASSWORD`, `POSTGRES_PASSWORD`, `SEGMENTER_API_KEY` and
-`JWT_SECRET_KEY` as required variables, so the stack refuses to start until
+`ORTHANC_PASSWORD`, `POSTGRES_PASSWORD`, `SEGMENTER_API_KEY`,
+`JWT_SECRET_KEY` and `ADMIN_PASSWORD` as required variables, so the stack refuses to start until
 each one has a value in `.env`. (`env.dev` exists only for local sandboxes —
 its values are public in this repository and must never reach a deployment.)
 
@@ -109,6 +109,16 @@ postgres:
   expose:
     - "5432"
 ```
+
+Every port in `docker-compose.yml` is bound to `127.0.0.1` unless you open it
+with `FRONTEND_BIND`, `ORTHANC_HTTP_BIND` or `ORTHANC_DICOM_BIND`. Prefer the
+address of the network that needs it over `0.0.0.0`.
+
+!!! warning "ufw does not filter published Docker ports"
+    Docker's own iptables rules are evaluated before ufw's. A port opened on
+    `0.0.0.0` is reachable from everywhere, whatever the ufw rules below say.
+    Restrict it by bind address, in the `DOCKER-USER` chain, or on a firewall
+    in front of the host.
 
 Firewall rules on the host should only allow:
 

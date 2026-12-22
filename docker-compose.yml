@@ -11,12 +11,17 @@
 #   docker compose up --build
 #
 # Anything beyond a throwaway sandbox: write your own `.env` from `env.example`.
+#
+# Every published port is bound to loopback. Docker's own iptables rules come
+# before ufw/firewalld, so a host firewall does not protect a port published on
+# all interfaces. The ones other machines may need are opened one by one with
+# the *_BIND variables, e.g. ORTHANC_DICOM_BIND=0.0.0.0 for the modalities.
 services:
   backend:
     build:
       context: ./backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     deploy:
       resources:
         limits:
@@ -34,6 +39,9 @@ services:
       # staging, so a default would leave a development-mode deployment
       # silently signing tokens with a value that is public in this repo.
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY - 32+ chars, see env.example}
+      # First admin, created once while the user table is empty.
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD - 12+ chars, see env.example}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       REDIS_URL: redis://redis:6379/0
@@ -152,7 +160,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile.dev
     ports:
-      - "5173:5173"
+      - "${FRONTEND_BIND:-127.0.0.1}:5173:5173"
     environment:
       # Browser URLs (accessed from host machine)
       VITE_API_BASE_URL: ""
@@ -180,8 +188,8 @@ services:
   orthanc:
     image: jodogne/orthanc-plugins:1.12.11
     ports:
-      - "8042:8042"
-      - "4242:4242"
+      - "${ORTHANC_HTTP_BIND:-127.0.0.1}:8042:8042"
+      - "${ORTHANC_DICOM_BIND:-127.0.0.1}:4242:4242"
     deploy:
       resources:
         limits:
@@ -265,8 +273,8 @@ services:
   jaeger:
     image: jaegertracing/all-in-one:1.57
     ports:
-      - "16686:16686"   # Jaeger UI
-      - "4318:4318"     # OTLP HTTP receiver
+      - "127.0.0.1:16686:16686"   # Jaeger UI
+      - "127.0.0.1:4318:4318"     # OTLP HTTP receiver
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
 
@@ -279,7 +287,7 @@ services:
     profiles: ["gpu"]
     gpus: all
     ports:
-      - "8002:8000"
+      - "127.0.0.1:8002:8000"
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
@@ -319,7 +327,7 @@ services:
     profiles: ["gpu"]
     gpus: all
     ports:
-      - "8003:8001"
+      - "127.0.0.1:8003:8001"
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,utility

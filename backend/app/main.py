@@ -158,7 +158,13 @@ def _get_client_ip(request: Request) -> str:
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next: RequestResponseEndpoint) -> Response:
-    if request.url.path.startswith("/api/v1/health") or request.url.path.startswith("/api/v1/ws"):
+    if (
+        request.url.path.startswith("/api/v1/health")
+        or request.url.path.startswith("/api/v1/ws")
+        # Asked once per DICOMweb request by the reverse proxy. A single CT
+        # series is several hundred of those, all arriving from the proxy's IP.
+        or request.url.path == "/api/v1/auth/session"
+    ):
         return await call_next(request)
 
     client_ip = _get_client_ip(request)
@@ -184,19 +190,30 @@ async def rate_limit_middleware(request: Request, call_next: RequestResponseEndp
     return response
 
 
-app.include_router(qa.router)
-app.include_router(templates.router)
+# Authentication is the default, not something each route has to remember: a
+# route added to any of these routers is protected without further action, and
+# role checks are layered on top per route. `auth` (login/logout) and `ws`
+# (authenticates during the handshake) are the only routers mounted without it.
+# tests/test_authz_endpoints.py walks every route and fails on a public one
+# that is not on its explicit allowlist.
+_authenticated = [Depends(get_current_user)]
+
 app.include_router(auth.router)
-app.include_router(annotations_api.router)
-app.include_router(training.router)
-app.include_router(reports.router)
-app.include_router(inference.router)
-app.include_router(prompts.router)
-app.include_router(audit.router)
-app.include_router(monitoring.router)
-app.include_router(guidelines.router)
-app.include_router(segmentation.router)
 app.include_router(ws.router)
+for _router in (
+    qa.router,
+    templates.router,
+    annotations_api.router,
+    training.router,
+    reports.router,
+    inference.router,
+    prompts.router,
+    audit.router,
+    monitoring.router,
+    guidelines.router,
+    segmentation.router,
+):
+    app.include_router(_router, dependencies=_authenticated)
 
 
 def _get_drift_schedule_hours() -> int:
@@ -285,6 +302,68 @@ def _setup_pgvector() -> None:
         logger.warning("pgvector backfill enqueue failed (non-critical)")
 
 
+def _ensure_admin_user() -> None:
+    """Create the first admin, and refuse the default password in production.
+
+    ``ADMIN_USERNAME``/``ADMIN_PASSWORD`` only matter while the user table is
+    empty. Afterwards the password is changed through the API, so a later edit
+    of ``.env`` does not touch an existing account.
+    """
+    from .auth import hash_password, is_production_env, validate_new_password, verify_password
+    from .db import SessionLocal
+    from .models import User
+    from .utils.time import utc_now
+
+    # `or`: compose passes a variable that is present but blank as "".
+    username = os.getenv("ADMIN_USERNAME") or "admin"
+    password = os.getenv("ADMIN_PASSWORD") or "admin"
+
+    db = SessionLocal()
+    try:
+        if db.query(User).count() == 0:
+            if is_production_env():
+                try:
+                    validate_new_password(password)
+                except ValueError as exc:
+                    raise RuntimeError(
+                        f"FATAL: ADMIN_PASSWORD is not acceptable for production: {exc}"
+                    ) from exc
+            elif password == "admin":
+                logger.warning(
+                    "Creating the first admin with the default password. "
+                    "Set ADMIN_PASSWORD for anything but local development."
+                )
+            db.add(
+                User(
+                    username=username,
+                    password_hash=hash_password(password),
+                    role="admin",
+                    is_active=True,
+                    created_at=utc_now(),
+                )
+            )
+            db.commit()
+            logger.info("Created the first admin user")
+            return
+
+        existing = db.query(User).filter(
+            User.username.in_({"admin", username}), User.is_active.is_(True)
+        )
+        if any(verify_password("admin", user.password_hash) for user in existing):
+            if is_production_env():
+                raise RuntimeError(
+                    "FATAL: Admin user still has the default password 'admin'. Start once with "
+                    "ENVIRONMENT=development, change it via POST /api/v1/auth/me/password, "
+                    "then switch back."
+                )
+            logger.warning(
+                "Admin user still has the default password. "
+                "Change it before deploying to production."
+            )
+    finally:
+        db.close()
+
+
 async def _run_startup(app: FastAPI) -> None:
     # Validate JWT configuration before anything else
     from .auth import is_production_env, validate_jwt_config
@@ -300,53 +379,7 @@ async def _run_startup(app: FastAPI) -> None:
     else:
         Base.metadata.create_all(bind=engine)
     _setup_pgvector()
-    # Seed default admin user if none exists
-    from .auth import hash_password, verify_password
-    from .db import SessionLocal
-    from .models import User
-    from .utils.time import utc_now
-
-    db = SessionLocal()
-    try:
-        if db.query(User).count() == 0:
-            admin_password = os.environ.get("ADMIN_PASSWORD", "admin")
-            if admin_password == "admin":
-                if is_production_env():
-                    raise RuntimeError(
-                        "FATAL: ADMIN_PASSWORD is set to the default value 'admin'. "
-                        "Set a secure ADMIN_PASSWORD env var before deploying to production."
-                    )
-                logger.warning(
-                    "Using default admin password. Set ADMIN_PASSWORD env var for production."
-                )
-            admin = User(
-                username=os.environ.get("ADMIN_USERNAME", "admin"),
-                password_hash=hash_password(admin_password),
-                role="admin",
-                is_active=True,
-                created_at=utc_now(),
-            )
-            db.add(admin)
-            db.commit()
-            logger.warning(
-                "Default admin user created with default password. "
-                "Change the admin password before deploying to production."
-            )
-        else:
-            # Fail fast (or warn) if the default admin still has the default password
-            existing_admin = db.query(User).filter(User.username == "admin").first()
-            if existing_admin and verify_password("admin", existing_admin.password_hash):
-                if is_production_env():
-                    raise RuntimeError(
-                        "FATAL: Admin user still has the default password 'admin'. "
-                        "Change it before deploying to production."
-                    )
-                logger.warning(
-                    "Admin user still has the default password. "
-                    "Change it before deploying to production."
-                )
-    finally:
-        db.close()
+    _ensure_admin_user()
     app.state.ws_bridge_task = asyncio.create_task(run_ws_bridge(manager))
 
     schedule_hours = _get_drift_schedule_hours()
