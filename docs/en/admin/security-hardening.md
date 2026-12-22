@@ -216,15 +216,18 @@ Document each rotation in a change log. After rotating the JWT key, all active s
 
 ## Step 8: Audit Log Access Control
 
-The audit log endpoint (`GET /api/v1/audit`) exposes sensitive workflow data. Restrict it:
+The audit log endpoint (`GET /api/v1/audit-log`) exposes sensitive workflow data. Restrict it:
 
-- Only admin and compliance roles should have access.
-- Consider placing this endpoint behind an additional NGINX location with IP-based restrictions:
+- Radiologists see the events of reports and studies; logins, accounts and exports are only shown to admins.
+- Consider placing this endpoint behind an additional NGINX location with IP-based restrictions. The history page then stays empty elsewhere:
 
 ```nginx
-location /api/v1/audit {
-    allow <compliance_office_ip>;
-    deny all;
+location /api/v1/audit-log {
+    # Workstations still have to report that a report was opened.
+    limit_except POST {
+        allow <compliance_office_ip>;
+        deny all;
+    }
     proxy_pass http://localhost:8000;
 }
 ```

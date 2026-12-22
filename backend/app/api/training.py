@@ -18,8 +18,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..deps import get_db, require_admin
-from ..models import Annotation
+from ..audit import actor_id_of, add_audit_event
+from ..deps import get_current_user, get_db, require_admin
+from ..models import Annotation, User
 from ..services.training_export import (
     ExportFormat,
     build_export_zip,
@@ -110,6 +111,28 @@ def _selected_annotations(
     return annotations
 
 
+def _record(
+    db: Session,
+    event_type: str,
+    user: User | None,
+    annotations: list[Annotation],
+    **metadata: object,
+) -> None:
+    """Note which data left the system, before it does."""
+    add_audit_event(
+        db,
+        event_type=event_type,
+        actor_id=actor_id_of(user),
+        metadata={
+            "annotation_count": len(annotations),
+            "study_ids": sorted({ann.study_id for ann in annotations}),
+            **metadata,
+        },
+        source="api",
+    )
+    db.commit()
+
+
 @router.get("/api/v1/training/stats", response_model=ExportStats)
 def get_training_stats(
     study_ids: str | None = Query(default=None, alias="studyIds"),
@@ -156,6 +179,7 @@ def export_training_data(
     payload: ExportRequest,
     _: None = require_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> StreamingResponse:
     """Export annotations in specified format."""
     annotations = _selected_annotations(
@@ -171,6 +195,16 @@ def export_training_data(
     )
 
     export_id = _generate_export_id()
+    _record(
+        db,
+        "training_data_exported",
+        current_user,
+        annotations,
+        export_id=export_id,
+        format=payload.format,
+        anonymized=payload.anonymize,
+        includes_images=payload.include_images,
+    )
     filename = f"{export_id}_{payload.format}.zip"
 
     return StreamingResponse(
@@ -185,11 +219,14 @@ def export_manifest(
     payload: ManifestRequest,
     _: None = require_admin,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Preview manifest entries for data capture."""
     annotations = _selected_annotations(
         db, payload.study_ids, payload.categories, payload.verified_only
     )
+
+    _record(db, "training_manifest_created", current_user, annotations)
 
     split_idx = int(len(annotations) * payload.split_ratio)
     entries: dict[str, dict[str, Any]] = {}

@@ -15,6 +15,7 @@ from typing import TypeVar
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from ...models import User
 from ...schemas import InferenceQueueResponse
 from ...tracing import get_tracer
 from ...ws_manager import broadcast_status
@@ -34,6 +35,7 @@ _TRACER_NAME = "app.api.inference"
 def _enqueue(
     db: Session,
     payload: PayloadT,
+    user: User | None,
     build: Callable[[QueueContext, PayloadT], JobSpec],
     span_name: str,
 ) -> tuple[InferenceQueueResponse, str]:
@@ -43,7 +45,7 @@ def _enqueue(
     inside ``build`` that reject a request (404/400/422) before anything is
     enqueued.
     """
-    ctx = QueueContext.resolve(db, payload)
+    ctx = QueueContext.resolve(db, payload, user)
     spec = build(ctx, payload)
 
     service = InferenceService(db)
@@ -94,6 +96,7 @@ def _enqueue(
 async def queue_and_broadcast(
     db: Session,
     payload: PayloadT,
+    user: User | None,
     *,
     span_name: str,
     build: Callable[[QueueContext, PayloadT], JobSpec],
@@ -103,7 +106,7 @@ async def queue_and_broadcast(
     The broadcast deliberately stays outside the threadpool hop: it is async,
     and it must not run for a request that raised on the way in.
     """
-    response, qa_status = await run_in_threadpool(_enqueue, db, payload, build, span_name)
+    response, qa_status = await run_in_threadpool(_enqueue, db, payload, user, build, span_name)
 
     if payload.report_id:
         await broadcast_status(

@@ -211,7 +211,6 @@ export function useAnnotationMode({
           label,
           category,
           cornerstoneAnnotationUID: pendingAnnotation.cornerstoneAnnotationUID,
-          actorId: "current-user",
         };
 
         const saved = await createAnnotation(request);

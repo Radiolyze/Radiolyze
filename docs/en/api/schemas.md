@@ -258,6 +258,7 @@ Only read without a login; otherwise the logged-in user signs.
   "id": "a-123",
   "event_type": "report_approved",
   "actor_id": "u-001",
+  "actor_name": "dr.doe",
   "study_id": "st-123",
   "report_id": "r-123",
   "timestamp": "2026-01-20T10:12:00Z",

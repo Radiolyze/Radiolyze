@@ -207,13 +207,15 @@ Audit events are stored in the PostgreSQL `audit_events` table. Each event recor
 
 **Can I export the audit logs?**
 
-Yes. Use the REST API:
+Yes, from the database:
 
 ```bash
-GET /api/v1/audit?export=json
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > audit_export.csv
 ```
 
-The endpoint returns all audit events in JSON format. Restrict access to this endpoint to admin/compliance roles.
+This writes all audit events as CSV. Keep the file where only admin and compliance roles can read it.
 
 See [Audit Logging](compliance/audit-logging.md) for the full schema and retention guidance.
 

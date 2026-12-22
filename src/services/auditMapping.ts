@@ -74,6 +74,8 @@ const buildFallbackLabel = (label: string, id?: string | null) =>
 export const resolveActorName = (event: AuditEventResponse) => {
   const metadata = getMetadataRecord(event.metadata);
   return (
+    // The rest is for events from before the backend resolved the name.
+    event.actor_name ||
     getMetadataString(metadata, "actor_name") ||
     getMetadataString(metadata, "signature") ||
     getMetadataString(metadata, "approved_by") ||

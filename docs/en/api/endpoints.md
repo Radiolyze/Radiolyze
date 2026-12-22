@@ -290,11 +290,13 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/audit-log`
 
-- Write an audit event
+- For what only the client knows: `eventType` must be `report_opened`, `reportId` an existing report. Anything else is refused (`422`, `404`); all other events are recorded by the backend itself
+- Actor, study and time come from the backend. `actorId`, `studyId`, `timestamp` and `metadata` are ignored
 
 `GET /api/v1/audit-log?study_id=...&report_id=...&limit=...&offset=...`
 
-- Read the audit log with filtering and pagination
+- Read the audit log with filtering and pagination. `actor_name` is the username behind `actor_id`
+- Radiologists see events of reports and studies; only admins see the rest, such as logins and accounts
 
 ## WebSocket
 

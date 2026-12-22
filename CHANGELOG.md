@@ -111,6 +111,24 @@ for the full history.
   next image, or none.
 - The prompt settings work again. `GET /api/v1/prompts` always answered 500, and
   the comparison prompt could not be edited.
+- Changing the geometry of an annotation is saved. It was dropped without a word.
+
+### Audit and operations
+
+- **Changed:** `POST /api/v1/audit-log` only accepts `report_opened` for an
+  existing report. Any client could write any event with any date and the source
+  "api" before, an approval included.
+- Changes to annotations are recorded; the events were never committed. So are
+  logins (also refused ones), logouts, new accounts, training exports and changes
+  to QA rules.
+- **Changed:** the actor of AI jobs, QA checks, dictations, segmentations, peer
+  reviews, prompts and annotations is the logged-in user. It was "system",
+  "current-user" or whatever the request said. Older events stay as they are.
+- **Changed:** radiologists see only the events of reports and studies; logins
+  and accounts are for admins. The history shows names instead of ids.
+- **The documented backup did not work:** it named a service and a database that
+  do not exist. `scripts/backup.sh` and `scripts/restore.sh` replace it and are
+  tested in CI. If you followed the old guide, check whether you have a backup.
 
 ### Added
 

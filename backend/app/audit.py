@@ -7,13 +7,22 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .models import AuditEvent
+from .models import AuditEvent, User
 from .utils.hashing import compute_audit_event_hash
 from .utils.time import parse_datetime, utc_now
 
 # Stable 64-bit key for the advisory lock below - the ASCII bytes of
 # "AUDITSEQ", so the holder is recognisable in ``pg_locks``.
 _AUDIT_SEQ_LOCK_KEY = int.from_bytes(b"AUDITSEQ", "big", signed=True)
+
+
+def actor_id_of(user: User | None, claimed: str | None = None) -> str | None:
+    """Who an event is attributed to: whoever is logged in.
+
+    A name sent by the client counts only without a login (AUTH_REQUIRED=false),
+    where there is nobody else to name.
+    """
+    return user.id if user is not None else claimed
 
 
 def _lock_audit_chain(db: Session) -> None:
@@ -64,7 +73,7 @@ def add_audit_event(
     appends queue up instead of colliding on ``seq``.
     """
     metadata_payload = dict(metadata or {})
-    if source and "source" not in metadata_payload:
+    if source:
         metadata_payload["source"] = source
 
     # A caller may still hand in an ISO string (the audit-log endpoint takes

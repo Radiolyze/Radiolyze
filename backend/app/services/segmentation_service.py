@@ -14,8 +14,8 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from ..audit import add_audit_event
-from ..models import SegmentationJob
+from ..audit import actor_id_of, add_audit_event
+from ..models import SegmentationJob, User
 from ..queue import default_retry, get_queue
 from ..schemas_segmentation import SegmentationCreateRequest
 from ..segmentation_client import get_job_status as segmenter_status
@@ -42,14 +42,16 @@ class SegmentationService:
         except ValueError:
             return 3600
 
-    def create_job(self, payload: SegmentationCreateRequest) -> tuple[str, datetime]:
+    def create_job(
+        self, payload: SegmentationCreateRequest, user: User | None
+    ) -> tuple[str, datetime]:
         """Persist a queued job row + audit event and enqueue the worker task.
 
         Returns ``(job_id, queued_at)``.
         """
         job_id = str(uuid.uuid4())
         queued_at = utc_now()
-        requested_by = payload.requested_by or "system"
+        requested_by = actor_id_of(user, payload.requested_by) or "system"
         data_dir = str(segmentation_data_dir() / job_id)
 
         self.db.add(

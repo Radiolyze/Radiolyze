@@ -169,16 +169,6 @@ export interface Guideline {
   source?: string;
 }
 
-export interface AuditEvent {
-  id?: string;
-  eventType: string;
-  actorId?: string;
-  reportId?: string;
-  studyId?: string;
-  timestamp?: string;
-  metadata?: Record<string, unknown>;
-}
-
 // Viewer types
 export interface ViewerTool {
   id: string;

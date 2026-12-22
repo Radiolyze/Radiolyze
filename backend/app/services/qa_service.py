@@ -89,7 +89,7 @@ class QAService:
             persisted=persisted,
         )
 
-    def run(self, payload: QACheckRequest) -> QAResult:
+    def run(self, payload: QACheckRequest, *, actor_id: str | None = None) -> QAResult:
         """Evaluate a report and, when one is named, record the outcome.
 
         A ``report_id`` naming a report that does not exist is not an error:
@@ -110,6 +110,7 @@ class QAService:
             findings_text=payload.findings_text,
             impression_text=payload.impression_text,
             timestamp=utc_now(),
+            actor_id=actor_id,
         )
         self.db.commit()
         return result
@@ -123,6 +124,7 @@ class QAService:
         findings_text: str | None,
         impression_text: str | None,
         timestamp: datetime,
+        actor_id: str | None,
     ) -> None:
         """Store the verdict and its audit event. The caller commits.
 
@@ -149,7 +151,7 @@ class QAService:
         add_audit_event(
             self.db,
             event_type="qa_check_run",
-            actor_id="system",
+            actor_id=actor_id or "system",
             report_id=report_id,
             study_id=report.study_id if report else None,
             metadata={

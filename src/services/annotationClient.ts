@@ -3,7 +3,6 @@ import type {
   TrainingAnnotation,
   AnnotationCreateRequest,
   AnnotationUpdateRequest,
-  AnnotationVerifyRequest,
   AnnotationListParams,
 } from "@/types/annotations";
 
@@ -48,11 +47,9 @@ export async function deleteAnnotation(annotationId: string): Promise<void> {
   await apiClient.delete(`${BASE_PATH}/${annotationId}`);
 }
 
-export async function verifyAnnotation(
-  annotationId: string,
-  payload: AnnotationVerifyRequest,
-): Promise<TrainingAnnotation> {
-  return apiClient.post<TrainingAnnotation>(`${BASE_PATH}/${annotationId}/verify`, payload);
+/** The backend takes who verified it from the session. */
+export async function verifyAnnotation(annotationId: string): Promise<TrainingAnnotation> {
+  return apiClient.post<TrainingAnnotation>(`${BASE_PATH}/${annotationId}/verify`, {});
 }
 
 export async function listAnnotationsForSeries(

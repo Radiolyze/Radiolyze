@@ -51,8 +51,8 @@ Use this checklist to track compliance readiness before deploying Radiolyze in a
 - [ ] **Audit log retention configured** — minimum: AI system lifetime  
   *Action: Set retention policy; configure backup (see [Backup & Recovery](../admin/backup-recovery.md)).*
 - [ ] **Audit log access restricted** — only admin and compliance roles  
-  *Action: Verify RBAC configuration blocks non-admin access to `/api/v1/audit`.*
-- [ ] **Audit export tested** — verify `curl /api/v1/audit?export=json` returns complete records  
+  *Action: Radiologists can read the events of reports and studies at `/api/v1/audit-log`, admins all. Decide whether that fits; see [Security Hardening](../admin/security-hardening.md), step 8.*
+- [ ] **Audit export tested** — verify that the export from the database is complete  
   *Action: See [Evidence Overview § Art. 12](evidence-overview.md) for export commands.*
 
 ### Art. 13 — Transparency

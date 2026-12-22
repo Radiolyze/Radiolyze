@@ -49,7 +49,7 @@ Alle Health Checks auf einmal ausführen:
 ```bash
 echo "=== Backend ===" && curl -sf http://localhost:8000/api/v1/health || echo "FAIL"
 echo "=== Orthanc ===" && curl -sf -u orthanc:orthanc http://localhost:8042/api/system | python3 -c "import sys,json; d=json.load(sys.stdin); print('OK -', d.get('DicomAet','?'))" || echo "FAIL"
-echo "=== Postgres ===" && docker compose exec postgres pg_isready -U postgres || echo "FAIL"
+echo "=== Postgres ===" && docker compose exec db pg_isready -U app || echo "FAIL"
 echo "=== Redis ===" && docker compose exec redis redis-cli ping || echo "FAIL"
 echo "=== vLLM ===" && curl -sf http://localhost:8001/v1/models || echo "FAIL (kein GPU?)"
 ```
@@ -105,7 +105,7 @@ docker compose logs worker | tail -50
 ### Mit PostgreSQL verbinden
 
 ```bash
-docker compose exec postgres psql -U postgres radiolyze
+docker compose exec db psql -U app app
 ```
 
 Nützliche SQL-Abfragen:
@@ -130,8 +130,7 @@ ORDER BY created_at DESC LIMIT 10;
 ### Manuelles Datenbank-Backup
 
 ```bash
-docker compose exec postgres pg_dump -U postgres radiolyze \
-  > /backup/radiolyze_$(date +%Y%m%d_%H%M%S).sql
+./scripts/backup.sh /backup
 ```
 
 Vollständiges Verfahren: [Backup und Recovery](../admin/backup-recovery.md)

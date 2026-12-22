@@ -8,7 +8,9 @@ Audit Logs dokumentieren alle KI-gestuetzten Entscheidungen und menschlichen Ein
 
 - Audit Events werden via `/api/v1/audit-log` in der Orchestrator DB gespeichert
 - Felder aktuell: `event_type`, `actor_id`, `report_id`, `study_id`, `timestamp`, `metadata`
-- Events werden im API Layer und Worker erzeugt (Queue + Inference)
+- Events werden im API Layer und Worker erzeugt (Queue + Inference). Ein Client kann nur melden, dass ein Bericht geoeffnet wurde
+- Akteur ist der angemeldete Benutzer, nie ein Name aus der Anfrage. `system` steht fuer das, was von selbst passiert, etwa Drift-Monitoring
+- Aeltere Events koennen `system`, `current-user` oder einen vom Client gewaehlten Namen tragen
 - Metadata enthaelt optional `source` (`api`, `worker`, `client`)
 - Input-Hash/Model-Version/Output-Summary sind fuer Inference, Impression, QA und ASR hinterlegt
   (ASR nutzt Audio-Hash + Laengen-Output, keine Transkripte)
@@ -33,6 +35,12 @@ Audit Logs dokumentieren alle KI-gestuetzten Entscheidungen und menschlichen Ein
 5. QA Check
 6. Radiologist Edit/Save
 7. Report Finalized/Approved
+8. Logins (auch abgelehnte), Logouts, Konten und Passwoerter
+9. Annotationen: angelegt, geaendert, verifiziert, geloescht
+10. Trainingsdaten-Exporte und Manifeste, mit den enthaltenen Studien
+11. Aenderungen an QA-Regeln und Prompts
+
+Nicht protokolliert: Aenderungen an Templates und Guidelines.
 
 ## Beispiel
 

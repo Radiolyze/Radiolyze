@@ -63,19 +63,19 @@ Nachweispakete vor jeder Notified-Body-Prüfung, regulatorischen Einreichung ode
 | Artefakt | Fundort | Format | Export |
 |---|---|---|---|
 | Audit-Log-Schema | `docs/en/compliance/audit-logging.md` | Markdown | Aus Repository herunterladen |
-| Live-Audit-Event-Export | `/api/v1/audit?export=json` | JSON | Siehe Befehl unten |
+| Live-Audit-Event-Export | PostgreSQL `audit_events`-Tabelle | CSV | Siehe Befehl unten |
 | Audit-Event-Anzahl / Periodenreport | PostgreSQL `audit_events`-Tabelle | SQL / CSV | Siehe Befehl unten |
 
 **Export-Befehle:**
 
 ```bash
-# Vollständiger Audit-Log-Export (JSON)
-curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?export=json" \
-  > audit_export_$(date +%Y%m%d).json
+# Vollständiger Audit-Log-Export (CSV)
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > audit_export_$(date +%Y%m%d).csv
 
 # Anzahl nach Event-Typ (SQL)
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT event_type, COUNT(*) FROM audit_events GROUP BY event_type ORDER BY COUNT DESC;"
 ```
 
@@ -149,9 +149,9 @@ EXPORT_DIR="./compliance-evidence-$(date +%Y%m%d)"
 mkdir -p "$EXPORT_DIR"
 
 # 1. Audit-Log
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?export=json" \
-  > "$EXPORT_DIR/audit_events.json"
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > "$EXPORT_DIR/audit_events.csv"
 
 # 2. Drift-Metriken
 curl -s "http://localhost:8000/api/v1/monitoring/drift" \

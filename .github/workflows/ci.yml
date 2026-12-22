@@ -161,6 +161,14 @@ jobs:
       - run: pip install -r docs/requirements.txt
       - run: python3 -m mkdocs build --strict
 
+  backup-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck scripts/backup.sh scripts/restore.sh scripts/tests/backup-restore.sh
+      - run: ./scripts/tests/backup-restore.sh
+
   docker-build:
     runs-on: ubuntu-latest
     needs: [backend-lint-test, frontend-lint-test, segmenter-test, docs-mkdocs]

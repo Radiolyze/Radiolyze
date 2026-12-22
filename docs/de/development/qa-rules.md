@@ -81,7 +81,7 @@ UPDATE qa_rules SET is_active = false WHERE name = 'Meine Regel';
 ### Via Docker Compose ausführen
 
 ```bash
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT id, name, rule_type, severity, is_active FROM qa_rules;"
 ```
 
@@ -170,7 +170,7 @@ Score = (bestandene_Prüfungen / gesamt_Prüfungen) × 100
 
 ```bash
 # QA-Pass-Rate (letzte 7 Tage)
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT status, COUNT(*) FROM qa_results
       WHERE created_at > NOW() - INTERVAL '7 days'
       GROUP BY status;"

@@ -37,7 +37,7 @@ Upstream benchmark results (CheXpert AUC, MIMIC-CXR RadGraph F1) are measured on
 
 ```bash
 # Export a set of study IDs for validation
-docker compose exec postgres psql -U postgres radiolyze \
+docker compose exec db psql -U app app \
   -c "SELECT study_id FROM reports WHERE modality = 'CXR' 
       AND created_at BETWEEN '2026-01-01' AND '2026-03-31'
       ORDER BY RANDOM() LIMIT 200;" \

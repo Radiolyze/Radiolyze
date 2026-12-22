@@ -160,7 +160,9 @@ To validate model performance for your use case:
 Export audit data for analysis:
 
 ```bash
-GET /api/v1/audit?export=json
+docker compose exec -T db psql -U app app \
+  -c "\copy (SELECT * FROM audit_events ORDER BY seq) TO STDOUT WITH CSV HEADER" \
+  > audit_export.csv
 ```
 
 The `evidence_indices` field in audit events maps AI outputs to specific image frames,

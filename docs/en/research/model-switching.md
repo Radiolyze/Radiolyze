@@ -170,8 +170,8 @@ Check the response:
 ### 2. Check audit log
 
 ```bash
-curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?event_type=inference_completed&limit=5"
+docker compose exec db psql -U app app -c \
+  "SELECT timestamp, metadata FROM audit_events WHERE event_type = 'inference_completed' ORDER BY seq DESC LIMIT 5"
 ```
 
 Verify `model_version` in the audit event matches your new model.
@@ -211,8 +211,8 @@ After any model change, monitor quality for at least 2 weeks:
 curl http://localhost:8000/api/v1/monitoring/drift
 
 # Watch audit log for inference errors
-curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/audit?event_type=inference_failed&limit=20"
+docker compose exec db psql -U app app -c \
+  "SELECT timestamp, metadata FROM audit_events WHERE event_type = 'inference_failed' ORDER BY seq DESC LIMIT 20"
 ```
 
 Alert thresholds to watch:

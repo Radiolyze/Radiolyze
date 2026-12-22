@@ -102,7 +102,9 @@ class ImpressionService:
     # ------------------------------------------------------------------
     # Generate + audit
     # ------------------------------------------------------------------
-    async def generate(self, payload: ImpressionRequest) -> ImpressionResult:
+    async def generate(
+        self, payload: ImpressionRequest, *, actor_id: str | None = None
+    ) -> ImpressionResult:
         """Generate an impression and, when a report is named, audit it.
 
         The text is a suggestion for the caller. It reaches the report only
@@ -135,7 +137,7 @@ class ImpressionService:
         add_audit_event(
             self.db,
             event_type="impression_generated",
-            actor_id="system",
+            actor_id=actor_id or "system",
             report_id=payload.report_id,
             study_id=report.study_id,
             metadata=self._audit_metadata(

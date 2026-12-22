@@ -84,7 +84,6 @@ describe("useReportActions — audit", () => {
     expect(logEvent).toHaveBeenCalledWith({
       eventType: "report_opened",
       reportId: "report-1",
-      studyId: "study-1",
     });
   });
 
@@ -108,7 +107,6 @@ describe("useReportActions — audit", () => {
     expect(logEvent).toHaveBeenLastCalledWith({
       eventType: "report_opened",
       reportId: "report-2",
-      studyId: "study-2",
     });
   });
 });
