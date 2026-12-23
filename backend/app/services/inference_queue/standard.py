@@ -1,13 +1,9 @@
 """The general-purpose inference job behind ``POST /api/v1/inference/queue``.
 
-The only route that accepts free-form image inputs, and therefore the only one
-carrying the path allow-list.
+The only job that accepts free-form image inputs, among them file paths.
 """
 
 from __future__ import annotations
-
-import os
-from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -15,40 +11,18 @@ from ...schemas import InferenceQueueRequest
 from ...tasks import run_inference_job
 from ...utils.hashing import compute_input_hash
 from ...utils.inference import build_image_metadata
+from ..exceptions import ValidationError
+from ..image_paths import validate_image_paths
 from ._common import JobSpec, QueueContext
-
-# Allowed base directories for image_paths (prevents path traversal)
-_ALLOWED_IMAGE_DIRS = [
-    os.getenv("IMAGE_STORAGE_DIR", "/data/images"),
-    "/tmp/dicom",
-]
-
-
-def _validate_image_paths(paths: list[str]) -> list[str]:
-    """Reject paths that escape allowed directories (path traversal prevention).
-
-    Returns the *resolved* paths, which is what reaches the worker and the
-    input hash -- so two spellings of one file are one request.
-    """
-    if not paths:
-        return []
-
-    validated: list[str] = []
-    for raw_path in paths:
-        resolved = str(Path(raw_path).resolve())
-        if not any(resolved.startswith(allowed) for allowed in _ALLOWED_IMAGE_DIRS):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Image path not in allowed directory: {raw_path}",
-            )
-        validated.append(resolved)
-    return validated
 
 
 def build_standard_job(ctx: QueueContext, payload: InferenceQueueRequest) -> JobSpec:
     findings_text = ctx.findings_text(payload.findings_text)
     image_urls = payload.image_urls or []
-    image_paths = _validate_image_paths(payload.image_paths or [])
+    try:
+        image_paths = validate_image_paths(payload.image_paths)
+    except ValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     image_refs = [ref.model_dump() for ref in (payload.image_refs or [])]
     if not findings_text and not image_urls and not image_paths and not image_refs:
         raise HTTPException(

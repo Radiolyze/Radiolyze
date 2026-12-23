@@ -110,19 +110,37 @@ def test_queue_rejects_a_traversal_escape_from_an_allowed_directory(client) -> N
     assert response.status_code == 400
 
 
-def test_queue_accepts_a_sibling_directory_sharing_a_prefix(client) -> None:
-    """Pins a defect, not a requirement — see #332.
-
-    The allow-list is a bare string-prefix test, so a sibling directory whose
-    name merely *starts with* an allowed one passes. Recorded here rather than
-    fixed so the #293 split stays behaviour-preserving; when #332 lands this
-    assertion flips to 400.
-    """
+@pytest.mark.parametrize(
+    "path", ["/tmp/dicom-attacker/secret.png", "/data/images-secret/x.png", "/tmp/dicom/a\0b"]
+)
+def test_queue_rejects_a_sibling_directory_sharing_a_prefix(client, path) -> None:
     response = client.post(
-        "/api/v1/inference/queue",
-        json={"study_id": "study-001", "image_paths": ["/tmp/dicom-attacker/secret.png"]},
+        "/api/v1/inference/queue", json={"study_id": "study-001", "image_paths": [path]}
     )
-    assert response.status_code == 200, response.text
+    assert response.status_code == 400
+
+
+def test_a_link_out_of_the_allowed_directory_is_refused(client, tmp_path, monkeypatch) -> None:
+    allowed = tmp_path / "images"
+    allowed.mkdir()
+    (allowed / "link.png").symlink_to("/etc/passwd")
+    monkeypatch.setenv("IMAGE_STORAGE_DIR", str(allowed))
+    for name, expected in (("real.png", 200), ("link.png", 400)):
+        response = client.post(
+            "/api/v1/inference/queue",
+            json={"study_id": f"study-{name}", "image_paths": [str(allowed / name)]},
+        )
+        assert response.status_code == expected
+
+
+def test_generating_an_impression_has_the_same_guard(client) -> None:
+    with patch("app.services.impression_service.generate_impression_text") as model:
+        response = client.post(
+            "/api/v1/reports/generate-impression",
+            json={"findings_text": "x", "image_paths": ["/etc/passwd"]},
+        )
+    assert response.status_code == 400
+    model.assert_not_called()
 
 
 def test_queue_accepts_an_image_path_inside_an_allowed_directory(client, db) -> None:
