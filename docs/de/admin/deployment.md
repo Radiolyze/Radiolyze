@@ -27,7 +27,8 @@ git --version
 
 | Port | Dienst | Offen für | Freigabe über |
 |---|---|---|---|
-| 5173 | Frontend UI (Dev) oder 80/443 (Prod) | Client-Workstations | `FRONTEND_BIND` (80/443: TLS-Overlay) |
+| 80, 443 | Webserver ([Produktion](#produktion)) | Client-Workstations | offen; `HTTP_BIND` schränkt ein |
+| 5173 | Entwicklungsserver | — | `FRONTEND_BIND` |
 | 8000 | Backend API | Nur intern (Frontend) | — |
 | 8042 | Orthanc DICOMweb / UI | Modalitäten, Admin-Workstations | `ORTHANC_HTTP_BIND` |
 | 4242 | DICOM C-STORE (Orthanc) | Modalitäten | `ORTHANC_DICOM_BIND` |
@@ -141,6 +142,10 @@ curl -u orthanc:orthanc http://localhost:8042/api/system
 
 ## Schritt 5: DICOM-Daten prüfen
 
+Beim ersten Start werden Beispielstudien geladen, mit [`prod.yml`](#produktion) nicht.
+`ORTHANC_SEED_ENABLED=false` in `.env` schaltet das ab, `ORTHANC_SEED_MODE` wählt sie aus
+(`minimal`, `mri`, `ct`, `multiframe`, `us`, `rg`, `compression`, `color`, `full`).
+
 ```bash
 curl -s -u orthanc:orthanc http://localhost:8042/studies \
   | python3 -c "import sys,json; print(len(json.load(sys.stdin)), 'Studien')"
@@ -150,88 +155,111 @@ curl -s -u orthanc:orthanc http://localhost:8042/studies \
 
 ## Schritt 6: Anwendung öffnen
 
-`http://localhost:5173` (oder Serverhostname) im Browser öffnen.
+`http://localhost:5173` im Browser öffnen. Das ist der Entwicklungsserver. Für den
+Zugriff von anderen Rechnern [Produktion](#produktion) einrichten.
 
 ---
 
 ## Produktions-Checkliste
 
-- [ ] **TLS / HTTPS** — TLS an NGINX oder anderem Reverse Proxy terminieren (siehe unten oder das [TLS-Overlay](#https-hinzufugen-nginx-reverse-proxy))
+- [ ] **Produktions-Setup mit HTTPS** — siehe [Produktion](#produktion)
 - [ ] **Orthanc-Zugangsdaten geändert** — Standard `orthanc/orthanc` ersetzen
 - [ ] **PostgreSQL-Zugangsdaten geändert** — starke Passwörter in `.env`
 - [ ] **JWT-Secrets gesetzt** — zufällige Secrets für Token-Signierung generieren
-- [ ] **Firewall-Regeln angewendet** — nur 80/443 für Clients; 5432, 6379, 8000 intern
+- [ ] **Firewall-Regeln angewendet** — nur 80/443 für Clients; der Rest ist mit `prod.yml` geschlossen
 - [ ] **Backup konfiguriert** — siehe [Backup und Recovery](backup-recovery.md)
 - [ ] **Monitoring eingerichtet** — siehe [Observability-Leitfaden](../operations/observability.md)
 - [ ] **Security-Hardening abgeschlossen** — siehe [Security-Hardening](security-hardening.md)
 
 ---
 
-## HTTPS hinzufügen (NGINX Reverse Proxy)
+## Produktion
 
-### Option A: das eingebaute TLS-Overlay (empfohlen)
+`docker/compose/prod.yml` macht daraus eine Installation für Kliniknetze: die
+fertig gebaute Web-App hinter nginx mit HTTPS statt des Entwicklungsservers,
+Dienste, die nach einem Absturz oder Neustart von selbst wieder starten, keine
+Demo-Studien, und nur der Webserver ist für andere Rechner offen.
 
-`docker/compose/tls.yml` fügt einen `reverse-proxy`-Dienst (NGINX) hinzu,
-der HTTPS auf 443 terminiert, 80 → 443 weiterleitet, HSTS sendet und alles
-an den `frontend`-Dienst weiterreicht:
+**1. Zertifikat.** Als `fullchain.pem` und `privkey.pem` in `certs/` ablegen, als
+Dateien, nicht als Links. Es kommt aus der PKI der eigenen Institution oder, bei
+einem aus dem Internet erreichbaren Server, von Let's Encrypt.
+
+**2. Einstellungen** in `.env`, zusätzlich zu den Secrets aus Schritt 2:
 
 ```bash
-mkdir -p certs
-# Zertifikat hier ablegen als certs/fullchain.pem + certs/privkey.pem
-# (Certbot/Let's Encrypt, oder die PKI der eigenen Institution für
-# abgeschottete Krankenhausnetze — dort ist Certbots automatische
-# HTTP-01-Challenge nicht angebracht).
+COMPOSE_FILE=docker-compose.yml:docker/compose/prod.yml
+# Mit GPU:
+# COMPOSE_FILE=docker-compose.yml:docker/compose/gpu.yml:docker/compose/prod.yml
+# COMPOSE_PROFILES=gpu
 
-echo "NGINX_SERVER_NAME=radiolyze.ihrkrankenhaus.de" >> .env
-echo "ENABLE_HSTS=true" >> .env
-
-docker compose -f docker-compose.yml -f docker/compose/tls.yml up --build -d
+ORTHANC_DICOM_BIND=10.1.2.3   # Adresse dieses Servers im Netz der Modalitäten
 ```
 
-Die vollständige Liste der `TLS_*`-Variablen (Zertifikatspfade,
-Zertifikatsverzeichnis) steht in `env.example`. Die NGINX-Konfiguration des
-Overlays liegt in `docker/nginx-tls.conf.template` und wird beim
-Container-Start gerendert — siehe die Kommentare in dieser Datei, falls
-Anpassungen nötig sind (z. B. um stattdessen auf das Produktions-Image
-`docker/Dockerfile.frontend` auf Port 8080 statt auf den Vite-Dev-Server
-auf 5173 zu zeigen).
+**3. Starten und prüfen:**
 
-### Option B: ein externer Reverse Proxy
+```bash
+docker compose up --build -d
+curl https://radiolyze.ihrkrankenhaus.de/api/v1/health   # {"status":"ok"}
+```
 
-Wer NGINX lieber außerhalb von Docker betreibt (z. B. eine bestehende
-Host-Installation, die weitere Dienste verwaltet), zeigt stattdessen auf
-die exponierten Ports des Stacks:
+Das Backend startet nicht mit einem schwachen `JWT_SECRET_KEY` und auch nicht,
+solange ein Admin noch das Passwort `admin` hat. Es lauscht nicht mehr auf
+`localhost:8000`; stattdessen die öffentliche Adresse verwenden.
+
+### Zertifikat erneuern
+
+Die Dateien in `certs/` ersetzen, dann:
+
+```bash
+docker compose exec frontend nginx -s reload
+```
+
+Mit Certbot funktioniert
+`certbot certonly --webroot -w /opt/radiolyze/certs/acme -d <Name>` im laufenden
+Betrieb. Das Kopieren der Dateien und das Neuladen gehören in einen
+`--deploy-hook`. Für das allererste Zertifikat `--standalone` vor dem ersten
+Start verwenden.
+
+### Hinter einem eigenen Proxy
+
+Terminiert bereits ein anderer Proxy TLS, das Zertifikat weglassen und nginx
+mitteilen, wem es die Adresse des Clients glauben darf:
+
+```bash
+TLS_CERT_PATH=
+HTTP_BIND=127.0.0.1
+HTTP_PORT=8080
+HTTPS_PORT=8443               # unbenutzt
+TRUSTED_PROXIES=172.16.0.0/12 # ein Proxy auf demselben Host kommt aus Dockers Netz
+```
 
 ```nginx
-server {
-    listen 80;
-    server_name radiolyze.ihrkrankenhaus.de;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name radiolyze.ihrkrankenhaus.de;
-
-    ssl_certificate     /etc/ssl/certs/radiolyze.crt;
-    ssl_certificate_key /etc/ssl/private/radiolyze.key;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-
-    add_header Strict-Transport-Security "max-age=31536000" always;
-
-    # Frontend (Dev-Server proxied /api und /dicom-web selbst — siehe vite.config.ts)
-    location / {
-        proxy_pass http://localhost:5173;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    client_max_body_size 30m;
+    proxy_read_timeout 300s;
 }
 ```
 
-In beiden Fällen: [Certbot](https://certbot.eff.org/) für kostenlose
-Let's-Encrypt-Zertifikate nutzen (für abgeschottete Krankenhausnetze
-ungeeignet — dort die PKI der eigenen Institution verwenden).
+Zugegriffen werden muss trotzdem über HTTPS, denn nur dort wird das
+Sitzungs-Cookie gesendet.
+
+### Eine bestehende Installation umstellen
+
+Die Daten bleiben erhalten, denn die Volumes sind dieselben.
+
+1. [Sichern](backup-recovery.md).
+2. Das Admin-Passwort ändern, falls es noch `admin` ist, über
+   `POST /api/v1/auth/me/password`.
+3. `COMPOSE_FILE` wie oben setzen. `NGINX_SERVER_NAME` und `ENABLE_HSTS`
+   entfernen; HSTS sendet nginx selbst. `docker/compose/tls.yml` gibt es nicht mehr.
+4. `docker compose up --build -d --remove-orphans`
+5. Die Demo-Studien in Orthancs eigener Oberfläche löschen, falls sie geladen wurden.
 
 ---
 

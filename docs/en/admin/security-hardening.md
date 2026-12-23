@@ -163,27 +163,20 @@ access_log /var/log/nginx/access.log privacy_safe;
 
 ## Step 5: Rate Limiting
 
-Prevent brute-force and DoS attacks via NGINX:
+Built in, counted per user, or per address without a login:
 
-```nginx
-http {
-    # Limit login attempts
-    limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;
+| What | Per minute |
+|---|---|
+| Login attempts for one account from one address | 5 |
+| Login attempts from one address | 30 |
+| Starting AI jobs | 10 |
+| Starting segmentations | 5 |
+| Dictations | 20 |
+| Any other path | 100 (`RATE_LIMIT_DEFAULT`) |
 
-    # Limit API requests
-    limit_req_zone $binary_remote_addr zone=api:10m rate=30r/s;
-
-    server {
-        location /api/v1/auth/ {
-            limit_req zone=login burst=3 nodelay;
-        }
-
-        location /api/ {
-            limit_req zone=api burst=50 nodelay;
-        }
-    }
-}
-```
+Without `prod.yml`, a proxy in front makes all clients look like one. Set
+`RATE_LIMIT_TRUST_PROXY_HEADERS=true` then, but only if that proxy overwrites
+`X-Forwarded-For` and nobody can reach the backend around it.
 
 ---
 

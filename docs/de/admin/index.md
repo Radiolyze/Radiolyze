@@ -141,7 +141,7 @@ DICOM-Daten an Orthanc senden via:
 - **DICOM C-STORE** — Modalität oder PACS konfigurieren, an `<host>:4242` zu senden
 - **DICOMweb STOW-RS** — `POST http://<host>:8042/dicom-web/studies`
 - **Orthanc Web UI** — per Drag & Drop unter `http://<host>:8042`
-- **Automatischer Seed** — `ORTHANC_SEED_URLS` in `.env` für öffentliche DICOM-Datensätze beim Start
+- **Automatischer Seed** — öffentliche DICOM-Datensätze beim Start, außer in Produktion; `ORTHANC_SEED_MODE` in `.env` wählt sie aus
 
 ### Orthanc-Konfiguration
 
