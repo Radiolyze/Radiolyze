@@ -4,6 +4,7 @@
     "tagline": "KI-gestützte Radiologie-Befundung"
   },
   "auth": {
+    "tooManyAttempts": "Zu viele Versuche. Bitte eine Minute warten.",
     "invalidCredentials": "Ungültige Anmeldedaten",
     "loginPrompt": "Bitte melden Sie sich an",
     "username": "Benutzername",

@@ -3,10 +3,50 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections import defaultdict
 
+from fastapi import Request
+
+from .auth import AUTH_COOKIE_NAME, decode_access_token
+
 logger = logging.getLogger(__name__)
+
+
+def get_client_ip(request: Request) -> str:
+    """Resolve the client IP, optionally trusting proxy headers.
+
+    Only honored when RATE_LIMIT_TRUST_PROXY_HEADERS is enabled, since
+    trusting X-Forwarded-For/X-Real-IP from an untrusted source lets a
+    client spoof its rate-limit bucket. Enable this only when the app sits
+    behind a proxy that overwrites (rather than appends to) these headers.
+    """
+    trust_proxy = os.getenv("RATE_LIMIT_TRUST_PROXY_HEADERS", "").lower() in {"1", "true", "yes"}
+    if trust_proxy:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            return forwarded_for.split(",")[0].strip()
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip:
+            return real_ip.strip()
+    return request.client.host if request.client else "unknown"
+
+
+def get_caller(request: Request) -> str:
+    """Whose requests are counted together: the user's, or those of an address.
+
+    Behind a proxy or in one building many users share an address, and one of
+    them could use up the limit for all.
+    """
+    scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
+    token = request.cookies.get(AUTH_COOKIE_NAME) or (bearer if scheme.lower() == "bearer" else "")
+    if token:
+        try:
+            return f"user:{decode_access_token(token)['sub']}"
+        except Exception:
+            pass  # Not a session. The route will say so.
+    return f"ip:{get_client_ip(request)}"
 
 
 class RateLimiter:

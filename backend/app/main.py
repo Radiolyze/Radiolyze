@@ -28,7 +28,7 @@ from .api import (
 )
 from .db import Base, engine
 from .deps import get_current_user
-from .rate_limiter import RateLimiter
+from .rate_limiter import RateLimiter, get_caller
 from .tracing import instrument_fastapi, set_current_span_attribute, setup_tracing
 from .ws_events import run_ws_bridge
 from .ws_manager import manager
@@ -127,7 +127,8 @@ RATE_LIMIT_CLEANUP_INTERVAL = 300  # purge stale keys every 5 minutes
 
 # Stricter limits for specific paths
 _PATH_LIMITS: dict[str, int] = {
-    "/api/v1/auth/login": 5,
+    # Per address. The login itself allows fewer for each account.
+    "/api/v1/auth/login": 30,
     "/api/v1/inference/queue": 10,
     "/api/v1/inference/localize": 10,
     "/api/v1/reports/asr-transcript": 20,
@@ -135,25 +136,7 @@ _PATH_LIMITS: dict[str, int] = {
 }
 
 _rate_limiter = RateLimiter(window_seconds=60, cleanup_interval=RATE_LIMIT_CLEANUP_INTERVAL)
-
-
-def _get_client_ip(request: Request) -> str:
-    """Resolve the client IP, optionally trusting proxy headers.
-
-    Only honored when RATE_LIMIT_TRUST_PROXY_HEADERS is enabled, since
-    trusting X-Forwarded-For/X-Real-IP from an untrusted source lets a
-    client spoof its rate-limit bucket. Enable this only when the app sits
-    behind a proxy that overwrites (rather than appends to) these headers.
-    """
-    trust_proxy = os.getenv("RATE_LIMIT_TRUST_PROXY_HEADERS", "").lower() in {"1", "true", "yes"}
-    if trust_proxy:
-        forwarded_for = request.headers.get("x-forwarded-for")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
-        real_ip = request.headers.get("x-real-ip")
-        if real_ip:
-            return real_ip.strip()
-    return request.client.host if request.client else "unknown"
+app.state.rate_limiter = _rate_limiter
 
 
 @app.middleware("http")
@@ -167,9 +150,8 @@ async def rate_limit_middleware(request: Request, call_next: RequestResponseEndp
     ):
         return await call_next(request)
 
-    client_ip = _get_client_ip(request)
     path = request.url.path
-    key = f"{client_ip}:{path}"
+    key = f"{get_caller(request)}:{path}"
 
     limit = _PATH_LIMITS.get(path, RATE_LIMIT_DEFAULT)
     allowed, remaining, retry_after = _rate_limiter.check(key, limit)
