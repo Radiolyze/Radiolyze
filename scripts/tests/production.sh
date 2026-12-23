@@ -147,6 +147,7 @@ echo "ok: nginx finds the backend at a new address"
 
 # Restored from a backup.
 ./scripts/backup.sh "$WORK/backups" > /dev/null 2>&1
+wait_for "Orthanc starts again after the backup" pacs /system
 pacs "/studies/$(pacs /studies | tr -d '[]" \n')" -X DELETE > /dev/null
 ./scripts/restore.sh --yes "$WORK"/backups/radiolyze-* > "$WORK/restore.log" 2>&1 || cat "$WORK/restore.log"
 wait_for "the application runs after a restore" is_up
