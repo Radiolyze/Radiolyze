@@ -1,12 +1,13 @@
-# GPU build for the Radiolyze segmenter (CUDA 12.1 + PyTorch 2.4 + TotalSegmentator).
+# GPU build for the Radiolyze segmenter (PyTorch for CUDA + TotalSegmentator).
 # Use this image via the docker/compose/gpu.yml overlay; the CPU baseline at
 # services/segmenter/Dockerfile is the default for `docker compose up`.
 
-FROM pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
+FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
     TOTALSEG_HOME=/models \
     HF_HOME=/models/huggingface \
     NNUNET_HOME=/models/nnunet
@@ -18,12 +19,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /service
 
 COPY requirements.txt /service/requirements.txt
-# torch is already provided by the base image; install the rest without
-# letting pip pull a CPU-only torch wheel on top of the CUDA build.
-RUN pip install --no-cache-dir --no-deps \
-        totalsegmentator>=2.4 \
-    && pip install --no-cache-dir \
-        $(grep -v '^torch' requirements.txt | grep -v '^totalsegmentator')
+# The base image brings a torch built for its GPU. The constraint keeps pip from
+# replacing it, and fails the build if something needs another version.
+RUN python -c 'from importlib.metadata import version; print("torch==" + version("torch"))' > /tmp/torch.txt \
+    && grep -v '^torch' requirements.txt > /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements.txt -c /tmp/torch.txt \
+    && python -c 'import torch, totalsegmentator.python_api'
 
 COPY app /service/app
 
@@ -33,7 +34,9 @@ COPY app /service/app
 # appuser (a pre-existing root-owned volume needs a one-time
 # `chown -R 1000:1000` after upgrading). GPU device access under
 # nvidia-container-toolkit is group-based and doesn't require root.
-RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser \
+# Ubuntu images may bring a user "ubuntu" with the same id.
+RUN (! id ubuntu 2> /dev/null || userdel --remove ubuntu 2> /dev/null) \
+    && useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser \
     && mkdir -p /models/huggingface /models/nnunet /data/segmentations \
     && chown -R appuser:appuser /service /models /data/segmentations
 USER appuser

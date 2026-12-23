@@ -38,9 +38,10 @@ updates:
         # Blocked upstream: eslint-plugin-jsx-a11y has no ESLint 10 support yet.
         versions: [">=10"]
       - dependency-name: "typescript"
-        # Blocked upstream: react-i18next declares typescript@^5 as a peer, so
-        # TypeScript 7 cannot be installed without --legacy-peer-deps, which
-        # would silence peer checks for the whole tree. See #337.
+        # Blocked upstream: typescript-eslint declares typescript@">=4.8.4 <6.1.0"
+        # as a peer, so TypeScript 7 cannot be installed without
+        # --legacy-peer-deps, which would silence peer checks for the whole
+        # tree. react-i18next, the first blocker, allows it since 17. See #337.
         versions: [">=7"]
       - dependency-name: "eslint-plugin-react-hooks"
         # v7 turns on the React Compiler rules, which report 27 real render

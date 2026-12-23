@@ -1,7 +1,6 @@
 # API Schemas (Ist)
 
-Diese Schemas spiegeln die aktuell implementierten Endpunkte wider.
-Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
+Die meistgenutzten Schemas als Beispiele. Die vollständige Liste steht in `/openapi.json` am laufenden Backend.
 
 ## ReportCreateRequest
 
@@ -23,23 +22,24 @@ Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
   "id": "r-123",
   "study_id": "st-123",
   "patient_id": "p-001",
-  "status": "draft",
-  "findings_text": "",
-  "impression_text": "",
-  "created_at": "2026-01-20T10:05:00Z",
-  "updated_at": "2026-01-20T10:05:00Z",
-  "approved_at": null,
-  "approved_by": null,
+  "status": "finalized",
+  "findings_text": "Rundherd im rechten Oberlappen ...",
+  "impression_text": "Beurteilung ...",
+  "created_at": "2026-01-20T10:05:00+00:00",
+  "updated_at": "2026-01-20T10:05:00+00:00",
+  "approved_at": "2026-01-20T10:20:00+00:00",
+  "approved_by": "dr.radiologe",
   "qa_status": "warn",
   "qa_warnings": [
     "Fleischner-Kriterien fuer Rundherd pruefen."
   ],
+  "structuredData": null,
   "inference_status": "finished",
-  "inference_summary": "Automatische Bildanalyse: ...",
-  "inference_confidence": 0.84,
-  "inference_model_version": "medgemma-v2",
+  "inference_summary": "Rundherd im rechten Oberlappen ...",
+  "inference_confidence": 0.0,
+  "inference_model_version": "medgemma-radiology",
   "inference_job_id": "job-123",
-  "inference_completed_at": "2026-01-20T10:12:00Z",
+  "inference_completed_at": "2026-01-20T10:12:00+00:00",
   "version": "9f2c4b7e1a0d3c58",
   "viewed_version": "9f2c4b7e1a0d3c58",
   "addenda": [
@@ -48,7 +48,7 @@ Die OpenAPI kann im Backend unter `/docs` eingesehen werden.
       "report_id": "r-123",
       "text": "Rechts, nicht links.",
       "author_name": "dr.radiologe",
-      "created_at": "2026-01-21T08:00:00Z"
+      "created_at": "2026-01-21T08:00:00+00:00"
     }
   ]
 }
@@ -83,41 +83,16 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
   "findings_text": "Befund ...",
   "impression_text": "Beurteilung ...",
   "status": "draft",
+  "structuredData": {},
   "actorId": "dr-radiologe"
 }
 ```
 
+Weggelassene Felder bleiben, wie sie sind. `actorId` wird nur ohne Anmeldung gelesen.
+
 ## ReportListResponse
 
-```json
-[
-  {
-    "id": "r-123",
-    "study_id": "st-123",
-    "patient_id": "p-001",
-    "status": "draft",
-    "findings_text": "",
-    "impression_text": "",
-    "created_at": "2026-01-20T10:05:00Z",
-    "updated_at": "2026-01-20T10:05:00Z",
-    "approved_at": null,
-    "approved_by": null,
-    "qa_status": "warn",
-    "qa_warnings": [
-      "Fleischner-Kriterien fuer Rundherd pruefen."
-    ],
-    "inference_status": "finished",
-    "inference_summary": "Automatische Bildanalyse: ...",
-    "inference_confidence": 0.84,
-    "inference_model_version": "medgemma-v2",
-    "inference_job_id": "job-123",
-    "inference_completed_at": "2026-01-20T10:12:00Z",
-    "version": "9f2c4b7e1a0d3c58",
-    "viewed_version": null,
-    "addenda": []
-  }
-]
-```
+Ein JSON-Array aus [ReportResponse](#reportresponse).
 
 ## ASRResponse
 
@@ -125,7 +100,7 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
 {
   "text": "Im CT Thorax mit Kontrastmittel ...",
   "confidence": 0.92,
-  "timestamp": "2026-01-20T10:10:00Z"
+  "timestamp": "2026-01-20T10:10:00+00:00"
 }
 ```
 
@@ -144,12 +119,15 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
 
 ```json
 {
-  "text": "Automatische Beurteilung (Entwurf): ...",
-  "confidence": 0.88,
-  "model": "medgemma-v2",
-  "generated_at": "2026-01-20T10:11:00Z"
+  "text": "Suspekter Rundherd ...",
+  "confidence": 0.0,
+  "model": "medgemma-radiology",
+  "generated_at": "2026-01-20T10:11:00+00:00",
+  "metadata": { "provider": "vllm", "latency_ms": 2140 }
 }
 ```
+
+Der Text ist ein Vorschlag und wird nicht gespeichert. vLLM liefert keine Konfidenz; `confidence` ist dann `VLLM_DEFAULT_CONFIDENCE` (0.0).
 
 ## QAResponse
 
@@ -197,11 +175,11 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
     }
   ],
   "requested_by": "system",
-  "model_version": "medgemma-v2"
+  "model_version": "medgemma-radiology"
 }
 ```
 
-`frame_index` zählt ab 1, wie die Frame-Nummer in der DICOMweb-URL.
+`frame_index` zählt ab 1, wie die Frame-Nummer in der DICOMweb-URL. `requested_by` wird nur ohne Anmeldung gelesen; `model_version` ist optional.
 
 ## InferenceQueueResponse
 
@@ -209,10 +187,10 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
 {
   "job_id": "job-123",
   "status": "queued",
-  "queued_at": "2026-01-20T10:08:10Z",
+  "queued_at": "2026-01-20T10:08:10+00:00",
   "report_id": "r-123",
   "study_id": "st-123",
-  "model_version": "medgemma-v2"
+  "model_version": "medgemma-radiology"
 }
 ```
 
@@ -222,14 +200,14 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
 {
   "job_id": "job-123",
   "status": "finished",
-  "queued_at": "2026-01-20T10:08:10Z",
-  "started_at": "2026-01-20T10:08:15Z",
-  "ended_at": "2026-01-20T10:08:20Z",
+  "queued_at": "2026-01-20T10:08:10+00:00",
+  "started_at": "2026-01-20T10:08:15+00:00",
+  "ended_at": "2026-01-20T10:08:20+00:00",
   "result": {
-    "summary": "Automatische Bildanalyse: ...",
-    "confidence": 0.84,
-    "model_version": "medgemma-v2",
-    "completed_at": "2026-01-20T10:08:20Z",
+    "summary": "Rundherd im rechten Oberlappen ...",
+    "confidence": 0.0,
+    "model_version": "medgemma-radiology",
+    "completed_at": "2026-01-20T10:08:20+00:00",
     "image_refs": [
       {
         "study_id": "st-123",
@@ -245,7 +223,9 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
         "role": "current"
       }
     ],
-    "evidence_indices": [1]
+    "evidence_indices": [1],
+    "findings": null,
+    "metadata": { "provider": "vllm", "json_schema_valid": true }
   },
   "error": null
 }
@@ -256,15 +236,21 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
 ```json
 {
   "id": "a-123",
+  "seq": 42,
   "event_type": "report_approved",
   "actor_id": "u-001",
   "actor_name": "dr.doe",
   "study_id": "st-123",
   "report_id": "r-123",
-  "timestamp": "2026-01-20T10:12:00Z",
+  "timestamp": "2026-01-20T10:12:00+00:00",
   "metadata": {
-    "qa_score": 85
-  }
+    "signature": "dr.doe",
+    "content_version": "9f2c4b7e1a0d3c58",
+    "viewed_at": "2026-01-20T10:11:30+00:00",
+    "source": "api"
+  },
+  "prev_hash": "5d0c...",
+  "event_hash": "b71e..."
 }
 ```
 
@@ -275,11 +261,12 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
   "type": "report_status",
   "reportId": "r-123",
   "payload": {
-    "asrStatus": "processing",
-    "aiStatus": "processing",
-    "qaStatus": "checking"
+    "qaStatus": "pass",
+    "aiStatus": "idle",
+    "asrStatus": "idle",
+    "status": "finalized"
   },
-  "timestamp": "2026-01-20T10:08:12Z"
+  "timestamp": "2026-01-20T10:08:12+00:00"
 }
 ```
 
@@ -292,7 +279,8 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
   "allowedVariables": {
     "system": [],
     "summary": ["findings_text", "image_manifest"],
-    "impression": ["findings_text", "image_manifest"]
+    "impression": ["findings_text", "image_manifest"],
+    "comparison": ["current_manifest", "findings_text", "prior_manifest", "time_delta_days"]
   },
   "prompts": [
     {
@@ -303,8 +291,8 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
       "isActive": true,
       "variables": ["findings_text", "image_manifest"],
       "createdBy": "system",
-      "createdAt": "2026-01-20T10:12:00Z",
-      "updatedAt": "2026-01-20T10:12:00Z",
+      "createdAt": "2026-01-20T10:12:00+00:00",
+      "updatedAt": "2026-01-20T10:12:00+00:00",
       "source": "db",
       "defaultText": "Task: Summarize...",
       "editable": true,
@@ -324,3 +312,5 @@ Wird nur ohne Anmeldung gelesen; sonst unterschreibt der angemeldete Benutzer.
   "actorId": "admin"
 }
 ```
+
+`actorId` wird nur ohne Anmeldung gelesen.

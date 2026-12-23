@@ -43,9 +43,9 @@ falling back to well-known defaults. `env.dev` supplies those values for a
 local sandbox; every one of them is public in this repository, so for anything
 reachable by someone else write your own `.env` from `env.example`.
 
-This starts five services: **Frontend** (React), **Backend** (FastAPI), **Orthanc** (mini-PACS), **PostgreSQL**, and **Redis**.
+This starts among others: **Frontend** (React), **Backend** (FastAPI) with two workers, **Orthanc** (mini-PACS), the **segmenter** for 3D models, **PostgreSQL**, and **Redis**.
 
-On first start it also downloads and loads sample DICOM studies automatically. Expect 2–5 minutes for the initial build.
+On first start it also downloads and loads sample DICOM studies automatically. The initial build takes several minutes; the segmenter contains PyTorch, a large download.
 
 ---
 
@@ -54,7 +54,7 @@ On first start it also downloads and loads sample DICOM studies automatically. E
 | Service | URL |
 |---|---|
 | Radiolyze UI | [http://localhost:5173](http://localhost:5173) |
-| Backend API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| Backend health check | [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health) |
 | Orthanc PACS UI | [http://localhost:8042](http://localhost:8042) |
 
 Orthanc login for local development: `orthanc` / `orthanc`. Radiolyze login: `admin` / `admin`
@@ -72,9 +72,9 @@ The sidebar on the left shows a worklist of loaded studies. Click any study to o
 1. **Open a chest X-ray** from the worklist — the DICOM viewer loads in the centre panel.
 2. **Use windowing presets** — click the window/level presets in the viewer toolbar.
 3. **Try the Findings panel** on the right — type or dictate findings (ASR requires MedASR/Whisper overlay, see below).
-4. **Request AI impression** — click "Generate" to see an AI draft (requires GPU overlay, otherwise a mock response is returned).
-5. **Check QA status** — the QA panel shows automated quality checks on your report.
-6. **Approve the report** — click "Approve" in the impression panel to complete the workflow.
+4. **Request an AI impression** — needs a findings text. Without the GPU overlay you get a demo text that is marked as such.
+5. **Check QA status** — after saving, the QA panel shows automated quality checks on your report.
+6. **Approve the report** — in the impression panel. It needs saved findings and an impression, and critical findings have to be acknowledged first. Afterwards the text can no longer be changed, only supplemented.
 
 ---
 
@@ -86,9 +86,8 @@ To use MedGemma for real AI inference you need an NVIDIA GPU with ≥16 GB VRAM 
 # Install NVIDIA Container Toolkit (once):
 sudo ./scripts/setup-nvidia-docker.sh
 
-# Copy env template and add your Hugging Face token:
-cp env.example .env
-# Edit .env and set HUGGINGFACE_HUB_TOKEN=hf_xxx
+# Add your Hugging Face token to the .env from step 2:
+echo 'HUGGINGFACE_HUB_TOKEN=hf_xxx' >> .env
 
 # Start with GPU overlay:
 docker compose -f docker-compose.yml -f docker/compose/gpu.yml --profile gpu up --build
@@ -129,9 +128,9 @@ docker compose -f docker-compose.yml -f docker/compose/gpu.yml -f docker/compose
 ??? question "No studies appear in the worklist"
     The seed loader runs on first start and may take a minute. Check its status:
     ```bash
-    docker compose logs backend | grep seed
+    docker compose logs orthanc-seeder
     ```
-    If it failed, re-run: `docker compose restart backend`
+    If it failed, re-run: `docker compose up orthanc-seeder`
 
 ??? question "Build fails with 'no space left on device'"
     Docker needs disk space for images. Clean up with:

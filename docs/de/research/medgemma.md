@@ -1,6 +1,6 @@
 # MedGemma — Modell-Tiefeneinblick
 
-Detaillierte Dokumentation des in Radiolyze verwendeten MedGemma-KI-Modells: Architektur, Trainingsdaten, Benchmarks, Inferenz-Konfiguration und Audit-Trail-Integration.
+Wie Radiolyze das MedGemma-Modell nutzt: Konfiguration, strukturierte Ausgabe und Audit-Trail. Benchmarks, Trainingsdaten und Bias stehen in der [MedGemma Model Card](../compliance/model-card-medgemma.md).
 
 ---
 
@@ -8,140 +8,99 @@ Detaillierte Dokumentation des in Radiolyze verwendeten MedGemma-KI-Modells: Arc
 
 | Feld | Wert |
 |---|---|
-| Modellfamilie | MedGemma (Google DeepMind) |
-| Standard-Variante | `google/medgemma-4b-it` |
-| Alternative | `google/medgemma-27b-it` (konfigurierbar) |
+| Modellfamilie | MedGemma (Google) |
+| Variante | `google/medgemma-1.5-4b-it`, festgelegt in `docker-compose.yml` |
+| Name gegenüber dem Backend | `medgemma-radiology` (`--served-model-name`) |
 | Modalität | Multimodal: Text + medizinische Bilder (JPEG/PNG) |
 | Serving-Framework | vLLM (OpenAI-kompatibler Chat-Completions-Endpunkt) |
-| Rolle in Radiolyze | Radiologie-Reporting-Assistent — Impressions-Generierung, Bildanalyse |
+| Rolle in Radiolyze | Vorschläge für Befund und Beurteilung, Rahmen auf Röntgen-Thorax-Aufnahmen, Analyse von Volumen und Vergleiche (API) |
 
-MedGemma ist ein **allgemeines medizinisches multimodales Modell** von Google DeepMind. Es ist kein reines Radiologie-Modell — es deckt Radiologie, Pathologie, Ophthalmologie und medizinische Fragebeantwortung ab. Radiolyze nutzt es spezifisch für Thorax-Röntgen- und CT-Impressions-Generierung via radiologiespezifischem Prompt.
-
----
-
-## Architektur
-
-| Komponente | Technologie |
-|---|---|
-| Sprachbasis | Gemma 2 (Transformer-Decoder, 4B oder 27B Parameter) |
-| Vision-Encoder | SigLIP (Vision-Language Contrastive Encoder) |
-| Eingabe | Bild (bis 896×896 px) + Text-Prompt |
-| Ausgabe | Text (strukturiertes JSON oder Freitext) |
-| Kontextfenster | 8.192 Token (vLLM Standard; konfigurierbar via `--max-model-len`) |
-
-**Bildverarbeitungs-Pfad in Radiolyze:**
-
-1. DICOM-Frames werden via Orthanc WADO-RS nach JPEG gerendert
-2. Frames Base64-kodiert und als `image_url`-Inhalt in die vLLM-Chat-Completion-Anfrage eingebettet
-3. Modell verarbeitet Bild + strukturierten Befundtext-Prompt
-4. Ausgabe: JSON mit `impression`, `key_findings`, `evidence_indices`
-5. Evidence-Indices verweisen auf spezifische DICOM-Frames im Viewer
+MedGemma ist ein **allgemeines medizinisches multimodales Modell**, kein reines Radiologie-Modell. Radiolyze führt **kein Fine-Tuning** durch.
 
 ---
 
-## Trainingsdaten
+## Vom Bild zum Vorschlag
 
-MedGemma ist ein vortrainiertes Modell von Google DeepMind. Radiolyze führt **kein Fine-Tuning oder Vortraining** durch. Die folgenden Informationen basieren auf öffentlich verfügbarer Modell-Dokumentation.
+1. Orthanc rendert Frames via WADO-RS. Bei Volumen rendert der Segmenter die Schichten als PNG mit 896×896.
+2. Das Backend setzt sie als `image_url`-Inhalt in die Chat-Completion-Anfrage, zusammen mit Prompt und Befundtext.
+3. Das Modell antwortet mit JSON: Text und die Indices der Bilder, auf die er sich bezieht.
+4. Die App zeigt den Text als Vorschlag und die Bilder als Evidenz.
 
-| Datensatz | Typ | Hinweise |
-|---|---|---|
-| Gemma-2-Basis | Web-Text, Bücher, Code | Allgemeines Sprachverständnis |
-| MIMIC-CXR | Thorax-Röntgen-Berichte + Bilder | Primäres Radiologie-Trainingssignal |
-| Pathologie-Schnitte | Whole-Slide-Images | Digitale Pathologie-Fähigkeit |
-| Ophthalmologie-Bilder | Fundusfotografie | Augenheilkunde-Fähigkeit |
-| MedQA | Medizinische Prüfungs-QA | Klinisches Denken |
-| PubMedQA | Biomedizinische Forschungs-QA | Wissenschaftliches Literaturverständnis |
-
-!!! note "Regulatorischer Hinweis"
-    Für EU-KI-Verordnung Art.-11-Technische-Dokumentation: aktuellen MedGemma Technical Report von Google DeepMind anfordern. Dieser liefert die autoritative Trainingsdaten-Herkunft für Ihre Annex-IV-Dokumentation.
+Pro Aufruf gehen bis zu 16 Frames der aktuellen Studie und 8 einer Voruntersuchung mit (`VITE_INFERENCE_MAX_FRAMES_CURRENT`, `VITE_INFERENCE_MAX_FRAMES_PRIOR`). Ein Schalter im Impression-Panel schickt stattdessen alle Frames; eine lange Serie sprengt dann den Kontext des Modells, und der Job schlägt fehl. Details: [Inferenz-Architektur](../architecture/medgemma-usage.md).
 
 ---
 
-## Benchmark-Leistung
-
-Veröffentlichte Benchmark-Ergebnisse aus dem MedGemma Technical Report (Google, 2025). Lokale Validierung auf Ihre spezifische Deployment-Umgebung ist separat erforderlich.
-
-| Benchmark | Aufgabe | Metrik | MedGemma-4B | MedGemma-27B |
-|---|---|---|---|---|
-| CheXpert | Thorax-Röntgen-Klassifikation (14 Befunde) | AUC | ~0,85 | ~0,89 |
-| MIMIC-CXR Report Generation | Radiologischer Report-Generierung | RadGraph F1 | ~0,42 | ~0,46 |
-| VQA-RAD | Radiologisches Visual Q&A | Accuracy | ~0,68 | ~0,73 |
-| MedQA (USMLE) | Medizinische Prüfung | Accuracy | ~0,67 | ~0,74 |
-
-Diese Metriken sind **kein Ersatz für standortspezifische Validierung.** Leistung auf Ihrer Patientenpopulation, Scanner-Typen und im klinischen Workflow kann abweichen.
-
----
-
-## Bekannte Einschränkungen und Biases
+## Bekannte Einschränkungen
 
 | Einschränkung | Beschreibung | Mitigation in Radiolyze |
 |---|---|---|
-| Sprachbias | Vorwiegend auf Englisch vortrainiert; deutsche Befunde werden korrekt verarbeitet, aber Nuancen können abweichen | Prompts in Englisch gesendet; deutsche Übersetzung im Frontend |
-| Populationsbias | Trainingsdaten primär aus US/westlichen Kliniken | Lokale Validierung vor klinischem Einsatz empfohlen |
-| Modalitätsbias | Stärkste Leistung bei Thorax-Röntgen; schwächer bei seltenen Modalitäten (PET, Nuklearmedizin) | Modellname und -version in UI angezeigt |
-| Halluzinationen | Wie alle LLMs kann MedGemma Befunde generieren, die nicht im Bild vorhanden sind | Menschliche Aufsicht obligatorisch; QA-Checks; Freigabe-Dialog |
-| Bildqualitäts-Empfindlichkeit | Schlechte DICOM-Qualität reduziert Genauigkeit | Bildqualitäts-QA-Checks; Radiologe prüft Viewer |
-| 2D-Frame-Einschränkung | Inferenz verwendet 2D-Frames, keine volumetrische 3D-Analyse | Frame-Anzahl konfigurierbar; Radiologe prüft vollständige Serie im Viewer |
+| Halluzinationen | Wie alle LLMs kann MedGemma Befunde beschreiben, die nicht im Bild sind | KI-Text ist ein Vorschlag, bis ein Mensch ihn speichert, und ein Mensch muss unterschreiben |
+| Sprache | Die Prompts sind englisch und verlangen die Sprache des Befundtexts. Übersetzt wird nichts | Radiologe prüft den Text |
+| Populations- und Modalitätsbias | Siehe Model Card | Lokale Validierung, siehe [Validierungsleitfaden](validation.md) |
+| Bildqualität | Schlechte Bilder reduzieren die Genauigkeit; die App prüft die Bildqualität nicht | Radiologe prüft die Bilder |
+| Auswahl der Bilder | Meist wird nur ein Teil der Frames einer Serie gesendet. Ein Befund dazwischen wird nicht gesehen | Evidenzbilder zeigen, worauf sich die Antwort bezieht |
+| Kein klinischer Kontext | Das Modell kennt weder Anamnese noch Labor, nur den Befundtext | Radiologe bezieht den Kontext ein |
+| Keine Konfidenz | vLLM liefert keine. Die angezeigte Zahl ist ein fester Standardwert (0) | — |
 
 ---
 
 ## Inferenz-Konfiguration
 
-| Parameter | Umgebungsvariable | Standard | Hinweise |
+| Parameter | Wo | Wert | Hinweise |
 |---|---|---|---|
-| Modell-ID | `VLLM_MODEL` | `google/medgemma-4b-it` | Auf `medgemma-27b-it` wechseln für höhere Qualität (erfordert ≥40 GB VRAM) |
-| vLLM-Endpunkt | `VLLM_BASE_URL` | `http://vllm:8000` | Interne Docker-Dienst-URL |
-| Temperatur | `VLLM_TEMPERATURE` | `0.1` | Niedrige Temperatur = deterministischer |
-| Max. Token | `VLLM_MAX_TOKENS` | `512` | Maximale Impressionslänge |
-| Max. aktuelle Frames | `VITE_INFERENCE_MAX_FRAMES_CURRENT` | `16` | Frames der aktuellen Studie |
-| Max. Voruntersuchungs-Frames | `VITE_INFERENCE_MAX_FRAMES_PRIOR` | `8` | Frames der Voruntersuchung |
+| Modell | `command` von `vllm-medgemma` in `docker-compose.yml` | `google/medgemma-1.5-4b-it` | Siehe [Modell-Wechsel](model-switching.md) |
+| vLLM-Endpunkt | `VLLM_BASE_URL` in `docker-compose.yml` | `http://vllm-medgemma:8000/v1` | Auf dem Host: `http://localhost:8002/v1` |
+| Temperatur | `VLLM_TEMPERATURE` in `.env` | `0.1` | Niedrige Temperatur = deterministischer |
+| Max. Token | `VLLM_MAX_TOKENS` in `.env` | `4096` | Grenze für die Antwort |
+| JSON-Ausgabe | `VLLM_GUIDED_JSON` in `.env` | `true` | |
+| Strenges Schema | `VLLM_SCHEMA_STRICT` in `.env` | `false` | `true`: Eine Antwort, die nicht zum Schema passt, lässt den Job fehlschlagen |
+| Kontext | `--max-model-len` in `docker-compose.yml` | `32768` | |
+| Frames | `VITE_INFERENCE_MAX_FRAMES_CURRENT` / `_PRIOR` in `.env` | `16` / `8` | Mit `prod.yml` fest eingebaut: Frontend neu bauen |
+
+**Kontextbudget:**
+
+```
+Jedes Bild mit 896x896 ≈ 256 Token
+16 + 8 Frames ≈ 6.144 Bild-Token
+64 Schichten eines Volumens ≈ 16.384 Bild-Token (höchstens 85 ≈ 21.760)
++ Prompt + bis zu 4.096 Token für die Antwort
+```
 
 ---
 
 ## Strukturierter Output
 
-Radiolyze verwendet den `guided_json`-Parameter von vLLM zur Durchsetzung strukturierter JSON-Ausgabe:
+Die Prompts verlangen ein JSON-Objekt, und die Anfrage enthält das Schema (`response_format`). Die Antwort auf den Prompt `summary`, den beide KI-Buttons nutzen:
 
 ```json
 {
-  "impression": "Keine akuten kardiopulmonalen Befunde. Herzgröße normal.",
-  "key_findings": [
-    {
-      "finding": "Beidseitig freie Lungen",
-      "region": "Lungen",
-      "laterality": "beidseits"
-    }
-  ],
-  "evidence_indices": [2, 5, 7]
+  "summary": "Keine akuten kardiopulmonalen Befunde. Herzgröße normal.",
+  "evidence_indices": [2, 5, 7],
+  "limitations": "Seitliche Aufnahme fehlt."
 }
 ```
 
-- `impression`: Freitext-Impression für den Bericht
-- `key_findings`: Strukturierte Befundliste für die QA-Engine
-- `evidence_indices`: Frame-Indices (0-basiert), auf die sich der Modell-Output bezieht
+- `summary`: der vorgeschlagene Text
+- `evidence_indices`: die Bilder, auf die sich die Antwort bezieht, gezählt ab 1 in der Reihenfolge, in der sie gesendet wurden
+- `limitations`, `confidence` (`low`, `medium`, `high`): optional
+
+`GET /api/v1/inference/schemas` liefert alle Schemas mit ihrer Version.
 
 ---
 
 ## Audit-Trail-Integration
 
-Jeder Inferenz-Aufruf erzeugt einen `InferenceJob`-Audit-Datensatz mit Modellversion, Input-Hash und Zeitstempeln. Der `input_hash` ist ein SHA-256-Hash der DICOM-Metadaten + Befundtext — kein PHI im Audit-Datensatz.
+Jeder Job hinterlässt `inference_queued`, `inference_started` und `inference_completed` oder `inference_failed` im Audit-Log sowie eine Zeile in `inference_jobs`. Das Event `inference_completed` enthält Modellname, Input-Hash, die ersten 240 Zeichen der Antwort, Schema- und Prompt-Version, die Bildreferenzen und die Latenz.
+
+Der `input_hash` ist ein SHA-256-Hash über Study-UID, Befundtext und Bildreferenzen. Weil das Event den Anfang des KI-Texts enthält, ist es wie Patientendaten zu behandeln.
 
 ---
 
-## Modell-Varianten wechseln
+## Versionsverwaltung
 
-```bash
-# In .env
-VLLM_MODEL=google/medgemma-27b-it
-
-# vLLM-Dienst neu starten
-docker compose restart vllm
-
-# VRAM-Nutzung überwachen
-watch -n 2 nvidia-smi
-```
-
-MedGemma-27B erfordert eine GPU mit ≥40 GB VRAM. Für Multi-GPU: `--tensor-parallel-size 2` in `docker/compose/gpu.yml` setzen.
+1. `model_version` ist der Name, den das Backend anfragt, nicht die Gewichte. Wer das Modell wechselt, muss auch den Namen ändern, siehe [Modell-Wechsel](model-switching.md); sonst lassen sich alte und neue Ergebnisse nicht unterscheiden.
+2. `docker-compose.yml` legt keine Revision des Modells fest. Für einen festen Stand `--revision <commit>` an den Befehl anhängen.
+3. Nach jedem Modellwechsel: neu validieren (siehe [Validierungsleitfaden](validation.md)) und den [Drift-Bericht](../operations/observability.md#drift-monitoring) beobachten.
 
 ---
 

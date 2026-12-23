@@ -42,8 +42,9 @@ Ensure these ports are available and, if needed, opened in your firewall:
 | 8000 | Backend API | Frontend only (internal) | — |
 | 8042 | Orthanc DICOMweb / UI | Modalities, admin workstations | `ORTHANC_HTTP_BIND` |
 | 4242 | DICOM C-STORE (Orthanc) | Modalities | `ORTHANC_DICOM_BIND` |
-| 5432 | PostgreSQL | Internal only | — |
+| 5433 | PostgreSQL | Internal only | — (`POSTGRES_HOST_PORT` changes the port) |
 | 6379 | Redis | Internal only | — |
+| 16686, 4318 | Jaeger (traces) | Internal only | — |
 
 Out of the box every port listens on `127.0.0.1` only, so the stack is not
 reachable from other machines. Open what you need in `.env`, e.g.
@@ -166,7 +167,7 @@ docker compose ps
 
 # Individual health checks:
 curl http://localhost:8000/api/v1/health
-curl -u orthanc:orthanc http://localhost:8042/api/system
+curl -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/system
 ```
 
 Expected response from backend health:
@@ -187,7 +188,7 @@ Check that studies are available:
 
 ```bash
 # Count studies in Orthanc
-curl -s -u orthanc:orthanc http://localhost:8042/studies | python3 -c "import sys,json; print(len(json.load(sys.stdin)), 'studies')"
+curl -s -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/studies | python3 -c "import sys,json; print(len(json.load(sys.stdin)), 'studies')"
 ```
 
 Open the Orthanc web UI at `http://localhost:8042` to browse studies visually.
@@ -208,9 +209,8 @@ The worklist should display the loaded studies. Click any study to open the view
 Before clinical use, complete all of these:
 
 - [ ] **Production setup with HTTPS** — see [Production](#production)
-- [ ] **Orthanc credentials changed** — replace default `orthanc/orthanc`
-- [ ] **PostgreSQL credentials changed** — set strong DB passwords in `.env`
-- [ ] **JWT secrets set** — generate random secrets for token signing
+- [ ] **Own secrets in `.env`** — nothing taken over from `env.dev`
+- [ ] **Accounts created** — one per person, see [Managing user accounts](#managing-user-accounts)
 - [ ] **Firewall rules applied** — only expose ports 80/443 to clients; the rest is closed with `prod.yml`
 - [ ] **Backup configured** — see [Backup and Recovery](backup-recovery.md)
 - [ ] **Monitoring set up** — see [Observability Guide](../operations/observability.md)
@@ -310,7 +310,8 @@ The data stays, because the volumes are the same.
 
 The first start creates one admin from `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
 Changing these in `.env` later has no effect. There is no user interface for
-accounts yet, so use the API:
+accounts yet, so use the API. The roles are `radiologist` (reporting) and `admin`
+(also accounts, QA rules, prompts, guidelines, training export and the whole audit log):
 
 ```bash
 API=http://localhost:8000/api/v1/auth
@@ -320,6 +321,10 @@ curl -c cookies.txt -H 'Content-Type: application/json' \
 # Change your own password (at least 12 characters)
 curl -b cookies.txt -c cookies.txt -H 'Content-Type: application/json' \
   -d '{"current_password":"<current>","new_password":"<new>"}' $API/me/password
+
+# Create an account
+curl -b cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"<name>","password":"<initial>","role":"radiologist"}' $API/users
 
 # Find a user's id, then disable the account or reset its password
 curl -b cookies.txt $API/users
@@ -332,8 +337,9 @@ rm cookies.txt
 ```
 
 With `ENVIRONMENT=production` the cookie is only sent over HTTPS; use the
-public `https://` address instead of `localhost:8000` there. Either change
-takes effect at once, including for sessions that are already open.
+public `https://` address instead of `localhost:8000` there. Disabling an account
+and changing a password take effect at once, including for sessions that are
+already open.
 
 ---
 
@@ -351,9 +357,12 @@ docker compose ps
 curl http://localhost:8000/api/v1/health
 ```
 
-For GPU deployments, include the same overlay files used during initial deployment.
+Make a [backup](backup-recovery.md) first. Use the same overlay files as during the
+initial deployment; with `COMPOSE_FILE` in `.env` that happens by itself. With
+`prod.yml` use the public address for the health check.
 
-Database migrations run automatically on backend startup.
+Database migrations run automatically: the service `migrate` applies them before
+backend and workers start (`docker compose logs migrate`).
 
 **Upgrading to loopback-only ports and required `ADMIN_PASSWORD`:** compose
 refuses to start until `ADMIN_PASSWORD` is in `.env` (existing accounts are not

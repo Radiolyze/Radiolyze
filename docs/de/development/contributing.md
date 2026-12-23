@@ -16,14 +16,18 @@ Entwicklungsumgebung einrichten, Code nach Radiolyze-Standards schreiben und Än
 ## Entwicklungsumgebung
 
 ```bash
-# Vollständiger Stack (CPU-Modus)
+# Vollständiger Stack (CPU-Modus); vorher einmalig: cp env.dev .env
 docker compose up --build
 
 # Nur Frontend
 npm install && npm run dev   # → http://localhost:5173
 
 # Nur Backend
-cd backend && pip install -e ".[dev]" && uvicorn app.main:app --reload
+cd backend && pip install -r requirements.txt -r requirements-dev.txt && uvicorn app.main:app --reload
+
+# Alle Prüfungen vor dem Commit
+npm run typecheck && npm run lint && npm run format:check && npm run test
+cd backend && ruff check . && ruff format --check . && mypy app && python -m pytest tests/ -v
 ```
 
 ---
@@ -79,18 +83,20 @@ docs(compliance): FMEA-Tabelle zu risk-management.md hinzufügen
 - **Kein nacktes `except:`** — immer spezifische Ausnahmen abfangen
 - **Kein PHI in Log-Statements** — IDs und Hashes loggen, keine Namen oder Textinhalte
 - **DB-Operationen** — SQLAlchemy-Session aus `deps.py` verwenden
+- **Datenbankschema** — nach Änderungen an `backend/app/models.py`: `alembic revision --autogenerate -m "..."` in `backend/`, und die Migration committen
 
 ---
 
 ## Pre-Commit-Checkliste
 
-- [ ] `npm run build` ohne Fehler
-- [ ] `cd backend && python -m pytest tests/ -v` alle bestanden
+- [ ] `npm run typecheck`, `npm run lint`, `npm run format:check` und `npm run test` ohne Fehler
+- [ ] In `backend/`: `ruff check .`, `ruff format --check .`, `mypy app` und die Tests ohne Fehler
 - [ ] Kein PHI in Log-Statements
 - [ ] Tastaturkürzel funktionieren korrekt
 - [ ] Dark Mode korrekt
 - [ ] Audit-Events für neue signifikante Aktionen vorhanden
-- [ ] Neue Umgebungsvariablen in `docs/en/development/setup.md` und `.env.example` dokumentiert
+- [ ] Neue Umgebungsvariablen in `env.example` dokumentiert und in `docker-compose.yml` weitergereicht (`backend/tests/test_compose_env.py` prüft das)
+- [ ] Sichtbare Änderung: Eintrag in `CHANGELOG.md` unter „Unreleased“
 - [ ] API-Änderungen in `docs/en/api/` dokumentiert
 
 ---
@@ -104,14 +110,14 @@ docs(compliance): FMEA-Tabelle zu risk-management.md hinzufügen
    - Screenshots bei UI-Änderungen
 3. Mindestens einen Reviewer zuweisen
 4. Alle CI-Checks müssen vor dem Merge bestehen
-5. Squash-Merge für saubere `main`-History
 
 ---
 
 ## Test-Anforderungen
 
 - **Neue Backend-Logik**: Unit-Test in `backend/tests/`
-- **Neue API-Endpunkte**: Smoke-Test-Eintrag in `scripts/smoke-backend.sh`
+- **Neue API-Endpunkte**: pytest-Test. `tests/test_authz_endpoints.py` schlägt von selbst fehl, wenn eine Route ohne Anmeldung antwortet
+- **Neue Frontend-Komponenten und Hooks**: Vitest-Test; die CI schlägt fehl, wenn die Abdeckung unter die Schwellen in `vitest.config.ts` fällt
 - **Sicherheitsrelevante Änderungen**: Peer-Review durch zweite Person
 
 Siehe [Testing-Leitfaden](testing.md) für Test-Runner-Befehle.
@@ -125,7 +131,9 @@ Siehe [Testing-Leitfaden](testing.md) für Test-Runner-Befehle.
 | `backend/app/auth.py` | Authentifizierungs-Bypass | JWT-Validierung, Token-Ablauf, Rollenprüfungen |
 | `backend/app/asr_providers.py` | Audio-Datenhandling | Kein Audio auf Disk; kein PHI in Logs |
 | `backend/app/audit.py` | Audit-Log-Integrität | Events bei allen erforderlichen Aktionen |
-| `backend/app/qa_engine.py` | QA-Bypass | Regeln können nicht lautlos deaktiviert werden |
+| `backend/app/qa_engine.py`, `services/qa_service.py` | QA-Bypass | Eigene Regeln machen die eingebauten Prüfungen nur strenger; Änderungen an Regeln stehen im Audit-Log |
+| `backend/app/services/report_service.py` | Falscher Text unterschrieben | Zeilensperre, Versionsprüfung und Audit-Event bei jedem Schreiben, siehe [Freigegebene Reports](../architecture/backend.md#freigegebene-reports) |
+| `server/dicomWebGuard.ts`, `docker/nginx/app.conf.template` | Zugriff auf Orthanc | Beide Proxys brauchen dieselben Regeln |
 | Jedes Log-Statement | PHI-Leakage | Kein Name, Geburtsdatum, Patienten-ID, roher Befundtext |
 
 ---
@@ -138,7 +146,7 @@ Siehe [Testing-Leitfaden](testing.md) für Test-Runner-Befehle.
 - **Docs lokal bauen** um tote Links zu finden:
 
 ```bash
-pip install -r requirements-docs.txt
+pip install -r docs/requirements.txt
 python3 -m mkdocs build --strict
 ```
 

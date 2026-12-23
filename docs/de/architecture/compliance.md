@@ -19,7 +19,7 @@ Relevante Artikel:
 - **Audit Logging**: Alle Events (ASR, AI, QA, Freigabe).
 - **Human Oversight**: Freigabe-Dialog + Editiermoeglichkeit.
 - **Transparenz**: Anzeige von AI-Status, QA und Modellversion.
-- **Post-Market**: Drift Detection (geplant) und Incident Prozess.
+- **Post-Market**: Taegliche Drift-Snapshots (`/monitoring`) und Incident Prozess.
 
 ## Nachweise
 

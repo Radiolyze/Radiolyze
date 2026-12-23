@@ -16,7 +16,7 @@ in einer Krankenhausumgebung oder Private Cloud.
 | Speicher | 20 GB Stack + Speicher für DICOM-Archiv |
 | Betriebssystem | Linux (aktuelle Distribution) |
 | Docker | Engine 24.x + Compose v2 Plugin |
-| Netzwerk | Port 5173 (UI) für Clients erreichbar, 4242 für Modalitäten; siehe [Ports](deployment.md#ports) |
+| Netzwerk | Ports 80/443 (UI) für Clients erreichbar, 4242 für Modalitäten; siehe [Ports](deployment.md#ports) |
 
 ### Empfohlen (Klinisch / GPU KI)
 
@@ -39,6 +39,9 @@ in einer Krankenhausumgebung oder Private Cloud.
 | NVIDIA GPU | `docker compose -f docker-compose.yml -f docker/compose/gpu.yml --profile gpu up --build` | KI-Inferenz (MedGemma) |
 | AMD ROCm | `docker compose -f docker-compose.yml -f docker/compose/gpu.yml -f docker/compose/rocm.yml --profile rocm up --build` | AMD GPU Inferenz |
 | Whisper ASR | `docker compose -f docker-compose.yml -f docker/compose/whisper.yml up --build` | Lokales Sprachdiktat |
+
+Diese Befehle starten für die UI den Entwicklungsserver. Für den Zugriff von anderen
+Rechnern kommt `docker/compose/prod.yml` hinzu, siehe [Produktion](deployment.md#produktion).
 
 ---
 
@@ -75,34 +78,21 @@ VITE_INFERENCE_MAX_FRAMES_PRIOR=8
 
 ## Sicherheit
 
-!!! danger "Vor klinischem Einsatz unbedingt ändern"
-    - Standard-Orthanc-Zugangsdaten: `orthanc/orthanc` — **müssen geändert werden**
-    - Kein TLS standardmäßig — HTTPS via Reverse Proxy hinzufügen
-    - Keine Authentifizierung/RBAC — Benutzer haben vollen Zugriff auf alle Studien
+!!! danger "Vor dem Go-Live wissen"
+    - Alle müssen sich anmelden, aber es gibt nur zwei Rollen, `radiologist` und `admin`, und **jeder angemeldete Benutzer kann alle Studien öffnen**.
+    - Die Werte in `env.dev` sind öffentlich. `env.example` mit eigenen Secrets verwenden.
+    - Ohne `docker/compose/prod.yml` gibt es kein HTTPS.
 
-### Produktions-Sicherheits-Checkliste
-
-- [ ] TLS am NGINX oder Ingress Reverse Proxy terminiert (HTTPS)
-- [ ] HSTS für die UI-Domain aktiviert
-- [ ] Orthanc-Zugangsdaten geändert und rotiert
-- [ ] JWT-Secrets rotiert (keine Defaults)
-- [ ] PostgreSQL-Passwort geändert (keine Defaults)
-- [ ] Interne Dienste (DB, Redis, Orthanc) nicht auf öffentlichen Interfaces exponiert
-- [ ] Firewall-Regeln: nur Ports 80/443 (oder 5173/8000 in Dev) von Clients offen
-- [ ] Rate-Limiting in NGINX konfiguriert
-- [ ] PHI nicht in Anwendungs-Logs gespeichert
-- [ ] DICOM-Anonymisierung konfiguriert, wenn Studien das Krankenhaus-Netzwerk verlassen
-
-Vollständige Security-Baseline: [Security-Dokumentation](../operations/security.md)
+Schritt für Schritt: [Security-Hardening](security-hardening.md), Hintergrund: [Security-Dokumentation](../operations/security.md)
 
 ---
 
 ## Quick-Checkliste Produktion (Minimum)
 
-- [ ] **TLS / HTTPS** vor UI + API (Reverse Proxy / Ingress)
-- [ ] **Alle Default-Credentials ändern** (Orthanc, PostgreSQL, JWT-Secrets)
-- [ ] **Netzwerk-Exposition einschränken** (DB/Redis/Orthanc nur intern)
-- [ ] **Backups konfiguriert und Restore getestet** (Postgres + Orthanc-Volumes)
+- [ ] **HTTPS** mit [`prod.yml`](deployment.md#produktion)
+- [ ] **Eigene Secrets** in `.env` (Orthanc, PostgreSQL, JWT, Segmenter, erster Admin)
+- [ ] **Netzwerk**: nur 80/443 für Clients offen, 4242 für die Modalitäten
+- [ ] **Backups konfiguriert und Restore getestet**
 - [ ] **Audit-Log-Aufbewahrung definiert** (gemäß lokaler Policy)
 - [ ] **Monitoring + Alerting** für API-Fehler, Inferenz-Fehler, Disk Usage
 
@@ -119,9 +109,13 @@ Geführte Basis:
 |---|---|
 | Frontend | `curl http://localhost:5173` |
 | Backend API | `curl http://localhost:8000/api/v1/health` |
-| Orthanc | `curl -u orthanc:orthanc http://localhost:8042/api/system` |
-| GPU / vLLM | `curl http://localhost:8001/v1/models` |
-| Whisper | `curl http://localhost:9000/asr` |
+| Orthanc | `curl -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/system` |
+| vLLM (MedGemma) | `curl http://localhost:8002/v1/models` |
+| MedASR | `curl http://localhost:8003/health` |
+| Whisper | `curl http://localhost:9000/docs` |
+
+Mit `prod.yml` Frontend und Backend über die öffentliche Adresse prüfen
+(`https://…/api/v1/health`). Angemeldet zeigt die Seite `/dashboard` alle Dienste.
 
 Alle Dienste auf einmal prüfen:
 
@@ -139,13 +133,16 @@ docker compose logs --tail 50
 DICOM-Daten an Orthanc senden via:
 
 - **DICOM C-STORE** — Modalität oder PACS konfigurieren, an `<host>:4242` zu senden
-- **DICOMweb STOW-RS** — `POST http://<host>:8042/dicom-web/studies`
-- **Orthanc Web UI** — per Drag & Drop unter `http://<host>:8042`
+- **DICOMweb STOW-RS** — `POST http://<host>:8042/dicom-web/studies` (mit Orthanc-Zugangsdaten)
+- **Orthanc Web UI** — per Drag & Drop unter `http://<host>:8042` (mit Orthanc-Zugangsdaten)
+
+Von anderen Rechnern aus braucht das `ORTHANC_DICOM_BIND` oder `ORTHANC_HTTP_BIND`, siehe [Ports](deployment.md#ports).
+
 - **Automatischer Seed** — öffentliche DICOM-Datensätze beim Start, außer in Produktion; `ORTHANC_SEED_MODE` in `.env` wählt sie aus
 
 ### Orthanc-Konfiguration
 
-`orthanc/orthanc.json` wird beim Container-Start aus `orthanc/orthanc.json.template` generiert,
+`/etc/orthanc/orthanc.json` wird beim Container-Start aus `orthanc/orthanc.json.template` generiert,
 befüllt aus `ORTHANC_USERNAME`/`ORTHANC_PASSWORD`/`ORTHANC_CORS_ORIGIN` in `.env` — siehe
 [Security Hardening](security-hardening.md#orthanc). Für Einstellungen über diese drei
 Variablen hinaus stattdessen eine eigene Template-Datei einbinden (eine statische Datei
@@ -162,8 +159,10 @@ volumes:
 
 Wichtige Metriken:
 
-- **Prometheus-Metriken** (vLLM): `http://localhost:8001/metrics`
-- **Drift-Monitoring**: `GET /api/v1/monitoring/drift`
+- **Prometheus-Metriken** (vLLM): `http://localhost:8002/metrics`
+- **Zähler als JSON** (Backend): `GET /api/v1/metrics`
+- **Drift-Monitoring**: Seite `/monitoring` oder `GET /api/v1/monitoring/drift`
+- **Traces**: Jaeger unter `http://localhost:16686`
 - **Audit-Events**: `GET /api/v1/audit-log` (Radiologen sehen Events zu Berichten und Studien, Admins alles)
 
 Vollständiges Observability-Setup: [Observability-Leitfaden](../operations/observability.md)
@@ -172,15 +171,12 @@ Vollständiges Observability-Setup: [Observability-Leitfaden](../operations/obse
 
 ## Backup
 
-Drei Komponenten erfordern regelmäßige Backups:
+```bash
+./scripts/backup.sh /backup
+```
 
-| Komponente | Daten | Backup-Befehl |
-|---|---|---|
-| PostgreSQL | Berichte, Audit-Events | `./scripts/backup.sh /backup` |
-| Orthanc | DICOM-Studien | Docker-Volume `orthanc-data` sichern |
-| `.env` / Configs | Umgebungsvariablen | Sicher außerhalb des Repositories speichern |
-
-Wiederherstellungen mindestens monatlich testen. Aufbewahrungsfristen gemäß lokalen regulatorischen Anforderungen dokumentieren.
+sichert Datenbank, DICOM-Archiv, Segmentierungen und `.env`. Siehe
+[Backup und Recovery](backup-recovery.md). Wiederherstellungen mindestens monatlich testen.
 
 ---
 
@@ -206,7 +202,3 @@ docker compose restart backend
 
 Für den täglichen Betrieb, Vorfälle und häufige Troubleshooting-Szenarien:
 [Betriebs-Runbook](../operations/runbook.md)
-
----
-
-*Detaillierte Leitfäden für GPU-Setup, Backup/Recovery, Monitoring-Alerting und Incident-Response sind für Phase 2 der Dokumentation geplant.*

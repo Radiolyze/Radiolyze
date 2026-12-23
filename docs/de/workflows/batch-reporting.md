@@ -1,7 +1,6 @@
 # Batch-Reporting-Workflow
 
-**Geeignet für:** Abarbeitung einer hochvolumigen Studien-Warteschlange  
-**Typische Dauer:** 2–5 Minuten pro Fall
+**Geeignet für:** Viele Berichte abarbeiten und mehrere auf einmal freigeben
 
 ---
 
@@ -9,42 +8,44 @@
 
 Batch Reporting verwenden, wenn:
 
-- Sie in einer Sitzung eine Warteschlange mehrerer Studien abarbeiten
-- Die meisten Studien Routine-Fälle sind (ähnlicher Typ, begrenzte Komplexität)
-- Sie die Zeit zwischen Fällen minimieren möchten
-- KI-Entwürfe für Studien in der Warteschlange bereits vorliegen
+- Sie sehen möchten, welche Berichte noch offen sind
+- Sie einen Bericht nach Patient oder Accession-Nummer suchen
+- Sie mehrere Routine-Berichte geprüft haben und zusammen unterschreiben möchten
 
 ---
 
 ## Zugang zum Batch-Dashboard
 
-Zu `/batch` navigieren (oben auf **Batch** klicken). Das Dashboard zeigt:
+Oben rechts auf das Kachel-Symbol (**Batch-Reporting**) klicken oder `/batch` öffnen. Die Seite zeigt:
 
-- Alle Studien in der Befundungs-Warteschlange mit Status, Priorität und Modalität
-- Massenaktionen für die Auswahl mehrerer Studien
-- Analytics-Panel mit Durchsatz und Warteschlangenlänge
+- Zahlen über der Liste: gesamt, ausstehend, Entwürfe, freigegeben, durchschnittliche Bearbeitungszeit, QA-Auffälligkeiten
+- Ein Suchfeld und Filter für Status und Modalität
+- Die Berichte, neueste zuerst
+
+Die Liste enthält die neuesten 200 Berichte. Gibt es mehr, weist ein Hinweis darauf hin, dass ältere in der Liste und den Zahlen fehlen. Einen Bericht gibt es, sobald seine Studie bei jemandem in der Arbeitsliste stand.
 
 ---
 
 ## Schritt für Schritt
 
-### 1. Warteschlange öffnen
-
-Die Warteschlange listet ausstehende Studien. Spalten zeigen:
+### 1. Bericht finden
 
 | Spalte | Bedeutung |
 |---|---|
-| Priorität | Dringend / Routine |
-| Modalität | CXR, CT, MR, US … |
-| Patient / Untersuchungsdatum | Identifikation |
-| Status | Ausstehend / In Bearbeitung / Abgeschlossen |
-| Wartezeit | Wie lange die Studie in der Warteschlange ist |
+| Patient | Name und Patienten-ID |
+| Accession | Accession-Nummer |
+| Studie | Beschreibung, Modalität, Untersuchungsdatum |
+| Status | Ausstehend, In Bearbeitung, Entwurf, Freigegeben, Finalisiert |
+| QA | Ergebnis der Prüfungen für den gespeicherten Text |
+| Priorität | Derzeit immer „Normal“; die Priorität aus dem PACS wird nicht gelesen |
+| *(ohne Titel)* | Wer den Bericht freigegeben hat |
+| TAT | Minuten zwischen Anlage und letzter Änderung |
 
-Nach Priorität oder Wartezeit sortieren, um dringendste Fälle zuerst abzuarbeiten.
+Der Filter **Entwurf** zeigt, was auf die Freigabe wartet. Sortieren lassen sich die Spalten nicht.
 
 ---
 
-### 2. Studie öffnen
+### 2. Bericht öffnen
 
 In der Zeile auf **Öffnen** klicken. DICOM-Viewer und Befundungs-Panels laden.
 
@@ -52,77 +53,36 @@ Die KI läuft nicht vorab. Starten Sie sie im Workspace, wenn Sie einen Entwurf 
 
 ---
 
-### 3. Schnellprüfung
+### 3. Prüfen
 
-KI-Entwurf effizient prüfen:
-
-1. **Bilder überfliegen** — schnell durch die Serien scrollen; Fensterungs-Presets nutzen.
-2. **KI-Impression lesen** — auf offensichtliche Fehler, falsche Seitenangaben oder fehlende Schlüsselbefunde prüfen.
-3. **Bei Bedarf korrigieren** — Impressionstext direkt bearbeiten.
-4. **QA prüfen** — Warnungen beheben.
-
-Für Routine-Normalstudien kann dieser Schritt unter 2 Minuten dauern.
+1. **Bilder ansehen** und mit dem Text vergleichen.
+2. **Bei Bedarf korrigieren** — **Bearbeiten** klicken, dann speichern.
+3. **QA prüfen** und kritische Befunde bestätigen.
 
 !!! warning "Tempo reduziert nicht die Verantwortung"
-    Auch im Batch-Modus muss jeder Bericht geprüft werden. Keinen Bericht freigeben, den Sie nicht gelesen haben. Der KI-Entwurf kann falsch sein.
+    Jeder Bericht muss geprüft werden. Keinen Bericht freigeben, den Sie nicht gelesen haben. Ein KI-Entwurf kann falsch sein.
 
 ---
 
 ### 4. Freigeben
 
-`Ctrl + Enter` drücken, Freigabe-Dialog bestätigen. Danach die nächste Studie in der Arbeitsliste wählen.
-
----
-
-### 5. Warteschlange abarbeiten
-
-Studien sequenziell abarbeiten. Das Warteschlangen-Dashboard aktualisiert sich in Echtzeit.
-
-**Tastaturorientierter Workflow:**
-
-| Aktion | Tastenkürzel |
-|---|---|
-| Mikrofon ein/aus | `Ctrl + M` |
-| Entwurf speichern | `Ctrl + S` |
-| Freigeben | `Ctrl + Enter` |
+Im Workspace freigeben (`Ctrl + Enter`, dann bestätigen) oder zurück zur Batch-Seite gehen und mehrere Berichte zusammen freigeben.
 
 ---
 
 ## Massenaktionen
 
-Vom Batch-Dashboard (nicht vom Befundungs-Workspace) aus:
+Berichte links in der Zeile ankreuzen, dann:
 
-- **Mehrere Studien auswählen** — Checkbox links jeder Zeile
-- **Freigeben** — unterschreibt die ausgewählten Entwürfe, die die QA bestanden haben und die Sie in der aktuellen Fassung geöffnet haben. Der Dialog listet sie auf; die übrigen bleiben außen vor und sind mit „Noch nicht geöffnet" markiert
-- **Exportieren** — lädt die ausgewählten Berichte als DICOM SR herunter
+- **Freigeben** — unterschreibt die ausgewählten Entwürfe, deren QA-Ergebnis „Bestanden“ ist und die Sie in der aktuellen Fassung geöffnet haben. Der Dialog listet sie auf und nennt, wer unterschreibt. Die übrigen bleiben außen vor; „Noch nicht geöffnet“ markiert die, die Sie noch öffnen müssen. Ein Bericht mit unbestätigtem kritischem Befund oder fehlgeschlagener Prüfung wird abgelehnt
+- **Exportieren** — lädt die ausgewählten Berichte als DICOM SR herunter. Unterschriebene werden auch im PACS abgelegt
 
----
-
-## Tipps für effizientes Batch-Reporting
-
-- **Modalität für Modalität abarbeiten** — CXRs zusammen, dann CT-Serien; Kontextwechsel reduziert Geschwindigkeit
-- **KI vorwärmen** — der erste KI-Aufruf nach dem Start ist langsamer; vor der Hauptsitzung eine Studie öffnen
-- **`Ctrl + Enter` durchgehend nutzen** — kein Mauswechsel zwischen Fällen nötig
-- **QA-Panel sichtbar halten** — Muster in QA-Warnungen über ähnliche Studien erkennen
-- **Komplexe Fälle markieren** — wenn ein Fall mehr Zeit benötigt, „Halten"-Aktion verwenden statt Prüfung zu überstürzen
-
----
-
-## Analytics
-
-Das Batch-Dashboard enthält ein Analytics-Panel:
-
-- Abgeschlossene Berichte pro Stunde/Tag
-- Durchschnittliche Zeit pro Fall
-- Warteschlangenlängen-Trend
-- KI-Entwurf-Akzeptanzrate (Fälle ohne Bearbeitung genehmigt vs. geändert)
-
-Die Akzeptanzrate nutzen, um Falltypen zu identifizieren, bei denen KI-Entwürfe häufiger korrigiert werden müssen.
+Berichte mit dem QA-Ergebnis „Warnung“ müssen einzeln im Workspace freigegeben werden. Löschen lassen sich Berichte hier nicht.
 
 ---
 
 ## Verwandte Seiten
 
 - [Fast-Reporting-Workflow](fast-report.md) — für einzelne Fälle
-- [Komplexer-Fall-Workflow](complex-case.md) — wenn ein Warteschlangen-Fall sich als komplex herausstellt
+- [Komplexer-Fall-Workflow](complex-case.md) — wenn sich ein Fall als komplex herausstellt
 - [Tastenkürzel](../doctors/tastenkuerzel.md) — vollständige Tastenkürzel-Referenz

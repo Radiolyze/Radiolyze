@@ -6,7 +6,7 @@ How to measure, document, and report the performance of the AI system in your Ra
 
 ## Why Validate Locally
 
-Upstream benchmark results (CheXpert AUC, MIMIC-CXR RadGraph F1) are measured on standardised English-language datasets from US hospitals. Your deployment may differ in:
+Upstream benchmark results are measured on standardised, mostly English-language datasets. Your deployment may differ in:
 
 - Scanner manufacturer and model (different image quality characteristics)
 - Patient population demographics
@@ -14,7 +14,7 @@ Upstream benchmark results (CheXpert AUC, MIMIC-CXR RadGraph F1) are measured on
 - Institution-specific reporting conventions
 - DICOM frame selection and windowing settings
 
-**Local validation is not optional for clinical deployment.** It provides the evidence required under EU AI Act Art. 9 (risk management) and Art. 11 (technical documentation).
+**Local validation is not optional for clinical deployment.** It provides the evidence required under EU AI Act Art. 9 (risk management) and Art. 11 (technical documentation). Radiolyze itself has not been validated, and there is no built-in validation run; the steps below use the API.
 
 ---
 
@@ -35,51 +35,45 @@ Upstream benchmark results (CheXpert AUC, MIMIC-CXR RadGraph F1) are measured on
 
 ### 1. Prepare the Dataset
 
-```bash
-# Export a set of study IDs for validation
-docker compose exec db psql -U app app \
-  -c "SELECT study_id FROM reports WHERE modality = 'CXR' 
-      AND created_at BETWEEN '2026-01-01' AND '2026-03-31'
-      ORDER BY RANDOM() LIMIT 200;" \
-  -t -A > validation_study_ids.txt
-```
-
-Anonymise DICOM data if you will share it outside the clinical environment:
+Choose signed reports that were written without AI, and one series per study. The database does not know the modality; filter in Orthanc.
 
 ```bash
-# Use Orthanc anonymisation (replace STUDY_ID with actual ID)
-curl -s -u orthanc:orthanc \
-  -X POST http://localhost:8042/studies/STUDY_ID/anonymize \
-  -H "Content-Type: application/json" \
-  -d '{"Remove": ["PatientName", "PatientBirthDate"]}' \
-  | python3 -c "import sys,json; print(json.load(sys.stdin)['ID'])"
+# 200 random signed reports of a quarter, StudyInstanceUIDs
+docker compose exec -T db psql -U app app -t -A -c \
+  "SELECT study_id FROM reports r WHERE status = 'finalized'
+     AND approved_at >= '2026-01-01' AND approved_at < '2026-04-01'
+     AND NOT EXISTS (SELECT 1 FROM inference_jobs j WHERE j.report_id = r.id)
+   ORDER BY random() LIMIT 200" > studies.txt
 ```
+
+Add the SeriesInstanceUID to each line of `studies.txt`, separated by a space. If the data leave the clinical environment, anonymise studies and reports first. Orthanc can anonymise a study (`POST /studies/{id}/anonymize`); text burned into the images stays.
 
 ### 2. Run Batch Inference
 
-Use the training data export endpoint to run inference on the validation set:
-
 ```bash
-# Trigger inference for all studies in the validation set
-while read STUDY_ID; do
-  curl -s -X POST http://localhost:8000/api/v1/inference/queue \
-    -H "Authorization: Bearer $ADMIN_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d "{\"study_id\": \"$STUDY_ID\", \"validation\": true}"
-done < validation_study_ids.txt
+API=http://localhost:8000/api/v1
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}' $API/auth/login
 
-# Monitor progress
-watch -n 5 'curl -s http://localhost:8000/api/v1/monitoring/drift | python3 -m json.tool'
+# CT/MR: the whole series
+while read -r STUDY SERIES; do
+  curl -s -b cookies.txt -H 'Content-Type: application/json' $API/inference/volume \
+    -d "{\"study_id\":\"$STUDY\",\"study_uid\":\"$STUDY\",\"series_uid\":\"$SERIES\"}"
+  sleep 1   # at most 100 requests per minute
+done < studies.txt
 ```
+
+- **Do not send a `report_id`.** With it, the findings of that report go into the prompt, and the model sees the solution.
+- For single images such as chest X-rays use `POST /api/v1/inference/queue` with `image_refs` (`study_id`, `series_id`, `instance_id`, `frame_index` 1, `stack_index` 0, an empty `wado_url`). It allows 10 requests per minute.
+- Run this at a quiet time: the jobs share the queue and the GPU with everyday work.
 
 ### 3. Export Results
 
 ```bash
-# Export inference results with gold standard reports
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/training/export?format=json&include_inference=true" \
-  > validation_results.json
+docker compose exec -T db psql -U app app -c "\copy (SELECT j.study_id, j.model_version, j.status, j.summary_text AS ai_text, r.findings_text, r.impression_text FROM inference_jobs j JOIN reports r ON r.study_id = j.study_id WHERE j.report_id IS NULL AND j.queued_at >= now() - interval '1 day') TO STDOUT WITH CSV HEADER" > validation_results.csv
 ```
+
+The file contains report texts, so treat it as patient data.
 
 ### 4. Compute NLP Metrics
 
@@ -92,14 +86,14 @@ pip install evaluate rouge-score bert-score
 Example evaluation script:
 
 ```python
-import json
+import csv
 import evaluate
 
-with open("validation_results.json") as f:
-    data = json.load(f)
+with open("validation_results.csv", newline="") as f:
+    cases = [row for row in csv.DictReader(f) if row["status"] == "finished"]
 
-references = [case["gold_impression"] for case in data["cases"]]
-predictions = [case["ai_impression"] for case in data["cases"]]
+references = [case["impression_text"] for case in cases]
+predictions = [case["ai_text"] for case in cases]
 
 # ROUGE scores (lexical overlap)
 rouge = evaluate.load("rouge")
@@ -175,7 +169,7 @@ Store validation results in the evidence package:
 
 ```bash
 # Add to evidence package
-cp validation_results.json compliance-evidence-$(date +%Y%m%d)/
+cp validation_results.csv compliance-evidence-$(date +%Y%m%d)/
 cp validation_report.pdf compliance-evidence-$(date +%Y%m%d)/
 ```
 
@@ -183,28 +177,15 @@ cp validation_report.pdf compliance-evidence-$(date +%Y%m%d)/
 
 ## Ongoing Monitoring
 
-After go-live, track these metrics continuously via the drift endpoint:
+The page `/monitoring` and `GET /api/v1/monitoring/drift` compare the last days with the ones before:
 
-```bash
-curl http://localhost:8000/api/v1/monitoring/drift
-```
+- `inference.failure_rate`: share of AI jobs that failed
+- `qa.pass_rate`, `qa.quality_score_avg`: result of the QA checks. They look at the form of a report, not at whether it is right
+- `inference.confidence_avg`: says nothing, because vLLM returns no confidence
 
-Response includes:
-- `qa_pass_rate`: % of reports passing QA (baseline from validation)
-- `ai_acceptance_rate`: % approved without edit (higher = radiologists trust the AI)
-- `inference_error_rate`: % of inference calls that failed
-- `avg_inference_latency_ms`: performance metric
+Thresholds are described under [Observability](../operations/observability.md#drift-monitoring). How often radiologists keep an AI text unchanged is not measured. It can be derived from `inference_jobs.summary_text` and the signed text.
 
-**Alert thresholds (recommended):**
-
-| Metric | Alert threshold |
-|---|---|
-| QA pass rate drop | > 5 pp below validation baseline |
-| AI acceptance rate drop | > 10 pp below validation baseline |
-| Inference error rate | > 5% |
-| Inference latency | > 2× validation baseline |
-
-If drift is detected, re-run the validation process and review audit logs for the affected period.
+Repeat the validation at fixed intervals and after every change of model or prompt.
 
 ---
 

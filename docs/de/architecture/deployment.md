@@ -2,38 +2,31 @@
 
 ## Lokal (Docker Compose)
 
-Empfohlene Services:
+`docker-compose.yml` liefert:
 
-- Orthanc (DICOM + DICOMweb)
-- FastAPI Orchestrator
-- GPU Worker (Ollama/vLLM)
-- PostgreSQL
-- Redis
-- NGINX Reverse Proxy
-
-## Ist-Stand im Repo
-
-Docker Compose liefert aktuell:
-
-- Frontend (Vite)
-- Backend (FastAPI Orchestrator)
-- Worker (RQ Inference)
+- Frontend (Vite Entwicklungsserver)
+- Backend (FastAPI Orchestrator); `migrate` aktualisiert vorher das Datenbankschema
+- `worker` (KI-Jobs) und `worker-segmentation`
+- Segmenter (3D-Modelle, Schichten fuer die KI)
 - Redis (Queue + WS Events)
 - Orthanc (DICOM + DICOMweb, Basic Auth)
 - Orthanc Seeder (Sample-DICOM Import)
 - PostgreSQL
+- Jaeger (Traces)
 
-GPU Services sind als Overlay verfuegbar:
+GPU Services gibt es mit dem Overlay `docker/compose/gpu.yml` und dem Profil `gpu`:
 
-- vLLM MedGemma (Multimodal) via `docker/compose/gpu.yml`
-- MedASR (Speech) via `docker/compose/gpu.yml`
+- vLLM MedGemma (Multimodal)
+- MedASR (Speech)
 - AMD ROCm Overlay via `docker/compose/rocm.yml` (Image: `vllm-rocm`)
+
+Ohne GPU funktioniert das Diktat mit `docker/compose/whisper.yml`.
 
 Produktion: `docker/compose/prod.yml` (fertig gebaute Web-App hinter nginx mit HTTPS, Neustarts, keine Demo-Studien), siehe [Deployment-Leitfaden](../admin/deployment.md#produktion).
 
 ### Orthanc Hinweise
 
-- Default Login (lokal): `orthanc / orthanc`
+- Login mit `env.dev` (lokal): `orthanc / orthanc`
 - DICOMweb Root: `/dicom-web`
 - Seeder via `ORTHANC_SEED_ENABLED` und `ORTHANC_SEED_MODE` steuerbar; nicht Teil des Produktions-Setups.
 
@@ -43,10 +36,9 @@ Produktion: `docker/compose/prod.yml` (fertig gebaute Web-App hinter nginx mit H
 - Private Cloud / VPC
 - Hybrid (Viewer lokal, Inference intern)
 
-## Empfehlung 2026: vLLM GPU Worker (Multimodal)
+## vLLM GPU-Dienst (Multimodal)
 
-vLLM v1.x passt zur bestehenden Architektur als separater GPU Worker
-(OpenAI-kompatible API, Multimodal Support, PagedAttention).
+vLLM laeuft als separater GPU-Dienst (OpenAI-kompatible API, Multimodal Support).
 
 ### Hardware Richtwerte
 
@@ -54,27 +46,23 @@ vLLM v1.x passt zur bestehenden Architektur als separater GPU Worker
 - Optimal: 1x A100 40GB -> 8-12 parallel
 - Batch: 4x A100 -> 50+ parallel
 
-### Beispiel-Start (MedGemma)
+### Startbefehl (MedGemma)
+
+Wie in `docker-compose.yml`:
 
 ```bash
 vllm serve google/medgemma-1.5-4b-it \
-  --quantization gptq \
   --dtype bfloat16 \
-  --max-model-len 4096 \
-  --gpu-memory-utilization 0.85 \
+  --max-model-len 32768 \
+  --max-num-seqs 4 \
+  --gpu-memory-utilization 0.90 \
   --trust-remote-code \
-  --mm-vision-tower google/siglip-so400m-patch14-384 \
-  --mm-enable-flash-attn \
-  --enforce-eager \
   --served-model-name medgemma-radiology
 ```
 
-Hinweis: MedASR sollte als separater Service betrieben werden.
+MedASR laeuft als separater Dienst.
 
 ## Wichtige Konfigurationen
 
-- TLS fuer alle Endpunkte
-- DICOMweb URL im Viewer
-- API Base URL fuer UI
-- Audit Logging Ziel
-- Internetnutzung/Model-Updates gem. Betriebsstrategie
+- Secrets, Ports, HTTPS: [Deployment-Leitfaden](../admin/deployment.md)
+- Internetnutzung/Model-Updates: [Internetnutzung Strategie](../operations/internet-usage.md)

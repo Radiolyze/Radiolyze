@@ -6,7 +6,7 @@ How the QA rule engine works, how to manage rules via the database, and how to a
 
 ## Overview
 
-The QA engine runs automatically every time a report is saved. It checks findings and impression text. Results appear inline in the reporting UI before sign-off.
+The app runs the QA checks on findings and impression after every save and after an AI suggestion, and shows the result before sign-off. The backend runs them again on the saved text when the report is signed.
 
 Always checked, and not configurable: findings and impression are present (`fail`), findings have at least 50 characters (`warn`), and a "Rundherd" is a reminder of the Fleischner criteria (`warn`). The active rules in the `qa_rules` PostgreSQL table are checked in addition. They can make the result stricter, never milder.
 
@@ -27,7 +27,8 @@ class QARule(Base):
     is_active: bool   # Toggle without deleting
     severity: str     # "warn" or "fail"
     description: str  # Optional explanation
-    created_at: str
+    created_at: datetime
+    updated_at: datetime
 ```
 
 `severity`:
@@ -45,17 +46,38 @@ class QARule(Base):
 | `max_length` | Text must not exceed N characters | `max_length`, `target`, `message` |
 | `regex_match` | Text must match a regex pattern | `pattern`, `target`, `message` |
 | `field_present` | Field must not be empty | `target`, `message` |
-| `critical_finding` | Keyword triggers a critical finding alert named after the rule | `keyword` |
+| `critical_finding` | Keyword triggers a critical finding alert named after the rule. Not a QA check; only via SQL | `keyword` |
 
 **`target` values:**
-- `"findings"` — evaluates `findings_text`
+- `"findings"` — evaluates `findings_text` (default)
 - `"impression"` — evaluates `impression_text`
 
 ---
 
+## Managing Rules
+
+Admins use the API; there is no user interface yet. Changes are recorded in the audit log. Log in as shown under [Managing user accounts](../admin/deployment.md#managing-user-accounts):
+
+```bash
+API=http://localhost:8000/api/v1/qa-rules
+curl -b cookies.txt $API
+
+curl -b cookies.txt -H 'Content-Type: application/json' $API -d '{
+  "name": "Impression minimum length", "rule_type": "min_length", "severity": "warn",
+  "config": {"target": "impression", "min_length": 20, "message": "Impression is very short."}
+}'
+
+curl -b cookies.txt -X PATCH -H 'Content-Type: application/json' -d '{"is_active": false}' $API/<id>
+curl -b cookies.txt -X DELETE $API/<id>
+```
+
+In the API the configuration is called `config` when sending and `config_json` in answers. `critical_finding` cannot be created there.
+
 ## Managing Rules via SQL
 
-### List all active rules
+SQL works, too, but leaves no trace in the audit log.
+
+### List all rules
 
 ```sql
 SELECT id, name, rule_type, severity, is_active
@@ -66,16 +88,17 @@ ORDER BY created_at;
 ### Add a new rule
 
 ```sql
-INSERT INTO qa_rules (id, name, rule_type, config_json, is_active, severity, description, created_at)
+INSERT INTO qa_rules (id, name, rule_type, config_json, is_active, severity, description, created_at, updated_at)
 VALUES (
   gen_random_uuid()::text,
-  'Impression must be present',
-  'field_present',
-  '{"target": "impression", "message": "Impression field is empty. Add a clinical impression before approving."}',
+  'Spinal cord compression',
+  'critical_finding',
+  '{"keyword": "spinal cord compression"}',
   true,
-  'fail',
-  'Ensures impression is not left blank',
-  NOW()::text
+  'critical',
+  'Has to be acknowledged before signing',
+  NOW(),
+  NOW()
 );
 ```
 
@@ -219,13 +242,14 @@ _EVALUATORS = {
 }
 ```
 
-4. Rebuild the backend container:
+4. Add the type to `valid_types` in `backend/app/api/qa.py`
+5. Rebuild the backend container:
 
 ```bash
-docker compose build backend && docker compose restart backend
+docker compose up --build -d backend
 ```
 
-5. Insert a rule using the new type via SQL.
+6. Create a rule of the new type.
 
 No frontend changes are needed — the UI renders all rule results generically.
 
@@ -239,12 +263,9 @@ The overall QA score is:
 score = (passed_checks / total_checks) × 100
 ```
 
-Here only your own rules count. The built-in checks have a score of their own: 92, or 78 with a warning, or 60 with a failure. The lower of the two is shown.
+Here only your own rules count. The built-in checks have a score of their own: 92, or 78 with a warning, or 60 with a failure. The lower of the two is the result.
 
-The score appears in:
-- The QA panel in the report workspace (colour-coded: ≥90 green, 70–89 yellow, <70 red)
-- The analytics dashboard (average score over time)
-- The `qa_results` database table for audit purposes
+The score is in the answer of the QA check, in the table `qa_results` and as an average on the page `/monitoring`. The report workspace shows the checks, not the score.
 
 ---
 

@@ -1,6 +1,6 @@
 # Datenschutz & Privatsphäre (DSGVO / Art. 10)
 
-Diese Seite dokumentiert den Umgang von Radiolyze mit personenbezogenen Daten gemäß DSGVO und EU-KI-Verordnung Artikel 10 (Daten-Governance-Anforderungen für Hochrisiko-KI-Systeme).
+Diese Seite beschreibt, wie Radiolyze personenbezogene Daten verarbeitet, und enthält Vorlagen für die Dokumentation nach DSGVO und EU-KI-Verordnung Artikel 10 (Daten-Governance-Anforderungen für Hochrisiko-KI-Systeme). Sie ist keine rechtliche Bewertung; eine solche hat nicht stattgefunden.
 
 ---
 
@@ -15,7 +15,7 @@ Diese Seite dokumentiert den Umgang von Radiolyze mit personenbezogenen Daten ge
 | EU-KI-Verordnung Art. 10 | Daten-Governance für Trainings-, Validierungs- und Testdaten |
 
 !!! warning "Betreiber-Verantwortung"
-    Radiolyze ist ein Software-System. Die deployende Gesundheitsorganisation ist der **Verantwortliche** gemäß DSGVO. Dieses Dokument beschreibt die eingebauten Datenschutzkontrollen; der Betreiber muss die organisationsspezifischen Abschnitte (Rechtsgrundlage, DSB-Kontakt, Art.-30-Einträge) vor Inbetriebnahme vervollständigen.
+    Radiolyze ist ein Software-System. Die deployende Gesundheitsorganisation ist der **Verantwortliche** gemäß DSGVO. Dieses Dokument beschreibt die eingebauten Datenschutzkontrollen; der Betreiber muss die organisationsspezifischen Abschnitte (Rechtsgrundlage, DSB-Kontakt, Art.-30-Einträge) vor Inbetriebnahme vervollständigen. Derzeit ist das Projekt nur für Forschung und Lehre mit anonymisierten oder synthetischen Daten gedacht, siehe [Disclaimer](../legal/disclaimer.md).
 
 ---
 
@@ -24,11 +24,15 @@ Diese Seite dokumentiert den Umgang von Radiolyze mit personenbezogenen Daten ge
 | Datenkategorie | DSGVO-Klassifikation | Wo verarbeitet | Aufbewahrung |
 |---|---|---|---|
 | DICOM-Bilddaten (radiologische Aufnahmen) | Besondere Kategorie (Gesundheit) Art. 9 | Orthanc PACS | Gemäß klinischer Richtlinie |
-| Patientendemografie (Name, Geburtsdatum, Patienten-ID) | Personenbezogene + Gesundheitsdaten | Orthanc + Berichts-DB | Gemäß klinischer Richtlinie |
-| Radiologische Berichte (Befunde, Impression) | Besondere Kategorie (Gesundheit) Art. 9 | PostgreSQL | Gemäß klinischer Richtlinie |
-| Audit-Event-Metadaten | Personenbezogene Daten (actor_id) | PostgreSQL | ≥ Lebensdauer des KI-Systems (Art. 12) |
-| ASR-Audio-Eingaben | Potenziell personenbezogen | Nur RAM — nicht gespeichert | Nicht gespeichert |
-| Anwendungs-Logs | Pseudonymisiert (Kein-PHI-Richtlinie) | Docker-Logs | Gemäß Log-Aufbewahrungsrichtlinie |
+| Patientendemografie (Name, Geburtsdatum, Patienten-ID) | Personenbezogene + Gesundheitsdaten | Orthanc; die Patienten-ID auch in der Berichts-DB | Gemäß klinischer Richtlinie |
+| Radiologische Berichte, frühere Fassungen und KI-Texte | Besondere Kategorie (Gesundheit) Art. 9 | PostgreSQL | Gemäß klinischer Richtlinie |
+| Segmentierungen (Masken, 3D-Modelle, CT-Volumen) | Besondere Kategorie (Gesundheit) Art. 9 | Volume `seg-data` | Bis zur Löschung |
+| Job-Daten und Bilder für KI-Jobs | Besondere Kategorie (Gesundheit) Art. 9 | Redis | Vorübergehend: Bilder 5 min, Ergebnisse 1 h, fehlgeschlagene Jobs 7 Tage (Standard) |
+| Audit-Event-Metadaten | Personenbezogene Daten (actor_id, study_id, Auszüge aus KI-Texten) | PostgreSQL | Vom Betreiber festzulegen |
+| ASR-Audio-Eingaben | Potenziell personenbezogen | Im Speicher, größere Dateien während der Anfrage in einer temporären Datei | Nicht aufbewahrt |
+| Anwendungs-Logs, Traces von Anfragen | Können Benutzer-, Studien- und Patienten-IDs enthalten | Docker-Logs, Jaeger (im Speicher) | Gemäß Log-Aufbewahrungsrichtlinie |
+
+Von den dauerhaft gespeicherten Daten löscht Radiolyze nichts von selbst.
 
 ---
 
@@ -69,14 +73,14 @@ Diese Tabelle für Ihre Organisation ausfüllen:
 
 | Maßnahme | Implementierung |
 |---|---|
-| Verschlüsselung bei Übertragung | TLS 1.2+ für alle HTTP-Endpunkte (NGINX Reverse Proxy) |
+| Verschlüsselung bei Übertragung | TLS 1.2+ zum Browser mit `docker/compose/prod.yml`; nicht im Standard-Setup. Der Verkehr zwischen den Containern und DICOM (Port 4242) ist nicht verschlüsselt |
 | Verschlüsselung im Ruhezustand | Durch Host-OS / Speicherschicht (Betreiber-Verantwortung) |
-| Authentifizierung | JWT-basierte Sitzungsauth; Passwortstärke-Anforderungen |
-| Autorisierung | RBAC — Radiologe, QA, Admin-Rollen; Least-Privilege-Prinzip |
-| PHI-Ausschluss aus Logs | Keine Patientennamen, Geburtsdaten oder rohe Studiendaten in Logs |
-| Audit-Trail | Unveränderliches Audit-Event-Log in PostgreSQL mit Input-Hashes |
-| Netzwerksegmentierung | DB, Redis, Orthanc nicht über Docker-internem Netzwerk hinaus exponiert |
-| Rate Limiting | Upload- und Inferenz-Endpunkte rate-limitiert |
+| Authentifizierung | JWT-basierte Sitzungsauth (Standard 8 h); neue Passwörter brauchen mindestens 12 Zeichen |
+| Autorisierung | RBAC — Rollen Radiologe und Admin. Radiologen sehen alle Studien und Berichte; eine Einschränkung je Patient gibt es nicht |
+| PHI in Logs | Regel des Projekts: keine Patientennamen, Geburtsdaten oder Berichtstexte in Logs. Technisch nicht erzwungen; Anfrage-Pfade können Studien- und Patienten-IDs enthalten |
+| Audit-Trail | Audit-Events in PostgreSQL, durch eine Hash-Kette verbunden. Nachträgliche Änderungen sind erkennbar (`GET /api/v1/audit-log/verify`), nicht unmöglich |
+| Netzwerk | Veröffentlichte Ports hören auf `127.0.0.1`, bis man sie öffnet; `prod.yml` veröffentlicht DB und Redis nicht |
+| Rate Limiting | Grenzen für Logins, Uploads und Inferenz |
 
 ### Organisatorische Maßnahmen
 
@@ -95,19 +99,20 @@ Diese Tabelle für Ihre Organisation ausfüllen:
 
 ### Was Radiolyze NICHT speichert
 
-- Rohe Audio-Aufnahmen aus ASR-Diktat (Im-Speicher-Verarbeitung; nur Audio-Hash im Audit-Log)
-- Patienten-identifizierbare Daten in Anwendungs-Logs
-- Patientendaten außerhalb der konfigurierten Orthanc- und PostgreSQL-Volumes
+- Audio-Aufnahmen aus dem Diktat (nach der Transkription verworfen; nur ein Hash steht im Audit-Log)
 
 ### Was Radiolyze speichert
 
 - DICOM-Dateien in Orthanc (Standard-DICOM — enthält Patientendemografie in Tags)
-- Radiologische Berichte in PostgreSQL (enthält Befundtext; mit Patient über study_id verknüpft)
-- Audit-Events in PostgreSQL (actor_id + study_id + input_hash; kein roher Befundtext)
+- Radiologische Berichte in PostgreSQL (Befund, Beurteilung, Nachträge, frühere Fassungen; mit patient_id und study_id)
+- KI-Texte in PostgreSQL (Tabelle `inference_jobs`)
+- Audit-Events in PostgreSQL (actor_id, study_id, input_hash und die ersten 240 Zeichen von KI-Texten, die wiedergeben können, was im Befund steht)
+- Segmentierungen im Volume `seg-data`
+- Backups aus `scripts/backup.sh` (enthalten all das)
 
 ### Input-Hashing
 
-Audit-Events speichern SHA-256-Hashes von KI-Inputs anstatt der Rohdaten — Rückverfolgbarkeit ohne PHI-Duplikation.
+Audit-Events speichern SHA-256-Hashes von KI-Inputs anstatt der Rohdaten. Der Hash zeigt, ob zwei Eingaben gleich waren. Siehe `backend/app/utils/hashing.py`.
 
 ---
 
@@ -115,7 +120,18 @@ Audit-Events speichern SHA-256-Hashes von KI-Inputs anstatt der Rohdaten — Rü
 
 Für Forschungsnutzung, Trainingsdaten-Vorbereitung oder Export an Dritte müssen DICOM-Dateien vor Verlassen der klinischen Umgebung anonymisiert werden.
 
-Empfohlene Werkzeuge:
+### Eingebaut: der Trainings-Export
+
+`POST /api/v1/training/export` (Admins, Seite „Training-Export“) de-identifiziert, sofern `anonymize` nicht `false` ist:
+
+- Studien-, Serien- und Instanz-IDs werden durch Token mit geheimem Schlüssel ersetzt (HMAC-SHA-256). Ohne `PSEUDONYM_KEY` bekommt jeder Export einen Zufallsschlüssel, den niemand behält; seine Token lassen sich weder den IDs noch einem anderen Export zuordnen. Mit `PSEUDONYM_KEY` bleiben die Token gleich, und wer den Schlüssel hat, kann sie zuordnen: Die Daten sind dann pseudonymisiert, nicht anonym.
+- Freitext-Notizen werden weggelassen. Labels werden so exportiert, wie sie eingegeben wurden.
+- **Die Pixel bleiben unverändert.** Ins Bild eingebrannte Namen sind weiterhin darin.
+- Alle Bilder eines Patienten sind entweder Trainings- oder Validierungsdaten, nie beides.
+
+Datensätze früherer Versionen nutzten eine öffentliche Formel und sind als identifizierbar zu behandeln.
+
+DICOM-Dateien selbst de-identifiziert Radiolyze nicht. Empfohlene Werkzeuge:
 
 | Werkzeug | Anwendungsfall |
 |---|---|
@@ -129,10 +145,11 @@ Empfohlene Werkzeuge:
 
 | Recht | Mechanismus in Radiolyze |
 |---|---|
-| Auskunft | Radiologische Berichte via Standard-HIS/RIS; Audit-Logs via Admin-API |
-| Berichtigung | Berichtskorrektur via Bearbeitungs-Workflow |
-| Löschung | DICOM aus Orthanc löschen + Bericht aus DB löschen + Audit-Events bereinigen — erfordert Admin-Verfahren |
+| Auskunft | Berichts-Export (SR, PDF via API); DICOM-Export aus Orthanc; Audit-Events einer Studie via `GET /api/v1/audit-log?study_id=…` |
+| Berichtigung | Entwürfe lassen sich bearbeiten. Ein unterschriebener Bericht wird durch einen Nachtrag korrigiert |
+| Löschung | Keine Funktion in der App. Von Hand: Studie und abgelegtes SR in Orthanc, Zeilen in der Datenbank, Segmentierungen, Backups. Wer Audit-Events löscht, unterbricht die Hash-Kette, und die Prüfung meldet eine Lücke |
 | Portabilität | DICOM-Export aus Orthanc; Berichts-Export via API |
+| Einschränkung der Verarbeitung | Keine Funktion in der App |
 
 !!! danger "Löschungsverfahren"
     Das Löschen von Patientendaten für Löschungsanträge muss mit der Rechts- und Klinikdokumentation-Abteilung koordiniert werden. Es können widersprechende Pflichten bestehen (Krankenakten-Aufbewahrungsgesetze).

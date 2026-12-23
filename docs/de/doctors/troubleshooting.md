@@ -10,9 +10,9 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 **Problem:** Eine Studie fehlt in der Arbeitsliste, oder ein Klick darauf bewirkt nichts.
 
 **Schritte:**
-1. 30–60 Sekunden warten und die Seite neu laden (`F5`). Studien benötigen nach dem Eintreffen im System manchmal einen Moment zur Indizierung.
+1. Die Arbeitsliste zeigt die neuesten 25 Studien. **Ältere laden** darunter klicken, oder die Seite neu laden (`F5`), wenn die Studie gerade erst gesendet wurde. Beim Neuladen geht ungespeicherter Text verloren.
 2. Beim Technologen nachfragen, ob die Studie an das korrekte PACS (Orthanc) gesendet wurde.
-3. Den Administrator bitten, im Orthanc Web-UI (`http://<Server>:8042`) zu prüfen, ob die Studie angekommen ist.
+3. Den Administrator bitten, im Orthanc Web-UI zu prüfen, ob die Studie angekommen ist.
 
 **Wenn Bilder laden, aber leer oder verzerrt erscheinen:**
 - Anderen Browser versuchen (Chrome oder Firefox funktionieren am besten).
@@ -22,13 +22,16 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 
 ## Sprachdiktat (ASR) funktioniert nicht
 
-**Problem:** Klick auf das Mikrofon bewirkt nichts, oder die Transkription bleibt leer.
+**Problem:** Klick auf das Mikrofon bewirkt nichts, oder nach dem Stoppen der Aufnahme erscheint kein Text. Eine Fehlermeldung zeigt die App dabei nicht.
+
+Während Sie sprechen, erscheint nie Text. Die Aufnahme wird erst nach dem Stoppen transkribiert.
 
 **Der Reihe nach prüfen:**
 1. **Browser-Mikrofon-Berechtigung** — Mikrofon-Symbol in der Browser-Adressleiste suchen; klicken und Zugriff erlauben.
 2. **Richtiges Mikrofon ausgewählt** — in den OS-Soundeinstellungen prüfen, ob das Diktiermikrofon als Standard-Eingang gesetzt ist.
-3. **ASR-Dienst läuft** — Administrator fragen, ob der ASR-Dienst (MedASR oder Whisper) aktiv ist.
-4. **Netzwerk/Proxy-Problem** — wenn das Krankenhausnetzwerk einen Proxy verwendet, können WebSocket-Verbindungen für Echtzeit-ASR blockiert sein.
+3. **ASR-Dienst läuft** — Administrator fragen, ob der ASR-Dienst (MedASR oder Whisper) aktiv ist. Ohne ihn erscheint kein Text.
+4. **Größe** — Aufnahmen über 25 MB werden abgelehnt. In Abschnitten diktieren.
+5. **Sprache** — die gesprochene Sprache unter Einstellungen → **Audio & Diktat** einstellen.
 
 **Schlechte Transkriptionsqualität:**
 - In normalem Tempo sprechen — zu schnell oder zu langsam reduziert die Genauigkeit.
@@ -38,19 +41,22 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 
 ---
 
-## KI generiert keine Impression
+## KI generiert keine Beurteilung
 
 **Problem:** Klick auf „Generieren" liefert keine Ausgabe oder eine Fehlermeldung.
 
 | Meldung | Wahrscheinliche Ursache |
 |---|---|
-| „KI-Dienst nicht verfügbar" | Kein GPU-Overlay konfiguriert oder vLLM-Dienst ausgefallen |
-| „Timeout" | KI-Verarbeitung dauerte zu lang (große Studie oder überlastete GPU) |
-| „Demo-Text, kein KI-Ergebnis" | CPU-only-Modus — KI ist deaktiviert, der Text ist erfunden. Nicht in einen Befund übernehmen |
-| Keine Meldung, Ladekreis dreht sich weiter | Netzwerkverbindung prüfen; Seite neu laden |
+| Keine, die Schaltfläche ist ausgegraut | Der Befund ist leer, ein KI-Job läuft, oder der Bericht ist freigegeben |
+| „KI-Generierung fehlgeschlagen“ | Der KI-Dienst ist nicht erreichbar, brauchte zu lange oder konnte die Bilder nicht laden |
+| „Frame-Analyse fehlgeschlagen“ | Das Bild ist kein Röntgen-Thorax (CR/DX), oder der KI-Dienst ist nicht erreichbar |
+| „Zu viele Anfragen. …“ | Mehr als 10 KI-Jobs in einer Minute |
+| „Ihr Text wurde nicht ersetzt. …“ | Im Feld stand schon Text. Der Vorschlag steht im Bereich **KI-Analyse** |
+| „Demo-Text, kein KI-Ergebnis" | CPU-only-Modus — KI ist deaktiviert, der Text ist erfunden. Er wird auch in leere Felder eingefügt: dort löschen |
+| Keine Meldung, Ladekreis dreht sich weiter | Der Job wartet oder läuft. Text speichern, und wenn es zu lange dauert, die Seite neu laden |
 
 **Was tun:**
-- Im CPU-Modus oder ohne KI: Impression manuell schreiben.
+- Im CPU-Modus oder ohne KI: Beurteilung manuell schreiben.
 - Administrator informieren, wenn KI vorher funktioniert hat und gestoppt ist.
 - Befundung fortsetzen — KI-Unterstützung ist optional; manuelle Befundung ist immer möglich.
 
@@ -60,26 +66,31 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 
 **Problem:** Bilder erscheinen schwarz, verzerrt oder lassen sich nicht scrollen.
 
-1. **Zuerst auf das Viewer-Panel klicken** — der Viewer benötigt Fokus, bevor Tastenkürzel und Scrollen funktionieren.
+1. **Zuerst auf das Viewer-Panel klicken** — Tastenkürzel wirken nicht, solange der Cursor in einem Textfeld steht.
 2. **Ansicht zurücksetzen** — `R` drücken.
-3. **Fensterungs-Preset wechseln** — Preset klicken (Lunge, Knochen, Weichteile), wenn das Bild zu dunkel/hell ist.
+3. **Fensterungs-Preset wechseln** — Preset in der Toolbar wählen, wenn das Bild zu dunkel/hell ist. Die Presets sind für CT gemacht.
 4. **Studie neu laden** — andere Studie anklicken, dann zur ursprünglichen zurückkehren.
 5. **Browser-Hard-Refresh** — `Ctrl + Shift + R` (Chrome/Firefox) zum Cache-Leeren.
 
 **MPR- oder 3D-Ansicht nicht verfügbar:**
-- MPR und VRT benötigen CT- oder MR-Studien mit volumetrischen Daten. Sie sind nicht für CXR oder unvollständige CT-Serien verfügbar.
-- Administrator fragen, ob der Rekonstruktionsdienst läuft.
+- Die Schaltflächen **MPR** und **3D** erscheinen nur bei CT-, MR- und PET-Serien mit mindestens 10 Bildern.
+- **3D Modell** gibt es nur für CT, mit mindestens 30 Bildern.
 
 ---
 
 ## Bericht wird nicht gespeichert
 
-**Problem:** Nach „Freigeben" erscheint keine Bestätigung oder eine Fehlermeldung.
+**Problem:** „Freigeben & Abschließen“ ist ausgegraut, oder es erscheint eine Fehlermeldung.
 
-1. **Netzwerkverbindung prüfen** — das Backend muss erreichbar sein.
-2. **Auf Validierungsfehler prüfen** — das Findings- oder Impression-Feld ist möglicherweise leer; das System erfordert mindestens minimalen Inhalt.
-3. **Zuerst als Entwurf speichern** — `Ctrl + S` drücken, um zu testen, ob das Entwurf-Speichern funktioniert.
-4. **Neu laden und nochmal versuchen** — wenn die Sitzung abgelaufen ist, Seite neu laden; der Entwurf ist möglicherweise im Browser erhalten.
+1. **Befund und Beurteilung** — beide brauchen Text.
+2. **QA-Prüfungen** — eine fehlgeschlagene Prüfung verhindert die Freigabe, eine Warnung nicht.
+3. **Kritische Befunde** — das rote Banner listet sie auf. Jeder muss bestätigt werden. Benachrichtigt wird dadurch niemand; informieren Sie die zuweisende Praxis oder Station selbst.
+4. **„Der Bericht wurde inzwischen an anderer Stelle geändert“** — jemand anderes hat den Bericht gespeichert. Fassungen vergleichen und **Meinen Text behalten** oder **Gespeicherten Text übernehmen** wählen.
+5. **„Der Bericht ist bereits freigegeben“** — Korrekturen sind nur als Nachtrag möglich.
+6. **Netzwerk** — mit `Ctrl + S` testen, ob das Speichern funktioniert.
+
+!!! warning "Ungespeicherter Text steht nur in diesem Browser-Tab"
+    Er geht verloren, wenn Sie die Seite neu laden oder schließen oder die Sitzung endet (standardmäßig nach 8 Stunden). **Ungespeicherte Änderungen** über dem Befund weist darauf hin.
 
 ---
 
@@ -87,7 +98,7 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 
 **Problem:** Studien brauchen lange zum Laden, oder der Viewer scrollt langsam.
 
-- **Bild-Prefetch:** Das System lädt Serien automatisch vor, aber große CT/MR-Studien benötigen 30–60 Sekunden für vollständiges Laden. Teilweises Laden ist normal — Bilder erscheinen progressiv.
+- **Große Serien:** Bilder werden beim Scrollen geladen, mit einigen davor und danach im Voraus. MPR und 3D brauchen erst die ganze Serie.
 - **Browser-Hardware-Beschleunigung:** GPU-Beschleunigung im Browser aktivieren (Chrome: Einstellungen → System → Hardware-Beschleunigung verwenden).
 - **Mehrere Tabs:** Nicht benötigte Browser-Tabs schließen, um Arbeitsspeicher freizugeben.
 - **Große 3D-Rekonstruktionen:** VRT-Volumes sind GPU-intensiv. Wenn der 3D-Viewer langsam ist, auf MPR-Ansicht wechseln.
@@ -96,11 +107,11 @@ Für Infrastrukturprobleme wenden Sie sich an Ihren IT-Administrator.
 
 ## Voruntersuchungen erscheinen nicht
 
-**Problem:** Das Prior-Studies-Panel ist leer, obwohl frühere Studien bekannt sind.
+**Problem:** Der Bereich „Voruntersuchungen“ ist leer, obwohl frühere Studien bekannt sind.
 
-- Voruntersuchungen werden anhand der Patienten-ID aus dem PACS abgeglichen. Wenn die Patienten-ID sich zwischen Studien unterscheidet (z.B. durch Namensänderung oder ID-Korrektur), schlägt das automatische Matching fehl.
+- Voruntersuchungen werden anhand der Patienten-ID aus dem PACS abgeglichen. Berücksichtigt werden nur die neuesten 12 Studien eines Patienten. Wenn die Patienten-ID sich zwischen Studien unterscheidet (z.B. durch Namensänderung oder ID-Korrektur), schlägt das automatische Matching fehl.
 - Administrator bitten zu prüfen, ob Voruntersuchungen in derselben Orthanc-Instanz gespeichert sind.
-- Sie können jede Studie aus der Arbeitsliste manuell in einem zweiten Browser-Tab für manuellen Vergleich öffnen.
+- Sie können Radiolyze in einem zweiten Browser-Tab öffnen und dort die andere Studie auswählen.
 
 ---
 

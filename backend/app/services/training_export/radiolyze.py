@@ -6,9 +6,8 @@ import json
 import zipfile
 from typing import Any
 
-from ...anonymize import anonymize_metadata
+from ...anonymize import Pseudonyms
 from ...models import Annotation
-from ._common import DATA_CAPTURE_NOTE
 from .images import frame_ids, frame_key, group_by_image, wado_rs_path
 
 LORA_CONFIG = {
@@ -24,7 +23,7 @@ PROMPT = (
     "Describe the findings in this medical image. Identify any abnormalities and their locations."
 )
 
-_README = """# Radiolyze Fine-Tuning Dataset
+README = """# Radiolyze Fine-Tuning Dataset
 
 ## Format
 Each sample contains:
@@ -66,13 +65,15 @@ Use the WADO-RS URLs to fetch rendered PNG images before training.
 """
 
 
-def build_dataset(annotations: list[Annotation], anonymize: bool = False) -> list[dict[str, Any]]:
+def build_dataset(
+    annotations: list[Annotation], pseudonyms: Pseudonyms | None = None
+) -> list[dict[str, Any]]:
     """Build Radiolyze multimodal fine-tuning format."""
     samples = []
 
     for anns in group_by_image(annotations).values():
         first_ann = anns[0]
-        study_id, series_id, instance_id, frame_index = frame_ids(first_ann, anonymize=anonymize)
+        study_id, series_id, instance_id, frame_index = frame_ids(first_ann, pseudonyms=pseudonyms)
         key = frame_key(study_id, series_id, instance_id, frame_index)
 
         # Build findings description from annotations
@@ -116,7 +117,7 @@ def build_dataset(annotations: list[Annotation], anonymize: bool = False) -> lis
             "instance_id": instance_id,
             "frame_index": frame_index,
         }
-        metadata.update(anonymize_metadata(dicom_metadata) if anonymize else dicom_metadata)
+        metadata.update(pseudonyms.metadata(dicom_metadata) if pseudonyms else dicom_metadata)
 
         samples.append(
             {
@@ -137,15 +138,11 @@ def write_dataset(
     zf: zipfile.ZipFile,
     train_annotations: list[Annotation],
     val_annotations: list[Annotation],
-    anonymize: bool,
+    pseudonyms: Pseudonyms | None,
 ) -> None:
-    train_data = build_dataset(train_annotations, anonymize)
-    val_data = build_dataset(val_annotations, anonymize)
+    train_data = build_dataset(train_annotations, pseudonyms)
+    val_data = build_dataset(val_annotations, pseudonyms)
 
     zf.writestr("train.json", json.dumps(train_data, indent=2))
     zf.writestr("val.json", json.dumps(val_data, indent=2))
     zf.writestr("lora_config.json", json.dumps(LORA_CONFIG, indent=2))
-
-
-def readme(include_images: bool) -> str:
-    return (_README + DATA_CAPTURE_NOTE) if include_images else _README

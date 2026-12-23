@@ -8,29 +8,28 @@
 - Laufzeit-Inferenz: `backend/app/inference_clients/`, `backend/app/api/inference.py` (Routen) mit `backend/app/services/inference_queue/` (Enqueuing, Job-Payloads, Status), `backend/app/tasks.py`
 - Bildquellen und Auswahl: `src/hooks/useDicomSeriesInstances.ts`, `src/hooks/reporting/inferenceHelpers.ts`, `src/hooks/useReport.ts`
 - Deployment: `docker-compose.yml`
-- Viewer und Vergleich: `docs/components/viewer.md`, `src/components/Viewer/*`, `src/hooks/usePriorStudies.ts`
+- Viewer und Vergleich: [Viewer Komponenten](../components/viewer.md), `src/components/Viewer/*`, `src/hooks/usePriorStudies.ts`
 - Annotationen/Datenerhebung: `backend/app/api/annotations.py`, `backend/app/api/training.py` (Routen) mit `backend/app/services/training_export/` (Datensatzformate, ZIP, Frame-Abruf), `src/types/annotations.ts`
-- Audit/Compliance: `docs/compliance/audit-logging.md`, `backend/app/audit.py`
+- Audit/Compliance: [Audit Logging](../compliance/audit-logging.md), `backend/app/audit.py`
 
 ## Kurzfazit
-Das Projekt nutzt MedGemma 1.5 heute primaer fuer multimodale Bild-Text-Inferenz
-(Impression/Summary) auf Basis von 2D gerenderten DICOM-Frames. Es gibt bereits
-eine Infrastruktur fuer Current/Prior-Bilder und Evidence-Indices. Die UI kann
-3D-Volumen anzeigen (MPR/VRT), aber die Inferenz verarbeitet aktuell nur eine
-Auswahl einzelner Frames. WSI/Pathologie, echte volumetrische Inputs,
-strukturierte longitudinale Messungen und EHR-Dokumente sind nicht angebunden.
-Die Datenerhebung ist solide fuer 2D-Annotationen und Audit-Trails, aber
-unvollstaendig fuer 3D- und Longitudinal-Analysen.
+Die App nutzt MedGemma 1.5 fuer multimodale Bild-Text-Inferenz (Beurteilung, Lesen
+der Bilder) auf gerenderten Frames der aktuellen und einer frueheren Serie sowie fuer
+Rahmen um Befunde auf Roentgen-Thorax-Aufnahmen. Das Backend kann ausserdem ein
+CT/MR-Volumen analysieren und zwei Serien vergleichen, beide auf dem Server gerendert;
+**diese beiden gibt es nur ueber die API, die App hat dafuer noch keine Buttons**. Das
+Volumen wird als Folge von Schichten uebergeben, nicht als echte 3D-Daten.
+WSI/Pathologie und EHR-Dokumente sind nicht angebunden.
 
 ## Abgleich: MedGemma-1.5-Faehigkeiten vs. Implementierung
 
 | Faehigkeit | Status | Umsetzung im Projekt | Hinweise |
 | --- | --- | --- | --- |
 | Multimodal (Text + Bilder) | genutzt | vLLM Chat-Completion mit `image_url` Content; Prompts fuer Summary/Impression | `backend/app/inference_clients/` |
-| Multi-Frame/Serien-Input | teilweise | Auswahl von Frames pro Serie (Sampling/Limit) | `src/hooks/reporting/inferenceHelpers.ts` |
-| Longitudinal (Current + Prior) | teilweise | Prior-Studien + `role=current|prior` in ImageRefs; Vergleichsviewer | `src/hooks/usePriorStudies.ts`, `src/pages/ReportWorkspace.tsx` |
-| 3D Volumenanalyse | teilweise (UI only) | MPR/VRT Viewer vorhanden, aber Inferenz nutzt 2D Frames | `docs/components/viewer.md`, `src/hooks/useDicomSeriesInstances.ts` |
-| Anatomische Lokalisierung/Detektion | teilweise (Datensammlung) | 2D Bounding-Boxes + Labels erfasst; nicht im Inferenz-Output genutzt | `backend/app/api/annotations.py`, `backend/app/api/training.py`, `backend/app/services/training_export/` |
+| Multi-Frame/Serien-Input | genutzt | Das Frontend waehlt Frames gleichmaessig aus der Serie | `src/hooks/reporting/inferenceHelpers.ts` |
+| Longitudinal (Current + Prior) | genutzt / nur API | Fruehere Frames mit Rolle und Zeitabstand in der Beurteilung; strukturierter Vergleich ueber `/api/v1/inference/comparison` | `backend/app/inference_clients/comparison.py:generate_comparison_text` |
+| 3D Volumenanalyse | nur API | Segmenter `/preprocess/medgemma` rendert DICOM CT/MR zu ≤85 gefensterten 896×896-Schichten | `services/segmenter/app/medgemma_preprocess.py`, `backend/app/inference_clients/volume.py:generate_volume_inference_summary` |
+| Anatomische Lokalisierung/Detektion | genutzt (Roentgen-Thorax) | Endpunkt fuer CR/DX mit den Modi `cxr_finding` und `cxr_anatomy` (die App nutzt den ersten); jeder Rahmen hat eine `category` (`pathological`/`anatomical`/`other`), nach der der Viewer ihn faerbt | `backend/app/inference_clients/localize.py:generate_localize_findings`, `backend/app/services/inference_queue/localize.py` |
 | Evidence/Provenienz | genutzt | Evidence-Indices werden aus Modellantwort extrahiert und im UI referenziert | `backend/app/inference_clients/`, `src/components/RightPanel/ImpressionPanel.tsx` |
 | WSI/Pathologie | nicht | Keine WSI-Pipeline, keine Tile-Verarbeitung | - |
 | Klinische Dokumente/EHR | nicht | Keine EHR-Importe; nur Report-Text im System | - |
@@ -38,116 +37,56 @@ unvollstaendig fuer 3D- und Longitudinal-Analysen.
 
 ## Ergaenzung: 3D-Daten und MedGemma-Inputformat
 
-### Chat/Multimodal Format (Ist im Projekt)
+### Chat/Multimodal Format
 - vLLM nutzt ein OpenAI-kompatibles Chat-Format mit multimodalem `content`.
 - Das Projekt sendet `image_url` Eintraege (WADO-RS URLs oder base64 Data-URLs).
 - Keine direkte Uebergabe von DICOM/NIfTI; alles laeuft ueber gerenderte 2D-Bilder.
 - Referenzen: `backend/app/image_encoder.py` (`_build_multimodal_content`, `_encode_image_path`).
 
-### 3D-Volumen (CT/MR) - MedGemma 1.5
-- Native 3D-Unterstuetzung setzt Preprocessing auf Slice-Sequenzen voraus.
-- Typische Schritte: Laden (DICOM/NIfTI) -> Normalisieren/Resampling -> Slices -> 896x896 -> Liste von Bildern.
-- Anzahl Slices durch Kontextbudget limitiert; Auswahlstrategie ist entscheidend.
+### Zwei Pipelines
+1. **2D-Frames** (`/api/v1/inference/queue`): WADO-RS-Frames, die das Frontend auswaehlt
+   (standardmaessig 16 aktuelle / 8 fruehere). vLLM ruft sie bei Orthanc ab. Der Prompt
+   nennt zu jedem Bild Rolle, Studiendatum, Serie, Modalitaet, Frame, Schichtdicke und
+   Pixelabstand.
+2. **Volumen** (`/api/v1/inference/volume`, `/comparison`): Der Segmenter laedt die
+   DICOM-Serie, fenstert je nach Modalitaet, skaliert auf 896×896 und liefert die Schichten
+   (standardmaessig 64, hoechstens 85) als eingebettete `data:image/png;base64`-Bilder. Der
+   Prompt nennt ihre Reihenfolge.
 
-### Ist-Stand im Projekt (Konsequenzen)
-- Die Pipeline entspricht dem Slice-Ansatz (WADO-RS Render Frames), aber:
-  - Slice-Auswahl wird stark reduziert (Sampling/Frame-Limits).
-  - Preprocessing-Details (Window/Level, HU-Skalierung, Resampling) werden nicht persistiert.
-  - vLLM Kontextlimit ist aktuell auf `--max-model-len 4096` gesetzt; `VLLM_MAX_TOKENS` default 512.
-- Referenzen: `docker-compose.yml`, `src/hooks/reporting/inferenceHelpers.ts`.
+- vLLM laeuft mit `--max-model-len 32768` (85 Schichten sind etwa 21.760 Vision-Token,
+  dazu Prompt und Ausgabe) und `VLLM_MAX_TOKENS=4096`.
+- `VLLM_GUIDED_JSON=true` verlangt von vLLM JSON und schickt das Schema mit. Das Backend
+  prueft die Antwort dagegen. Eine Antwort, die nicht passt, wird trotzdem verwendet, ausser
+  `VLLM_SCHEMA_STRICT=true` laesst den Job fehlschlagen.
+- Referenzen: `docker-compose.yml`, `backend/app/vllm_client.py`, `backend/app/schema_validator.py`.
 
-### Im Datenerhebungs-Setup fehlen 3D-Parameter
-- SliceThickness, PixelSpacing, ImageOrientation, SpacingBetweenSlices.
-- Slice-Reihenfolge und Auswahlstrategie (z.B. uniform sampling vs. key slices).
-- Rendering-Parameter (Window/Level Preset, VOI).
+### Fenster-Presets (Volumen-Preprocessor)
+| Modalitaet | Preset | Center / Width | Hinweise |
+| --- | --- | --- | --- |
+| CT (auto) | `mediastinum` | 40 / 400 HU | Woerter in der Serienbeschreibung waehlen ein anderes: `lung`, `thorax`, `chest`; `bone`; `abd`, `liver`, `pelvis` |
+| CT (Lunge) | `lung` | -600 / 1500 HU | |
+| CT (Knochen) | `bone` | 300 / 1500 HU | |
+| CT (Abdomen) | `abdomen` | 40 / 400 HU | |
+| MR | `mr` | 1./99. Perzentil | Robuste Skalierung pro Schicht, kein festes Center/Width |
 
-## Datenerhebung heute (ohne Fine-Tuning)
+## Datenerhebung (ohne Fine-Tuning)
 
-### Was bereits erfasst wird
-- DICOM-Frame-Referenzen: Study/Series/Instance/Frame, WADO-URL, optional StudyDate/Modality/Role.
-- Reports: Findings/Impression, QA-Status, QA-Warnungen.
-- Inferenz-Metadaten: Model-Version, Input-Hash, Output-Summary, Evidence-Indices.
+### Was erfasst wird
+- DICOM-Frame-Referenzen: Study/Series/Instance/Frame, WADO-URL, Studiendatum, Modality, Rolle, Zeitabstand, Pixelabstand, Schichtdicke, Orientierung und Position.
+- Reports: Findings/Impression, QA-Status, QA-Warnungen; welche Voruntersuchung daneben offen war (`report_comparisons`).
+- Inferenz-Metadaten: Modellname, Input-Hash, die ersten 240 Zeichen der Ausgabe, Evidence-Indices, Prompt-Version und Fingerprint, Schema-Version; bei Volumen Fenster, Strategie und Anzahl der Schichten.
 - Annotationen: 2D-Geometrie (Bounding Box/Handles), Labels, Kategorie, Schweregrad, Laterality, Region.
 - Audit-Events: Ereignis-Typ, Actor, Zeitstempel, Metadaten, Quelle.
 
 ### Wo gespeichert/exportiert
 - DB Tabellen: `reports`, `inference_jobs`, `annotations`, `audit_events`.
-- Export: COCO/HuggingFace/MedGemma JSON (ohne Bilder; Images ueber WADO-RS nachziehbar).
+- Export der Annotationen: COCO-, HuggingFace- oder Radiolyze-Format, auf Wunsch mit Bildern.
 
-## Luecken in der Datenerhebung (aus Sicht der MedGemma-1.5-Faehigkeiten)
-1. Volumetrischer Kontext fehlt in der Inferenz:
-   - Es werden nur gerenderte 2D-Frames gesendet, keine Volumenstruktur (Slice-Spacing, Orientation, Pixel-Spacing).
-   - Frame-Sampling reduziert 3D-Kontext weiter.
-2. Longitudinaler Kontext ist minimal:
-   - Role=current/prior vorhanden, aber kein Zeitabstand, keine registrierte Zuordnung, keine quantitativen Verlaufsdaten.
-3. Lokalisierung ist nicht mit Inferenz verbunden:
-   - Annotationen existieren, aber Inferenz liefert keine Bounding-Boxes/Segmentierungen fuer UI-Evidence.
-4. Pathologie/WSI und andere Modalitaeten:
-   - Kein Tile/WSI-Handling, keine Dermatologie/Ophthalmologie Inputs.
-5. Text- und Struktur-Labels:
-   - Findings/Impression sind Freitext; keine normalisierten Ontologien (RadLex, SNOMED).
-   - ASR-Transkripte werden nicht serverseitig persistiert (Audit nur Hash/Laenge).
-
-## Empfohlene Datenerhebung (ohne Fine-Tuning)
-
-### 1) Volumen- und Serien-Metadaten
-- `ImageRef` um SliceThickness, PixelSpacing, ImageOrientation, SeriesInstanceUID erweitern.
-- Reihenfolge/Spacing pro Serie speichern (damit Volumen rekonstruiert werden kann).
-- Im Inferenz-Job die tatsaechlich gesendeten Frames (IDs + Reihenfolge) persistieren.
-
-### 2) Longitudinaler Kontext
-- `time_delta_days` zwischen current/prior persistieren.
-- Genutzte Prior-Serie speichern (Serien-ID + Datum + Modality).
-- Optional: manuelle Vergleichsnotiz oder simple Messwerte (z.B. Laesionsgroesse).
-
-### 3) Evidence und Lokalisierung
-- Evidence optional auf Bounding-Boxes/Segmentierungen erweitern (auch wenn nur menschlich annotiert).
-- Evidence mit Annotationen verknuepfen (gleiche Frame-ID + ROI).
-
-### 4) Text-Labels und Struktur
-- Strukturierte Labels erfassen (z.B. "no finding" vs. "finding", Organ/Region, Laterality).
-- Prompt-Versionen und System-Prompt-Hash bei Inferenz speichern (Evaluation).
-
-### 5) Bilddaten fuer Re-Use
-- Optional einen "Data Capture" Modus:
-  - renderte PNGs speichern (kompakt) oder WADO-RS Endpunkte referenzieren.
-  - Datenkatalog (Study/Series/Frame) fuer spaetere Evaluation.
-
-## Priorisierte naechste Schritte (Datensammlung)
-1. ImageRef- und Serien-Metadaten erweitern (volumetrischer Kontext).
-2. Longitudinale Metadaten (time delta + prior mapping) persistieren.
-3. Evidence-Indices versionieren und mit Annotationen verknuepfen.
-4. Exportstatistiken erweitern (pro Modality, pro Series, pro Label).
-5. Optional: Data Capture Modus fuer gespeicherte Renderings.
-
-## Erweiterter Plan: Umfassende Nutzung der MedGemma-1.5-Faehigkeiten
-
-### P0: 3D-Readiness in der Inferenzpipeline
-- Volumen-Slices mit konsistenter Reihenfolge und Spacing erfassen.
-- Sampling-Strategien pro Modality (CT/MR) definieren und dokumentieren.
-- Rendering-Parameter (VOI/WL Preset) persistieren.
-- vLLM Kontextbudget pruefen und ggf. anpassen (max-model-len, max_tokens).
-
-### P1: Longitudinaler Kontext als First-Class Input
-- Explizite current/prior Paare mit Zeitabstand in der Inferenz-Queue speichern.
-- Optional: einfache Vergleichsmetriken (z.B. Laesion groesse, ROI-Messung).
-- Vergleichs-Prompts standardisieren (Change/Trend-Formulierungen).
-
-### P1: Strukturierte Outputs und Validierung
-- JSON-Outputs mit Schema-Validierung erzwingen (Summary/Impression/Findings).
-- Evidence-Indices verpflichtend machen (wenn Bilder genutzt werden).
-- Prompt-Version und Prompt-Fingerprint in Audit/Inferenz speichern.
-
-### P2: WSI und Patch-Workflows (optional, aber "Model Capabilities" decken)
-- Tile/patch Manifest definieren (Index, Koordinaten, Magnification).
-- Batch-Inputs fuer WSI (gepoolte Patches mit Role/Region).
-- Annotation-Export auf WSI-Tiles erweitern.
-
-### P2: Wissens- und Textverstehen besser nutzen
-- Report-Templates/GUIDELINES als Kontext in Prompts einspeisen.
-- Strukturierte Extraktion (z.B. JSON fuer Findings) als eigenen Endpoint anbieten.
-
-### P3: Evaluation und Reproduzierbarkeit
-- Golden Sets fuer CT/MR/longitudinal definieren (ohne Training).
-- Replay-Mechanismus fuer Inferenz mit gleichem Slice-Set.
-- Qualitaetsberichte (Coverage, Missing Metadata, Drift Indikatoren).
+## Offene Punkte
+1. Keine Oberflaeche fuer Volumenanalyse und KI-Vergleich.
+2. Bei Volumen werden die Instance-UIDs der gesendeten Schichten nicht gespeichert, nur ihre Anzahl und die Einstellungen.
+3. Evidence ist nicht mit Annotationen verknuepft.
+4. Findings und Impression sind Freitext; keine normalisierten Ontologien (RadLex, SNOMED).
+5. Leitlinien und Templates kommen nicht in die Prompts.
+6. Kein Wiederholen eines Jobs mit denselben Bildern und keine Golden Sets zur Auswertung.
+7. WSI, Dermatologie und Ophthalmologie werden nicht unterstuetzt.

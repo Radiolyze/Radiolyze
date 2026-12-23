@@ -16,7 +16,7 @@ in a hospital or private cloud environment.
 | Storage | 20 GB for stack + additional space for DICOM archive |
 | OS | Linux (any modern distribution) |
 | Docker | Engine 24.x + Compose v2 plugin |
-| Network | Port 5173 (UI) reachable for clients, 4242 for modalities; see [Ports](deployment.md#ports) |
+| Network | Ports 80/443 (UI) reachable for clients, 4242 for modalities; see [Ports](deployment.md#ports) |
 
 ### Recommended (Clinical / GPU AI)
 
@@ -39,6 +39,9 @@ in a hospital or private cloud environment.
 | NVIDIA GPU | `docker compose -f docker-compose.yml -f docker/compose/gpu.yml --profile gpu up --build` | AI inference (MedGemma) |
 | AMD ROCm | `docker compose -f docker-compose.yml -f docker/compose/gpu.yml -f docker/compose/rocm.yml --profile rocm up --build` | AMD GPU inference |
 | Whisper ASR | `docker compose -f docker-compose.yml -f docker/compose/whisper.yml up --build` | Local voice dictation |
+
+These start the development server for the UI. For use from other machines add
+`docker/compose/prod.yml`, see [Production](deployment.md#production).
 
 ---
 
@@ -74,34 +77,21 @@ VITE_INFERENCE_MAX_FRAMES_PRIOR=8
 
 ## Security
 
-!!! danger "Change these before any clinical use"
-    - Default Orthanc credentials: `orthanc/orthanc` — **must be changed**
-    - No TLS by default — add HTTPS via reverse proxy
-    - No authentication/RBAC — users have full access to all studies
+!!! danger "Know this before going live"
+    - Everyone has to log in, but there are only two roles, `radiologist` and `admin`, and **every logged-in user can open all studies**.
+    - The values in `env.dev` are public. Use `env.example` with secrets of your own.
+    - There is no HTTPS without `docker/compose/prod.yml`.
 
-### Production Security Checklist
-
-- [ ] TLS terminated at NGINX or ingress reverse proxy (HTTPS)
-- [ ] HSTS enabled for the UI domain
-- [ ] Orthanc credentials changed and rotated
-- [ ] JWT secrets rotated (not defaults)
-- [ ] PostgreSQL password changed (not defaults)
-- [ ] Internal services (DB, Redis, Orthanc) not exposed on public interfaces
-- [ ] Firewall rules: only ports 80/443 (or 5173/8000 in dev) open to clients
-- [ ] Rate limiting configured in NGINX
-- [ ] PHI not logged in application logs
-- [ ] DICOM anonymisation configured if studies leave the hospital network
-
-Full security baseline: [Security Documentation](../operations/security.md)
+Step by step: [Security Hardening](security-hardening.md), background: [Security Documentation](../operations/security.md)
 
 ---
 
 ## Quick Production Checklist (minimum)
 
-- [ ] **TLS / HTTPS** in front of UI + API (reverse proxy / ingress)
-- [ ] **Change all default credentials** (Orthanc, PostgreSQL, JWT secrets)
-- [ ] **Restrict network exposure** (DB/Redis/Orthanc internal only)
-- [ ] **Backups configured and restore tested** (Postgres + Orthanc volumes)
+- [ ] **HTTPS** with [`prod.yml`](deployment.md#production)
+- [ ] **Own secrets** in `.env` (Orthanc, PostgreSQL, JWT, segmenter, first admin)
+- [ ] **Network**: only 80/443 open to clients, 4242 to the modalities
+- [ ] **Backups configured and restore tested**
 - [ ] **Audit log retention defined** (per local policy)
 - [ ] **Monitoring + alerting** for API errors, inference failures, disk usage
 
@@ -118,9 +108,13 @@ For a guided baseline, start with:
 |---|---|
 | Frontend | `curl http://localhost:5173` |
 | Backend API | `curl http://localhost:8000/api/v1/health` |
-| Orthanc | `curl -u orthanc:orthanc http://localhost:8042/api/system` |
-| GPU / vLLM | `curl http://localhost:8001/v1/models` |
-| Whisper | `curl http://localhost:9000/asr` |
+| Orthanc | `curl -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/system` |
+| vLLM (MedGemma) | `curl http://localhost:8002/v1/models` |
+| MedASR | `curl http://localhost:8003/health` |
+| Whisper | `curl http://localhost:9000/docs` |
+
+With `prod.yml`, check the frontend and the backend through the public address
+(`https://…/api/v1/health`). Logged in, the page `/dashboard` shows all services.
 
 Check all services at once:
 
@@ -138,13 +132,16 @@ docker compose logs --tail 50
 Send DICOM data to Orthanc via:
 
 - **DICOM C-STORE** — configure your modality or PACS to send to `<host>:4242` (DICOM port)
-- **DICOMweb STOW-RS** — `POST http://<host>:8042/dicom-web/studies`
+- **DICOMweb STOW-RS** — `POST http://<host>:8042/dicom-web/studies` (use Orthanc credentials)
 - **Orthanc Web UI** — drag and drop at `http://<host>:8042` (use Orthanc credentials)
+
+From other machines this needs `ORTHANC_DICOM_BIND` or `ORTHANC_HTTP_BIND`, see [Ports](deployment.md#ports).
+
 - **Automatic seed** — public DICOM datasets on startup, outside production; `ORTHANC_SEED_MODE` in `.env` selects them
 
 ### Orthanc Configuration
 
-`orthanc/orthanc.json` is generated at container startup from `orthanc/orthanc.json.template`,
+`/etc/orthanc/orthanc.json` is generated at container startup from `orthanc/orthanc.json.template`,
 filled in from `ORTHANC_USERNAME`/`ORTHANC_PASSWORD`/`ORTHANC_CORS_ORIGIN` in `.env` — see
 [Security Hardening](security-hardening.md#orthanc). For settings beyond those three
 variables, mount a custom template instead of a static file (a static file at
@@ -163,8 +160,10 @@ See the [Orthanc documentation](https://orthanc-server.com/static.php?page=docum
 
 Key metrics are exposed at:
 
-- **Prometheus metrics** (vLLM): `http://localhost:8001/metrics`
-- **Drift monitoring**: `GET /api/v1/monitoring/drift` (requires backend running)
+- **Prometheus metrics** (vLLM): `http://localhost:8002/metrics`
+- **Counters as JSON** (backend): `GET /api/v1/metrics`
+- **Drift monitoring**: page `/monitoring` or `GET /api/v1/monitoring/drift`
+- **Traces**: Jaeger at `http://localhost:16686`
 - **Audit events**: `GET /api/v1/audit-log` (radiologists see events of reports and studies, admins everything)
 
 Full observability setup: [Observability Guide](../operations/observability.md)
@@ -173,15 +172,12 @@ Full observability setup: [Observability Guide](../operations/observability.md)
 
 ## Backup
 
-Three components require regular backups:
+```bash
+./scripts/backup.sh /backup
+```
 
-| Component | Data | Backup Command |
-|---|---|---|
-| PostgreSQL | Reports, audit events | `./scripts/backup.sh /backup` |
-| Orthanc | DICOM studies | Backup Docker volume `orthanc-data` |
-| `.env` / configs | Environment variables | Store securely outside the repository |
-
-Test restores at least monthly. Document retention periods per local regulatory requirements.
+saves the database, the DICOM archive, the segmentations and `.env`. See
+[Backup and Recovery](backup-recovery.md). Test restores at least monthly.
 
 ---
 
@@ -207,7 +203,3 @@ docker compose restart backend
 
 For day-to-day operations, incidents, and common troubleshooting scenarios:
 [Operations Runbook](../operations/runbook.md)
-
----
-
-*Detailed guides for GPU setup, backup/recovery, monitoring alerting, and incident response are planned for Phase 2 of the documentation.*

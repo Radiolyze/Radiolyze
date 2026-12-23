@@ -11,7 +11,8 @@ alongside four route handlers.
   fetched over DICOMweb. Shared by the export and the manifest preview, and the
   one place an anonymized export turns DICOM identifiers into pseudonyms (#329):
   the formats build every key, path and URL from what ``frame_ids`` hands them.
-- ``archive`` -- the split, the ZIP and the parts every format has in common.
+- ``split`` -- which annotations are for training, patient by patient.
+- ``archive`` -- the ZIP and the parts every format has in common.
 
 ``app.api.training`` keeps the HTTP surface only: the request/response schemas,
 the query filters and the ``StreamingResponse``.
@@ -33,6 +34,7 @@ from .images import (
     rendered_frame_url,
     wado_rs_path,
 )
+from .split import split_by_patient
 
 __all__ = [
     "ExportFormat",
@@ -46,5 +48,6 @@ __all__ = [
     "group_by_image",
     "image_key",
     "rendered_frame_url",
+    "split_by_patient",
     "wado_rs_path",
 ]

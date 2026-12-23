@@ -43,9 +43,9 @@ auf bekannte Standardwerte zurückzufallen. `env.dev` liefert diese Werte für
 eine lokale Sandbox; sie sind alle in diesem Repository öffentlich. Für alles,
 was von anderen erreichbar ist, ein eigenes `.env` aus `env.example` schreiben.
 
-Dies startet fünf Dienste: **Frontend** (React), **Backend** (FastAPI), **Orthanc** (Mini-PACS), **PostgreSQL** und **Redis**.
+Dies startet unter anderem: **Frontend** (React), **Backend** (FastAPI) mit zwei Workern, **Orthanc** (Mini-PACS), den **Segmenter** für 3D-Modelle, **PostgreSQL** und **Redis**.
 
-Beim ersten Start werden automatisch Beispiel-DICOM-Studien heruntergeladen und geladen. Beim ersten Build mit 2–5 Minuten rechnen.
+Beim ersten Start werden automatisch Beispiel-DICOM-Studien heruntergeladen und geladen. Der erste Build dauert mehrere Minuten; der Segmenter enthält PyTorch, einen großen Download.
 
 ---
 
@@ -54,10 +54,12 @@ Beim ersten Start werden automatisch Beispiel-DICOM-Studien heruntergeladen und 
 | Dienst | URL |
 |---|---|
 | Radiolyze UI | [http://localhost:5173](http://localhost:5173) |
-| Backend API-Dokumentation | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| Backend Health-Check | [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health) |
 | Orthanc PACS UI | [http://localhost:8042](http://localhost:8042) |
 
-Orthanc-Login für lokale Entwicklung: `orthanc` / `orthanc`
+Orthanc-Login für lokale Entwicklung: `orthanc` / `orthanc`. Radiolyze-Login: `admin` / `admin`
+
+Alle lauschen nur auf diesem Rechner.
 
 ---
 
@@ -70,9 +72,9 @@ Die linke Sidebar zeigt eine Arbeitsliste der geladenen Studien. Klicken Sie auf
 1. **Röntgen-Thorax öffnen** aus der Arbeitsliste — der DICOM-Viewer lädt im mittleren Panel.
 2. **Fensterungs-Presets** verwenden — auf Presets in der Viewer-Toolbar klicken.
 3. **Findings-Panel** rechts — Findings tippen oder diktieren (ASR benötigt MedASR/Whisper-Overlay, s.u.).
-4. **KI-Impression anfordern** — „Generieren" klicken (benötigt GPU-Overlay, sonst Mock-Antwort).
-5. **QA-Status prüfen** — das QA-Panel zeigt automatische Qualitätsprüfungen.
-6. **Bericht freigeben** — „Freigeben" im Impression-Panel klicken, um den Workflow abzuschließen.
+4. **KI-Impression anfordern** — braucht einen Befundtext. Ohne GPU-Overlay kommt ein als solcher markierter Demo-Text.
+5. **QA-Status prüfen** — nach dem Speichern zeigt das QA-Panel automatische Qualitätsprüfungen.
+6. **Bericht freigeben** — im Impression-Panel. Befund und Beurteilung müssen gespeichert und kritische Befunde bestätigt sein. Danach lässt sich der Text nicht mehr ändern, nur ergänzen.
 
 ---
 
@@ -84,9 +86,8 @@ Für echte KI-Inferenz mit MedGemma wird eine NVIDIA GPU mit ≥16 GB VRAM und d
 # NVIDIA Container Toolkit einmalig installieren:
 sudo ./scripts/setup-nvidia-docker.sh
 
-# Env-Template kopieren und Hugging-Face-Token eintragen:
-cp env.example .env
-# .env bearbeiten und HUGGINGFACE_HUB_TOKEN=hf_xxx setzen
+# Hugging-Face-Token in die .env aus Schritt 2 eintragen:
+echo 'HUGGINGFACE_HUB_TOKEN=hf_xxx' >> .env
 
 # Mit GPU-Overlay starten:
 docker compose -f docker-compose.yml -f docker/compose/gpu.yml --profile gpu up --build
@@ -127,9 +128,9 @@ docker compose -f docker-compose.yml -f docker/compose/gpu.yml -f docker/compose
 ??? question "Keine Studien in der Arbeitsliste"
     Der Seed-Loader läuft beim ersten Start und braucht ggf. eine Minute. Status prüfen:
     ```bash
-    docker compose logs backend | grep seed
+    docker compose logs orthanc-seeder
     ```
-    Falls fehlgeschlagen: `docker compose restart backend`
+    Falls fehlgeschlagen: `docker compose up orthanc-seeder`
 
 ??? question "Build schlägt fehl: 'no space left on device'"
     Docker benötigt Speicherplatz für Images. Aufräumen:

@@ -19,7 +19,6 @@ Vor jedem Commit alle Prüfungen ausführen:
 ```bash
 npm run build
 cd backend && python -m pytest tests/ -v
-./scripts/smoke-backend.sh
 python3 -m mkdocs build --strict
 ```
 
@@ -69,7 +68,7 @@ python -m pytest tests/test_qa_engine.py -v
 python -m pytest tests/ --cov=app --cov-report=term-missing
 ```
 
-Vorhandene Test-Dateien:
+Beispiele:
 
 | Datei | Was gedeckt wird |
 |---|---|
@@ -77,6 +76,18 @@ Vorhandene Test-Dateien:
 | `tests/test_audit.py` | Audit-Event-Erstellung, Feldvalidierung |
 | `tests/test_auth.py` | JWT-Erstellung, Validierung, Rollenprüfungen |
 | `tests/test_peer_review.py` | Peer-Review-Workflow |
+
+Die Tests laufen auf einem SQLite im Speicher. Die CI nimmt Postgres, die Datenbank
+der Produktion, und das geht auch lokal. `tests/test_postgres.py` läuft nur dort: Es
+prüft, was passiert, wenn mehrere gleichzeitig schreiben.
+
+```bash
+docker run -d --rm --name test-db -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test postgres:16
+TEST_DATABASE_URL=postgresql+psycopg://test:test@127.0.0.1:55432/test python -m pytest tests/
+```
+
+Eine leere Datenbank verwenden: Nach jedem Test werden alle Tabellen der Anwendung gelöscht.
 
 **Backend-Test schreiben:**
 
@@ -107,22 +118,26 @@ def test_min_length_fail():
 
 ## Smoke-Tests
 
+Meldet sich an einem laufenden Backend an, legt einen Report an, lässt die QA-Prüfungen laufen und stellt einen KI-Job ein.
+
 ```bash
 # Standard (localhost:8000)
-./scripts/smoke-backend.sh
+ADMIN_PASSWORD=admin ./scripts/smoke-backend.sh
 
 # Eigene URL
-API_BASE_URL=http://staging.example.com:8000 ./scripts/smoke-backend.sh
+API_BASE_URL=http://staging.example.com:8000 ADMIN_PASSWORD=... ./scripts/smoke-backend.sh
 ```
 
-Nach jedem Deployment und nach Backend-Änderungen ausführen.
+Der Report bleibt zurück, also nicht auf einem System mit echten Patienten ausführen.
+`scripts/tests/production.sh` und `scripts/tests/backup-restore.sh` starten einen
+eigenen Stack und entfernen ihn wieder.
 
 ---
 
 ## Dokumentationsbuild
 
 ```bash
-pip install -r requirements-docs.txt
+pip install -r docs/requirements.txt
 python3 -m mkdocs build --strict
 ```
 
@@ -141,8 +156,8 @@ python3 -m mkdocs build --strict
 
 End-to-End-Tests steuern einen echten Browser. Zwei Stile leben nebeneinander in `e2e/`:
 
-- **Gemockte Flows** (`e2e/auth.spec.ts`, `e2e/workflow.spec.ts`, `e2e/dictation.spec.ts`, `e2e/measurement.spec.ts`) täuschen Backend-Antworten per `page.route(...)` vor, statt einen laufenden Stack vorauszusetzen. Schnell, deterministisch, laufen als blockierender CI-Job (`e2e-frontend`) bei jedem Push/PR.
-- **Full-Stack-Flows** (geplant — siehe Szenarien unten) steuern das echte Backend/DB/Orthanc über `docker compose`, für Workflows, die echte Pixeldaten brauchen (DICOM-Viewer-Scrolling und -Windowing).
+- **Gemockte Flows** täuschen Backend-Antworten per `page.route(...)` vor, statt einen laufenden Stack vorauszusetzen. Schnell, deterministisch, laufen als blockierender CI-Job (`e2e-frontend`) bei jedem Push/PR.
+- **`e2e/production.spec.ts`** läuft in `scripts/tests/production.sh` gegen den echten Produktions-Stack: Login, Arbeitsliste, ein dekodiertes Bild. Überall sonst wird sie übersprungen.
 
 ### Gemockte Specs
 
@@ -157,7 +172,7 @@ Das Report-Wire-Format ist bewusst in `fixtures.ts` deklariert und nicht aus `sr
 Vier Verhaltensweisen sind beim Lesen der Specs wichtig:
 
 - **Inferenz dauert einige Sekunden.** Unter `page.route` ist kein WebSocket verbunden, daher fällt `awaitInferenceResult` nach ~4 s auf HTTP-Polling zurück — derselbe Pfad, den ein echtes Deployment bei ausgefallenem Socket nimmt. Wegen dieses Fallbacks hebt `playwright.config.ts` das Test-Timeout über Playwrights 30-s-Default.
-- **Pixeldaten werden nicht ausgeliefert.** WADO-RS-Frame-Requests antworten mit 404. Der Workflow braucht die Instanz*liste* (daraus entstehen die an die Inferenz gesendeten Image-Referenzen), und Cornerstone toleriert die fehlenden Pixel.
+- **Pixeldaten gibt es nur, wo eine Spec sie bereitstellt** (`measurement`, `viewer-images`). Sonst antworten WADO-RS-Frame-Requests mit 404. Der Workflow braucht die Instanz*liste* (daraus entstehen die an die Inferenz gesendeten Image-Referenzen), und Cornerstone toleriert die fehlenden Pixel.
 - **Das Audio ist echt, die Transkription nicht.** `playwright.config.ts` startet Chromium mit `--use-fake-device-for-media-stream`; damit läuft der echte `getUserMedia`/`MediaRecorder`-Pfad aus `useAudioInput` und erzeugt einen tatsächlichen WebM-Blob. Gestubbt ist nur `POST /api/v1/reports/asr-transcript`. Dieser Upload ist `multipart/form-data`, deshalb protokolliert `mockBackend` seine Felder und die Byte-Anzahl statt eines geparsten JSON-Bodys.
 - **`VITE_ALLOW_MOCK_FALLBACK` muss aus bleiben.** Gesetzt ersetzen `useASR` und `useQaChecks` fehlgeschlagene Dienstaufrufe durch Beispieldaten — die Suite würde grün bleiben, während der echte Pfad kaputt ist. `e2e/dictation.spec.ts` prüft gezielt auf das gestubbte Transkript, wird mit gesetztem Flag also rot, statt sich dahinter zu verstecken.
 
@@ -174,10 +189,6 @@ npx playwright install chromium
 # Gemockte Specs: nur der Dev-Server wird benötigt, den playwright.config.ts
 # automatisch startet
 npm run e2e
-
-# Full-Stack-Specs: zuerst den Stack starten, dann Playwright darauf richten
-docker compose up --build -d
-E2E_BASE_URL=http://localhost:5173 npm run e2e
 
 # Mit UI (headed mode für Debugging)
 npx playwright test --headed
@@ -201,17 +212,15 @@ npx playwright test e2e/workflow.spec.ts
 | Diktat überträgt das Transkript in den Befund | `e2e/dictation.spec.ts` |
 | Fehlgeschlagene Transkription lässt den Befund unverändert | `e2e/dictation.spec.ts` |
 | Längen nutzen den Pixelabstand aus dem DICOM-Header | `e2e/measurement.spec.ts` |
+| Scrollen, Fensterung, gekoppelter Vergleich, KI-Boxen auf dem richtigen Bild | `e2e/viewer-images.spec.ts` |
+| Freigabe, Nachträge, Konflikte, KI-Vorschläge, kritische Befunde | `e2e/report-safety.spec.ts` |
+| Mehrere Reports werden erst nach dem Öffnen unterschrieben | `e2e/batch-approval.spec.ts` |
 
 ### Noch offen
 
-Diese Szenarien brauchen echte Pixeldaten oder Dienste, für die der gemockte Aufbau bewusst nicht einspringt:
-
-| Testszenario | Warum | Voraussetzung |
-|---|---|---|
-| DICOM-Viewer: Stack scrollen, Window/Level | Kern-Viewing-UX | Orthanc mit echten DICOM-Daten |
-| Kritischer-Befund-Alarm erscheint | Sicherheitskritisch | Inferenz-Ausgabe mit kritischem Label |
-| Tastaturkürzel `Ctrl+Enter` öffnet Freigabe-Dialog | Kern-UX | — |
-| Batch-Warteschlange: Freigabe → automatisch nächste Studie | Batch-Workflow | — |
+- Tastaturkürzel `Ctrl+Enter`
+- MPR- und 3D-Ansicht, Segmentierungs-Overlay
+- Zeichnen von Trainingsannotationen
 
 ### Eine neue gemockte Spec schreiben
 
@@ -245,31 +254,20 @@ Am stabilsten lassen sich Locator über die Layout-Landmarks eingrenzen: `getByR
 
 ## CI-Integration
 
-```yaml
-# GitHub Actions Beispiel
-jobs:
-  test:
-    steps:
-      - name: Frontend Build & Unit-Tests
-        run: npm ci && npm run build && npm run test
+`.github/workflows/ci.yml` läuft bei jedem Push auf `main` und bei jedem Pull Request:
 
-      - name: Backend Unit-Tests
-        run: |
-          cd backend
-          pip install -e ".[dev]"
-          python -m pytest tests/ -v
+| Job | Was läuft |
+|---|---|
+| `backend-lint-test` | ruff, mypy, Migrationen und Tests auf Postgres, `pip-audit` |
+| `frontend-lint-test` | ESLint, Prettier, Typprüfung, Vitest mit Coverage, `npm audit` |
+| `e2e-frontend` | Playwright mit gemocktem Netzwerk |
+| `segmenter-test` | ruff und die Tests des Segmenters |
+| `backup-restore` | `scripts/tests/backup-restore.sh` |
+| `production` | `scripts/tests/production.sh` |
+| `docs-mkdocs` | `mkdocs build --strict` |
+| `docker-build` | baut die Images |
 
-      - name: Dokumentationsbuild
-        run: |
-          pip install -r requirements-docs.txt
-          python3 -m mkdocs build --strict
-
-      - name: Smoke-Test
-        run: |
-          docker compose up --build -d
-          sleep 10
-          ./scripts/smoke-backend.sh
-```
+Alle blockieren, auch `pip-audit` und `npm audit`.
 
 ---
 

@@ -11,7 +11,17 @@
 1. Inference remains local (MedGemma/MedASR).
 2. No external API calls from the production network.
 3. Internet access only for controlled updates.
-4. Telemetry and auto-updates are disabled.
+4. Telemetry and auto-updates are blocked at the firewall.
+
+## What the Stack Loads from the Internet
+
+- When building: base images, Python and npm packages
+- At the first GPU start: the models from Hugging Face (`google/medgemma-1.5-4b-it`, `google/medasr`), kept in the volume `vllm-cache`
+- At the first `total` segmentation: the TotalSegmentator weights
+- With the Whisper overlay: the Whisper model at the first start
+- At the first start without `prod.yml`: demo studies from GitHub (`ORTHANC_SEED_ENABLED=false` prevents it)
+
+Everything else runs without internet access.
 
 ## Permitted Egress Connections
 

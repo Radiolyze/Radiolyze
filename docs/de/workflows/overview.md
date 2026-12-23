@@ -2,11 +2,11 @@
 
 Radiolyze ist auf drei Kern-Workflows für die Befundung optimiert. Wählen Sie den passenden für Ihren Fall:
 
-| Workflow | Geeignet für | Typische Dauer |
-|---|---|---|
-| [Fast Reporting](fast-report.md) | Einzelne Routinestudie (CXR, Übersichtsaufnahme) | 5–10 Minuten |
-| [Komplexer Fall](complex-case.md) | CT/MR mit mehreren Serien und Vorvergleich | 15–30 Minuten |
-| [Batch Reporting](batch-reporting.md) | Hochvolumen-Warteschlangen-Abarbeitung | 2–5 Minuten pro Fall |
+| Workflow | Geeignet für |
+|---|---|
+| [Fast Reporting](fast-report.md) | Einzelne Routinestudie (CXR, Übersichtsaufnahme) |
+| [Komplexer Fall](complex-case.md) | CT/MR mit mehreren Serien und Vorvergleich |
+| [Batch Reporting](batch-reporting.md) | Viele Berichte, mehrere auf einmal freigeben |
 
 ---
 
@@ -17,13 +17,13 @@ Alle drei Workflows folgen demselben Grundmuster:
 ```
 1. Studie wählen      ← Arbeitsliste-Sidebar
 2. Bilder prüfen      ← DICOM-Viewer (mittleres Panel)
-3. Findings erfassen  ← Findings-Panel (rechts, Sprache oder getippt)
-4. KI-Impression      ← KI-Entwurf aus Findings + Bildern
-5. QA-Prüfung         ← Automatische Qualitätsprüfungen
+3. Befund erfassen    ← Panel „Befund“ (rechts, Sprache oder getippt)
+4. Beurteilung        ← Von Ihnen geschrieben, auf Wunsch aus einem KI-Entwurf
+5. Speichern, QA      ← Automatische Prüfungen, kritische Befunde
 6. Freigabe           ← Obligatorische Prüfung und Signatur
 ```
 
-Das rechte Panel führt mit einem Fortschrittsindikator durch Schritte 3–6.
+Das Statusfeld im Viewer zeigt, ob Diktat, KI oder QA gerade läuft.
 
 ---
 
@@ -48,11 +48,15 @@ Start
 
 In jedem Workflow steht das KI-Modell (MedGemma) zur Verfügung, um:
 
-- **Bilder zu analysieren** und Findings vorzuschlagen
-- **Eine Impression zu entwerfen** aus Ihren dokumentierten Findings
-- Mögliche Inkonsistenzen via **QA-Checks** zu markieren
+- **Bilder zu analysieren** und einen Befund vorzuschlagen
+- **Eine Beurteilung zu entwerfen** aus Ihrem dokumentierten Befund
 
-Die KI ist optional — Findings und Impressions können immer manuell geschrieben werden. Alle KI-Outputs erfordern Ihre ausdrückliche Freigabe, bevor der Bericht gespeichert wird.
+Die QA-Prüfungen sind feste Regeln und nutzen die KI nicht.
+
+Die KI ist optional und läuft nur, wenn Sie sie starten. Ihr Text ist ein Vorschlag, bis Sie ihn speichern.
+
+!!! info "Keine KI ohne GPU-Overlay"
+    Ohne das GPU-Overlay liefern die KI-Schaltflächen erfundenen Demo-Text, der so gekennzeichnet ist. Das Diktat braucht dann das Whisper-Overlay. Tippen geht immer.
 
 ---
 
@@ -63,7 +67,6 @@ Die KI ist optional — Findings und Impressions können immer manuell geschrieb
 | `Ctrl + M` | Sprachdiktat-Mikrofon ein-/ausschalten |
 | `Ctrl + S` | Entwurf speichern |
 | `Ctrl + Enter` | Bericht freigeben |
-| `?` | Tastenkürzel-Hilfe anzeigen |
 
 Vollständige Referenz: [Tastenkürzel](../doctors/tastenkuerzel.md)
 
@@ -71,11 +74,10 @@ Vollständige Referenz: [Tastenkürzel](../doctors/tastenkuerzel.md)
 
 ## Audit und Compliance
 
-Jeder abgeschlossene Bericht wird im Audit-Trail protokolliert mit:
+Der Audit-Trail hält zu jedem Bericht fest:
 
-- Radiologen-Identität und Zeitstempel
-- KI-Modell-Version und Konfidenz
-- Alle Bearbeitungen zwischen KI-Entwurf und final genehmigtem Text
-- QA-Prüf-Ergebnisse
+- Wer ihn wann angelegt, geöffnet, gespeichert, exportiert und freigegeben hat
+- KI-Jobs mit dem Namen des Modells und dem Anfang des gelieferten Textes
+- QA-Ergebnisse und bestätigte kritische Befunde
 
-Dies erfüllt EU AI Act Artikel 12 (Logging und Rückverfolgbarkeit) und Artikel 14 (Human Oversight).
+Frühere gespeicherte Fassungen des Textes stehen in der Datenbank, nicht im Audit-Trail. Die Seite **Verlauf** zeigt die Events. Das soll Artikel 12 und 14 des EU AI Act unterstützen; ob es ausreicht, wurde nicht bewertet.

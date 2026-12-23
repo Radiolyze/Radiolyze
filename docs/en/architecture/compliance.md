@@ -19,7 +19,7 @@ Relevant articles:
 - **Audit Logging**: All events (ASR, AI, QA, sign-off).
 - **Human Oversight**: Sign-off dialog + ability to edit.
 - **Transparency**: Display of AI status, QA results, and model version.
-- **Post-Market**: Drift detection (planned) and incident process.
+- **Post-Market**: Daily drift snapshots (`/monitoring`) and incident process.
 
 ## Evidence
 

@@ -1,6 +1,8 @@
 # API Endpoints (Current State)
 
-All routes are served by the FastAPI orchestrator under the prefix `/api/v1` (exception: app-level health). The interactive OpenAPI specification is available at `/docs` on the running backend (Swagger UI).
+All routes are served by the FastAPI orchestrator under the prefix `/api/v1`. The machine-readable OpenAPI specification is at `/openapi.json` on the backend port (8000, not published with `prod.yml`).
+
+Unless noted, a route needs the role `radiologist` or `admin`; "any session" accepts every logged-in user, "admin" only admins.
 
 ## Health
 
@@ -17,14 +19,19 @@ All routes are served by the FastAPI orchestrator under the prefix `/api/v1` (ex
 `POST /api/v1/auth/login`
 
 - Login; sets the session token as an HttpOnly cookie
+- `401` for wrong credentials, `403` for a disabled account, `429` after 5 attempts per minute for one account from one address
+
+`POST /api/v1/auth/logout`
+
+- Deletes the cookie
 
 `GET /api/v1/auth/me`
 
-- Current user (JWT)
+- Current user (any session)
 
 `POST /api/v1/auth/users`
 
-- Create user (admin); passwords need 12 characters and at most 72 bytes
+- Create user (admin): `username`, `password`, `role` (`radiologist` or `admin`, default `radiologist`); passwords need 12 characters and at most 72 bytes. `409` if the name is taken
 
 `GET /api/v1/auth/users`
 
@@ -32,11 +39,11 @@ All routes are served by the FastAPI orchestrator under the prefix `/api/v1` (ex
 
 `PATCH /api/v1/auth/users/{user_id}`
 
-- Reset the password and/or set `is_active` (admin); ends the user's open sessions
+- Reset the password and/or set `is_active` (admin); ends the user's open sessions. `409` when deactivating yourself
 
 `POST /api/v1/auth/me/password`
 
-- Change your own password; ends all your other sessions
+- Change your own password: `current_password`, `new_password` (any session); ends all your other sessions
 
 `GET /api/v1/auth/session`
 
@@ -48,7 +55,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/create`
 
-- Creates a report in the database, optionally with a `report_id`
+- Creates a report for `study_id` and `patient_id`, optionally with a `report_id`
 
 `GET /api/v1/reports?status=...&limit=...&offset=...`
 
@@ -56,11 +63,11 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `GET /api/v1/reports/by-patient/{patient_id}`
 
-- Reports for a patient
+- Reports for a patient, newest first
 
 `GET /api/v1/reports/{report_id}`
 
-- Report including status and content
+- Report including status and content; the version is also sent as `ETag`
 
 `PATCH /api/v1/reports/{report_id}`
 
@@ -91,15 +98,17 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/asr-transcript`
 
-- Audio upload (multipart: `file`, optional `report_id`, optional `language` as BCP-47/ISO hint e.g. `de-DE`); uses MedASR, a configurable OpenAI Audio-compatible service, or mock
+- Audio upload (multipart: `file`, optional `report_id`, optional `language` as BCP-47/ISO hint e.g. `de-DE`); uses MedASR or a configurable OpenAI Audio-compatible service, or mock if ASR is switched off
+- `413` above `ASR_MAX_FILE_SIZE` (25 MB), `502` if the ASR service fails. The transcript is returned, not written into the report
 
 `POST /api/v1/reports/generate-impression`
 
-- AI impression; uses vLLM when enabled, otherwise mock. `400` for an `image_paths` entry outside `IMAGE_STORAGE_DIR` and `/tmp/dicom`
+- AI impression; uses vLLM when enabled, otherwise mock. The text is a suggestion and is not written into the report
+- `400` for an `image_paths` entry outside `IMAGE_STORAGE_DIR` and `/tmp/dicom`, `502` if the model fails
 
 `POST /api/v1/reports/stream-impression`
 
-- Streaming variant of impression generation
+- The same as server-sent events: one `data:` line per token, `data: [DONE]` at the end. A failing model just ends the stream; `image_paths` and `report_id` are ignored
 
 `POST /api/v1/reports/qa-check`
 
@@ -107,7 +116,15 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `GET /api/v1/reports/{report_id}/revisions`
 
-- Version history (report revisions)
+- Version history: the text before each change, newest first
+
+`POST /api/v1/reports/{report_id}/comparisons`
+
+- Notes which prior study the report is compared with: `priorStudyUid`, optional `priorSeriesUid`, `timeDeltaDays`
+
+`GET /api/v1/reports/{report_id}/comparisons`
+
+- The prior studies noted for a report
 
 `GET /api/v1/reports/{report_id}/export-pdf`
 
@@ -137,57 +154,97 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/{report_id}/reviews/{review_id}/submit`
 
-- Submit a peer review
+- Submit a peer review: `reviewComment`, `decision` (`agree`, `disagree`, `revise`). `409` if it is already completed
 
 ## Inference
 
 `GET /api/v1/inference/schemas`
 
-- JSON schemas for inference requests
+- JSON schemas of the AI output and their version (any session)
 
 `POST /api/v1/inference/queue`
 
-- Queue a job in RQ; optional multimodal images (`image_urls` / `image_paths`)
+- Queue a job in RQ: `findings_text` and/or images (`image_urls`, `image_paths`, `image_refs`); `422` without either
 
 `POST /api/v1/inference/localize`
 
-- Localization inference (queued)
+- Finding boxes on one image (`image_ref`). `422` if its modality is given and not CR/DX
+
+`POST /api/v1/inference/volume`
+
+- Analysis of a CT/MR series: `study_uid`, `series_uid`, optional `max_slices` (1–85), `window_preset`, `strategy`. The segmenter renders the slices
+
+`POST /api/v1/inference/comparison`
+
+- Current series against a prior one: `study_uid`, `series_uid`, `prior_study_uid`, `prior_series_uid`
 
 `GET /api/v1/inference/status/{job_id}`
 
-- Status and result (DB, fallback RQ job)
+- Status (`queued`, `started`, `finished`, `failed`) and result (any session)
+
+The four queue routes answer `404` for an unknown `report_id` and `409` if the images belong to another study than the report.
+
+## Segmentation
+
+`POST /api/v1/segmentation/jobs`
+
+- Start a segmentation: `study_uid`, `series_uid`, `preset` (`bone` or `total`); answers `202` with the `job_id`
+
+`GET /api/v1/segmentation/jobs/{job_id}`
+
+- Status, progress and, when finished, the manifest (any session)
+
+`GET /api/v1/segmentation/jobs/{job_id}/manifest`
+
+- Labels with volumes and download URLs (any session); `409` until the job is finished
+
+`GET /api/v1/segmentation/jobs/{job_id}/mesh/{label_id}?format=glb|vtp`
+
+- Surface mesh of a label (any session)
+
+`GET /api/v1/segmentation/jobs/{job_id}/mask/{label_id}`
+
+- NIfTI mask of a label (any session)
+
+`POST /api/v1/segmentation/jobs/{job_id}/push-to-pacs`
+
+- Store the DICOM SEG in Orthanc. `409` if the job is not finished or has no DICOM SEG
+
+`DELETE /api/v1/segmentation/jobs/{job_id}`
+
+- Delete the job and its files; a running calculation is stopped
 
 ## Prompts
 
 `GET /api/v1/prompts`
 
-- Active prompt templates including metadata (`editable`, `maxLength`, `allowedVariables`)
+- Active prompt templates including metadata (`editable`, `maxLength`, `allowedVariables`); any session
 
 `GET /api/v1/prompts/{prompt_type}`
 
-- Active prompt for `system|summary|impression`
+- Active prompt for `system|summary|impression|comparison` (any session)
 
 `PUT /api/v1/prompts/{prompt_type}`
 
-- Update a prompt (versioning + activation)
+- Update a prompt (admin; versioning + activation). `403` if `PROMPT_CONFIG_ENABLED` is off, `400` for an unknown variable
 
 ## QA Rules
 
 `GET /api/v1/qa-rules`
 
-- List of QA rules
+- List of QA rules (any session); `activeOnly=true` leaves out inactive ones
 
 `POST /api/v1/qa-rules`
 
-- Create a rule. Rules are checked in addition to the built-in ones
+- Create a rule (admin). Rules are checked in addition to the built-in ones
 
 `PATCH /api/v1/qa-rules/{rule_id}`
 
-- Update a rule
+- Update a rule (admin)
 
 `DELETE /api/v1/qa-rules/{rule_id}`
 
-- Delete a rule
+- Delete a rule (admin)
 
 ## Report Templates
 
@@ -211,23 +268,27 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `GET /api/v1/guidelines/search`
 
-- Search guidelines
+- Text search in title, body and keywords (`q`, `category`, `limit`); any session
+
+`GET /api/v1/guidelines/semantic-search`
+
+- The same by meaning, if `EMBEDDING_BASE_URL` is set; otherwise text search (any session)
 
 `GET /api/v1/guidelines`
 
-- List guidelines
+- List active guidelines (any session)
 
 `POST /api/v1/guidelines`
 
-- Create a guideline
+- Create a guideline (admin)
 
 `PATCH /api/v1/guidelines/{guideline_id}`
 
-- Update a guideline
+- Update a guideline (admin)
 
 `DELETE /api/v1/guidelines/{guideline_id}`
 
-- Delete a guideline
+- Delete a guideline (admin)
 
 ## Annotations
 
@@ -237,7 +298,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `GET /api/v1/annotations`
 
-- List annotations (filtered by query parameters)
+- List annotations; filters `study_id`, `series_id`, `category`, `verified_only`, plus `limit` and `offset`
 
 `GET /api/v1/annotations/{annotation_id}`
 
@@ -259,29 +320,29 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `GET /api/v1/training/stats`
 
-- Export statistics
+- Export statistics (any session)
 
 `POST /api/v1/training/export`
 
-- Data export
+- Data export as ZIP (admin). All images of a patient are on one side of the split. With `anonymize` (default) ids become pseudonyms and notes are left out, see [Data Protection](../compliance/datenschutz.md#dicom-anonymisation)
 
 `POST /api/v1/training/manifest`
 
-- Generate a manifest
+- Generate a manifest (admin)
 
 `GET /api/v1/training/categories`
 
-- Categories for training/export
+- Annotation categories with counts (any session)
 
 ## Monitoring
 
 `GET /api/v1/metrics`
 
-- Metrics (Prometheus-compatible depending on implementation)
+- Counters as JSON: reports by status, QA status, AI jobs by status, audit events, failed jobs per queue. Not in Prometheus format
 
 `GET /api/v1/monitoring/drift`
 
-- Drift monitoring
+- Drift report (`window_days`, `baseline_days`); `persist=true` stores it as a snapshot
 
 `GET /api/v1/monitoring/drift/snapshots`
 
@@ -298,6 +359,10 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 - Read the audit log with filtering and pagination. `actor_name` is the username behind `actor_id`
 - Radiologists see events of reports and studies; only admins see the rest, such as logins and accounts
+
+`GET /api/v1/audit-log/verify`
+
+- Recomputes the hash chain (admin): `valid`, `brokenSeqs`, `eventsChecked`
 
 ## WebSocket
 

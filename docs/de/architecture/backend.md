@@ -7,7 +7,7 @@ Der Orchestrator steuert:
 - Report-Erstellung und Versionierung
 - ASR Trigger und Inference Pipeline
 - QA Checks und Audit Logging
-- DICOM SR Export (JSON + Binary Draft)
+- DICOM SR Export (JSON oder Basic Text SR), unterschriebene Berichte auch ins PACS
 
 ### Beispiel-Endpunkte
 
@@ -27,39 +27,40 @@ Vollstaendige aktuelle Liste: [API Endpunkte](../api/endpoints.md).
 ## Implementierung im Repo
 
 - Backend Code: `backend/`
-- Docker Setup: `docker-compose.yml` (Frontend + Backend + Worker + Redis + Postgres + Orthanc)
-- GPU Overlay: `docker/compose/gpu.yml` (vLLM MedGemma + MedASR)
+- Docker Setup: `docker-compose.yml` (Frontend, Backend, zwei Worker, Segmenter, Redis, Postgres, Orthanc, Jaeger; `migrate` fuehrt vorher die Datenbank-Migrationen aus)
+- GPU Overlay: `docker/compose/gpu.yml` (stellt das Backend auf vLLM/MedGemma + MedASR um)
 - Optional ASR Overlay: `docker/compose/whisper.yml` (lokaler OpenAI-kompatibler Whisper-STT)
-- ASR: `ASR_ENABLED` / `ASR_PROVIDER` (`medasr` oder `whisper` + `ASR_OPENAI_*`) oder Legacy `MEDASR_ENABLED`; sonst Mock-Fallback
+- ASR: `ASR_ENABLED` / `ASR_PROVIDER` (`medasr` oder `whisper` + `ASR_OPENAI_*`) oder Legacy `MEDASR_ENABLED`; Mock, wenn keines an ist, `502`, wenn der Dienst ausfaellt. Die API ruft ihn direkt auf, nicht ueber die Queue
 - Impression/Inference nutzen vLLM/MedGemma bei `VLLM_ENABLED=true`. Ohne diese Einstellung liefern sie Demo-Text, der unter einem `mock-…`-Modellnamen gespeichert und in der Oberfläche gekennzeichnet wird. Ist vLLM aktiviert und fällt aus, schlägt der Job fehl; `VLLM_FALLBACK_TO_MOCK=true` setzt stattdessen den Demo-Text ein (nur für Demos)
 - Queues via RQ + Redis, Ergebnisse in Postgres: `inference` (Dienst `worker`) und `segmentation` (Dienst `worker-segmentation`). `python -m app.worker` ohne Argumente bearbeitet beide
 - WebSocket Status-Events werden ueber Redis PubSub an den API-Server gebridged
+- Fehlgeschlagene Jobs werden erneut versucht (`QUEUE_RETRY_MAX`, dreimal nach 10, 30 und 60 Sekunden) und dann nach `failed-<queue>` verschoben, das niemand bearbeitet
 
 ## DICOM Server (Orthanc)
 
 - DICOM C-STORE fuer Upload
 - DICOMweb fuer Viewer und Services
-- Optionales Anonymisierungs- und Routing-Plugin
 
 ## Inference Services
 
 - **MedASR** oder **Whisper** (OpenAI-kompatibler HTTP-Dienst) fuer Diktat
-- **MedGemma** fuer multimodale Bildanalyse
-- Optional: LLM fuer Impression (Mistral/Llama)
+- **MedGemma** fuer multimodale Bildanalyse und Impression
+- **Segmenter** fuer 3D-Modelle und zum Rendern von CT/MR-Serien in Schichten
 
 ### Anbindung (Inference Engine)
 
-- vLLM v1.x als GPU Worker mit OpenAI-kompatibler API
+- vLLM als GPU-Dienst mit OpenAI-kompatibler API
 - MedASR als separater Service (OpenAI Audio API kompatibel)
 - Multimodal Requests via `/v1/chat/completions` (Text + Bild)
-- `image_urls` / `image_paths` fuer multimodale Inputs in Impression + Inference
-- `image_urls` sollten auf gerenderte PNG-Frames zeigen (WADO-RS `/frames/{n}/rendered`)
-- Modellname/Version und Bildanzahl werden im Audit Log persistiert
+- `image_urls` / `image_paths` fuer multimodale Inputs in Impression + Inference, `image_refs` in Inference
+- `image_urls` sollten auf gerenderte Frames zeigen (WADO-RS `/frames/{n}/rendered`). Das Backend richtet sie auf `DICOM_WEB_BASE_URL` und ergaenzt die Orthanc-Zugangsdaten, weil vLLM sie selbst abruft. Daher nur einen vertrauenswuerdigen Modell-Server konfigurieren
+- Der Modellname, den das Backend sendet (`INFERENCE_MODEL_VERSION`), und die Bildanzahl werden im Audit Log persistiert
 
 ## Datenhaltung
 
 - PostgreSQL fuer Reports, Audit Events und Inference Jobs
-- Redis fuer Queueing und WebSocket Events
+- Redis fuer Queueing, WebSocket Events, Rate Limits und, fuer 5 Minuten, gerenderte Frames. Wartende Jobs enthalten den Befundtext
+- Das Volume `seg-data` fuer Segmentierungen
 
 ### Freigegebene Reports
 

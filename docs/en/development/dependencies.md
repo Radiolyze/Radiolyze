@@ -63,7 +63,7 @@ issue, and the entry is removed when the migration lands. See the next section.
 | Package | Held at | Blocked by | Issue |
 |---|---|---|---|
 | `eslint` | `<10` | Upstream: `eslint-plugin-jsx-a11y` has no ESLint 10 support | [#196](https://github.com/Radiolyze/Radiolyze/issues/196) |
-| `typescript` | `<7` | Upstream: `react-i18next` declares `typescript@^5` as a peer, so 7 needs `--legacy-peer-deps` | [#337](https://github.com/Radiolyze/Radiolyze/issues/337) |
+| `typescript` | `<7` | Upstream: `typescript-eslint` declares `typescript@>=4.8.4 <6.1.0` as a peer, so 7 needs `--legacy-peer-deps`. `react-i18next` allows it since 17 | [#337](https://github.com/Radiolyze/Radiolyze/issues/337) |
 | `eslint-plugin-react-hooks` | `<7` | v7 turns on the React Compiler rules: 27 real render-correctness errors, a migration rather than a bump | [#338](https://github.com/Radiolyze/Radiolyze/issues/338) |
 | `@cornerstonejs/*` **and `@kitware/vtk.js`** | `<5.8` / `36.4.1` | 5.8 changes how the codecs reference their `.wasm`, so `scripts/bundle-cornerstone-worker.mjs` needs updating; vtk.js is held with it because the peer is exact | [#339](https://github.com/Radiolyze/Radiolyze/issues/339) |
 
@@ -145,22 +145,16 @@ python3 -m mkdocs build --strict
 
 **3. Ask what has no test.** The areas CI cannot reach:
 
-- **The DICOM viewer** — no WebGL rendering test exists. Any `@cornerstonejs/*`
-  or `@kitware/vtk.js` change wants a manual pass: series loading, MPR, and the
-  segmentation overlay. What *is* covered is one step earlier: the Playwright
-  specs mount the workspace route, so anything that breaks the viewer's module
-  graph fails there. That is how the Cornerstone 5 migration caught
-  `xmlbuilder2` reaching for Node's `events` — typecheck, unit tests and
-  `npm run build` were all green while every viewer route died in the browser.
-  Treat a green `npm run build` on an imaging bump as saying nothing about
-  whether the app still loads.
+- **MPR, 3D and the segmentation overlay** — no test renders them. The 2D viewer
+  is covered: `e2e/viewer-images.spec.ts` compares the pixels of decoded images.
+  Any `@cornerstonejs/*` or `@kitware/vtk.js` change still wants a manual pass
+  over the rest. A green `npm run build` says nothing about whether the app loads.
 - **Rendered styling** — `src/lib/__tests__/utils.test.ts` asserts that `cn()`
   resolves conflicts against the installed Tailwind's utility names, which
   catches a `tailwind-merge` out of step with `tailwindcss`. Nothing asserts on
   what the browser paints, so anything touching `tailwindcss`, `tailwind-merge`
   or `class-variance-authority` still needs a visual review of the main routes
   in both light and dark theme.
-- **DICOM-SEG export** — stubbed in the segmenter tests.
 
 **4. Keep risky bumps in their own commit** so a regression can be reverted
 without unpicking the rest of a backlog drain.
@@ -177,6 +171,7 @@ notice going stale:
 | `ruff`, three times | `backend/requirements-dev.txt`, `services/segmenter/requirements-dev.txt` **and** `.pre-commit-config.yaml` | `scripts/check-ruff-pin-sync.sh`, run in CI |
 | `@kitware/vtk.js` | `package.json` — pinned **exactly** (`36.4.1`, no caret) because `@cornerstonejs/core` and `tools` peer-depend on that one version | `npm ci` fails on mismatch |
 | Cornerstone worker path | `scripts/bundle-cornerstone-worker.mjs` reaches into `node_modules/@cornerstonejs/dicom-image-loader/dist/esm/` | `npm run bundle:worker` in CI, which now fails loudly if the entry point, the codec `.wasm` files or either `.wasm` path rewrite comes up empty |
+| `adm-zip`, `fflate` | `overrides` in `package.json` — `dcmjs` and vtk.js pin vulnerable versions | `npm audit` in CI. Remove an override once the package itself asks for a fixed version |
 | torch / totalsegmentator | `services/segmenter/requirements.txt` — floors only, so segmenter images are **not** reproducible across rebuilds | none |
 | `fast-simplification` | `services/segmenter/requirements.txt` — an *optional* trimesh extra that `app/meshing.py` hard-depends on | `test_decimate_reaches_the_target_face_count` |
 

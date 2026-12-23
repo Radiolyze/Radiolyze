@@ -11,8 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-# Use shared named in-memory SQLite so all connections see the same DB
-os.environ["DATABASE_URL"] = "sqlite:///file:testdb?mode=memory&cache=shared&uri=true"
+# Shared named in-memory SQLite so all connections see the same DB, unless
+# TEST_DATABASE_URL names a real one. Every table in it is dropped, which is why
+# DATABASE_URL is not used for this.
+os.environ["DATABASE_URL"] = (
+    os.getenv("TEST_DATABASE_URL") or "sqlite:///file:testdb?mode=memory&cache=shared&uri=true"
+)
 os.environ["AUTH_REQUIRED"] = "false"
 os.environ["VLLM_ENABLED"] = "false"
 os.environ["VLLM_FALLBACK_TO_MOCK"] = "true"
@@ -38,7 +42,8 @@ from app.main import app  # noqa: E402
 # thread, and beyond five threads it closes one that may still be in use. The
 # test client serves requests from a thread pool, so under load a `db` fixture
 # holding an open transaction lost its connection. Sized past that pool's 40.
-engine.pool.size = 64
+if engine.dialect.name == "sqlite":
+    engine.pool.size = 64
 
 # Re-use the app's engine so tables are shared between app and tests
 TestSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)

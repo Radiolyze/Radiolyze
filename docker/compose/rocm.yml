@@ -1,9 +1,9 @@
-version: "3.9"
-
 services:
   vllm-medgemma:
     image: vllm-rocm
     profiles: ["rocm"]
+    # Set for NVIDIA in the files below this one.
+    gpus: !reset null
     devices:
       - /dev/kfd
       - /dev/dri
@@ -21,6 +21,7 @@ services:
   medasr:
     image: vllm-rocm
     profiles: ["rocm"]
+    gpus: !reset null
     devices:
       - /dev/kfd
       - /dev/dri
@@ -40,6 +41,7 @@ services:
       context: ./services/segmenter
       dockerfile: Dockerfile.rocm
     image: radiolyze-segmenter-rocm
+    gpus: !reset null
     devices:
       - /dev/kfd
       - /dev/dri

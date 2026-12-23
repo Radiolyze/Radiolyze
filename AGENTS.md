@@ -50,8 +50,9 @@ npm run dev
 ## Tests and Checks
 - Frontend tests: `npm run test`
 - Lint: `npm run lint`
-- Backend smoke test: `./scripts/smoke-backend.sh`
-  - Optional: `API_BASE_URL=http://localhost:8000 ./scripts/smoke-backend.sh`
+- Backend smoke test, with the password from `.env`: `ADMIN_PASSWORD=admin ./scripts/smoke-backend.sh`
+  - Optional: `API_BASE_URL=http://localhost:8000 ADMIN_PASSWORD=... ./scripts/smoke-backend.sh`
+- Production setup and backup, each with a stack of its own: `./scripts/tests/production.sh`, `./scripts/tests/backup-restore.sh`
 
 ## Architecture Notes (brief)
 - UI consists of Left Sidebar, Viewer, Right Panel.

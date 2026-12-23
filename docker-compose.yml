@@ -64,6 +64,7 @@ services:
       WS_HEARTBEAT_INTERVAL_SECONDS:
       WS_IDLE_TIMEOUT_SECONDS:
       WS_ALLOW_QUERY_TOKEN:
+      PSEUDONYM_KEY:
       SEGMENTATION_AUDIT_MESH_DOWNLOADS:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD - see env.example}@db:5432/${POSTGRES_DB:-app}
       # Signs the auth cookie. Never defaulted here: backend/app/auth.py only
@@ -390,7 +391,7 @@ services:
       - --gpu-memory-utilization
       - "0.15"
       - --served-model-name
-      - medasr
+      - google/medasr # As in MEDASR_MODEL above.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 30s

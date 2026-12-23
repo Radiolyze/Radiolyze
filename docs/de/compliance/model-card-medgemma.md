@@ -1,6 +1,6 @@
 # Model Card – MedGemma (via vLLM)
 
-**Erstellt:** 2026-04-25  
+**Erstellt:** 2026-04-25, gegen Googles Model Card und den Code geprueft: 2026-12-23  
 **Bezug:** EU AI Act Annex IV § 6 / § 11
 
 ---
@@ -9,11 +9,11 @@
 
 | Feld | Wert |
 |------|------|
-| Modell-Familie | MedGemma (Google DeepMind) |
-| Varianten | `google/medgemma-4b-it`, `google/medgemma-27b-it` (konfigurierbar via `VLLM_MODEL`) |
+| Modell-Familie | MedGemma (Google) |
+| Standardmodell | `google/medgemma-1.5-4b-it`, festgelegt im Kommando von `vllm-medgemma` in `docker-compose.yml`, bereitgestellt unter dem Namen `medgemma-radiology` |
 | Modalitaet | Multimodal: Text + Bild (Radiologie-JPEG/PNG) |
 | Serving-Framework | vLLM (OpenAI-kompatibler Chat-Completions-Endpunkt) |
-| Einsatzmodus | Radiologie-Reporting-Assistent (Impression, Localization) |
+| Einsatzmodus | Textvorschlaege fuer Berichte, Lokalisierung auf Roentgen-Thorax |
 
 ---
 
@@ -21,8 +21,10 @@
 
 ### 2.1 Vorgesehene Verwendung
 
-- Generierung von radiologischen Befund-Impressionen aus strukturierten Findings + DICOM-Bildern.
-- Bounding-Box-Lokalisierung auffaelliger Regionen in Einzelframes.
+Nur fuer Forschung und Lehre, siehe [Disclaimer](../legal/disclaimer.md):
+
+- Textvorschlaege fuer Berichte aus Befundtext + DICOM-Bildern.
+- Bounding-Box-Lokalisierung auffaelliger Regionen auf einzelnen Roentgen-Thorax-Aufnahmen (CR/DX; andere Modalitaeten werden abgelehnt).
 - Assistenz bei der Berichterstellung – **kein autonomer Diagnose-Ersatz**.
 
 ### 2.2 Nicht vorgesehene Verwendung (Out-of-scope)
@@ -30,43 +32,48 @@
 - Autonome Befundentscheidungen ohne Arzt-Freigabe.
 - Einsatz ausserhalb der radiologischen Bildgebung (Histologie, Endoskopie, etc.).
 - Primaere Diagnose bei Notfaellen ohne parallele klinische Bewertung.
-- Paedriatrische oder schwangerschaftsbezogene Befundung ohne spezifische Validierung.
+- Paediatrische oder schwangerschaftsbezogene Befundung ohne spezifische Validierung.
+
+Google erklaert, dass die Ausgaben nicht dafuer gedacht sind, Diagnosen oder Behandlungsentscheidungen direkt zu stuetzen, und dass das Modell fuer den konkreten Einsatz validiert werden muss.
 
 ---
 
 ## 3. Trainingsdaten (Upstream)
 
-MedGemma ist ein von Google DeepMind veroeffentlichtes Basismodell. Radiolyze
-betreibt **kein eigenes Vortraining**. Die nachfolgenden Informationen basieren
-auf der oeffentlichen Modell-Dokumentation (Stand: 2025).
+MedGemma ist ein von Google veroeffentlichtes Modell. Radiolyze
+betreibt **kein eigenes Vortraining**. Die nachfolgenden Informationen fassen
+Googles Model Card zu MedGemma 1.5 zusammen.
 
 | Kategorie | Details |
 |-----------|---------|
-| Architektur | Gemma 2 (Transformer Decoder) + SigLIP Vision Encoder |
-| Basis-Vortraining | Umfangreiche Webdaten (Common Crawl, Buchs, Code) via Gemma 2 |
-| Medizinisches Fine-Tuning | Radiology reports (MIMIC-CXR), Pathologie-Slides, ophthalmologische Bilder, medizinische Fragestellungen (MedQA, MedMCQA, PubMedQA) |
-| Lizenz | Gemma Terms of Use + Health AI Developer Foundations Terms |
-| Quelle | https://ai.google.dev/gemma/docs/medgemma |
+| Architektur | Gemma 3 (Transformer Decoder) + SigLIP Vision Encoder |
+| Basis-Vortraining | Grosser Korpus aus Text und Code (Gemma 3) |
+| Medizinisches Training | De-identifizierte medizinische Daten: Roentgen-Thorax mit Berichten (MIMIC-CXR), CT und MR, Histopathologie, ophthalmologische und dermatologische Bilder, medizinische Texte und Fragen; oeffentliche und proprietaere Datensaetze |
+| Lizenz | Health AI Developer Foundations Terms |
+| Quelle | https://huggingface.co/google/medgemma-1.5-4b-it |
 
 > **Hinweis:** Vollstaendige Informationen zu Trainingsdaten, Datenquellen und
 > Evaluierungsmetriken des Upstream-Modells sind im Google MedGemma Technical
 > Report dokumentiert. Fuer regulatorische Pruefzwecke wird empfohlen, den
-> aktuellen Technical Report von Google DeepMind anzufordern.
+> aktuellen Technical Report heranzuziehen.
 
 ---
 
 ## 4. Evaluationsmetriken (Upstream)
 
-Gemaess oeffentlichem MedGemma Technical Report (Google, 2025):
+Googles eigene Angaben zu MedGemma 1.5 4B, in Prozent:
 
-| Benchmark | Aufgabe | Metrik | MedGemma-4B | MedGemma-27B |
-|-----------|---------|--------|-------------|--------------|
-| CheXpert | Chest X-Ray Klassifikation | AUC | ~0.85 | ~0.89 |
-| MIMIC-CXR Report Gen. | Radiologie-Report-Generierung | RadGraph F1 | ~0.42 | ~0.46 |
-| VQA-RAD | Radiologisches Visual Q&A | Accuracy | ~0.68 | ~0.73 |
-| MedQA (USMLE) | Medizinisches QA | Accuracy | ~0.67 | ~0.74 |
+| Benchmark | Aufgabe | Metrik | MedGemma 1.5 4B |
+|-----------|---------|--------|-----------------|
+| CheXpert | Chest X-Ray Klassifikation | Macro F1 (5 Befunde) | 48.2 |
+| MIMIC-CXR | Chest X-Ray Klassifikation | Macro F1 (5 Befunde) | 89.5 |
+| MIMIC-CXR | Radiologie-Report-Generierung | RadGraph F1 | 27.2 |
+| CT-RATE | CT Klassifikation (18 Befunde) | Macro F1 | 27.0 |
+| VQA-RAD | Radiologisches Visual Q&A | Accuracy (geschlossene Fragen) | 70.2 |
+| MedQA | Medizinisches QA | Accuracy | 69.1 |
 
-> Die Metriken sind Richtwerte aus oeffentlich verfuegbaren Benchmarks.
+> Ueber die Qualitaet der Berichte in Radiolyze sagen die Benchmarks nichts; sie wurde
+> nicht gemessen.
 > Lokale Validierungsmessungen fuer den spezifischen Einsatzkontext (DE, klinische
 > Praxis) muessen vom Betreiber separat erhoben werden (Art. 9 EU AI Act).
 
@@ -76,11 +83,13 @@ Gemaess oeffentlichem MedGemma Technical Report (Google, 2025):
 
 | Einschraenkung | Beschreibung | Mitigation in Radiolyze |
 |---------------|-------------|------------------------|
-| Sprachbias | Vortraining ueberwiegend auf Englisch; DE-Befunde werden korrekt prozessiert, aber Nuancen koennen abweichen | Prompts in EN; DE-Uebersetzung im Frontend |
-| Populationsbias | Trainingsdaten stammen primaer aus US-/westlichen Kliniken | Lokale Validierung empfohlen |
-| Modalitaetsbias | Staerker bei Chest X-Ray als bei seltenen Modalitaeten (PET, Nuklearmedizin) | Modell-Version und Konfidenz im UI sichtbar |
-| Halluzinationen | Wie alle LLMs kann MedGemma Befunde generieren, die nicht im Bild vorhanden sind | Human-Oversight obligatorisch; QA-Checks |
-| Bildqualitaet | Schlechte DICOM-Qualitaet (Bewegungsartefakte, Rauschen) reduziert Genauigkeit | Bildqualitaets-QA-Checks; Radiologe prueft Overlay |
+| Sprachbias | Google hat ueberwiegend auf Englisch evaluiert; in deutschen Berichten koennen Nuancen fehlen, oder die Antwort kommt auf Englisch | Keine. Der Prompt bittet um die Sprache des Befundtexts, "wenn moeglich" |
+| Populationsbias | Viele der Trainingsdatensaetze stammen aus US-Einrichtungen | Keine; lokale Validierung noetig |
+| Mehrere Bilder | Google hat ueberwiegend einzelne Bilder evaluiert, nicht das Verstaendnis mehrerer | Keine. Radiolyze sendet bis zu 16 aktuelle Bilder und 8 der Voruntersuchung |
+| Modalitaetsbias | Trainiert unter anderem mit Roentgen-Thorax, CT und MR; andere Modalitaeten kommen in den Benchmarks nicht vor | Lokalisierung nur auf Roentgen-Thorax; Textvorschlaege sind nicht eingeschraenkt |
+| Halluzinationen | Wie alle LLMs kann MedGemma Befunde generieren, die nicht im Bild vorhanden sind | Text ist ein Vorschlag; ein Mensch muss unterschreiben. Die QA-Checks vergleichen Text und Bild nicht |
+| Bildqualitaet | Schlechte DICOM-Qualitaet (Bewegungsartefakte, Rauschen) reduziert Genauigkeit | Keine; die Bildqualitaet wird nicht geprueft |
+| Konfidenz | Das Modell liefert keine Zahl. Die App zeigt den eingestellten Standardwert (`VLLM_DEFAULT_CONFIDENCE`, 0 %) | Angabe ignorieren |
 
 ---
 
@@ -88,36 +97,40 @@ Gemaess oeffentlichem MedGemma Technical Report (Google, 2025):
 
 | Parameter | ENV-Variable | Standardwert |
 |-----------|-------------|--------------|
-| Modell-ID | `VLLM_MODEL` | `google/medgemma-4b-it` |
-| Endpunkt | `VLLM_BASE_URL` | `http://vllm:8000` |
-| Temperatur | `VLLM_TEMPERATURE` | 0.1 (deterministisch) |
-| Max Tokens | `VLLM_MAX_TOKENS` | 512 |
-| Guided JSON | Automatisch via `guided_json` Parameter | Aktiviert fuer strukturierte Outputs |
+| Modellname in Anfragen | `INFERENCE_MODEL_VERSION`, sonst `VLLM_MODEL_NAME` | `medgemma-radiology` |
+| Endpunkt | `VLLM_BASE_URL` | `http://vllm-medgemma:8000/v1` |
+| Temperatur | `VLLM_TEMPERATURE` | 0.1 (nicht deterministisch) |
+| Max Tokens | `VLLM_MAX_TOKENS` | 4096 |
+| Guided JSON | `VLLM_GUIDED_JSON` | `true`, fuer strukturierte Outputs |
+
+Die ersten beiden stehen fest in `docker-compose.yml`; dort oder in einem Overlay aendern.
 
 ---
 
 ## 7. Audit-Trail
 
 Jeder Inference-Aufruf erzeugt einen `InferenceJob`-Eintrag mit:
-- `model_version` (aus `VLLM_MODEL`)
-- `input_hash` (SHA-256 der DICOM-Metadaten + Findings-Text)
+
+- `model_version` (der konfigurierte Name wie `medgemma-radiology`, oder `mock-…` bei Demo-Text; nicht die Revision des Modells)
+- `input_hash` (SHA-256 ueber Studien-ID, Befundtext und Bild-Referenzen)
 - `queued_at`, `started_at`, `completed_at`
-- `metadata_json` mit `image_refs` (InstanceUIDs, Frame-Indices)
+- `summary_text`, der vom Modell gelieferte Text
+- `metadata` mit `image_refs` (InstanceUIDs, Frame-Indices) und der Version der Prompts
 
 ---
 
 ## 8. Versionierung & Update-Prozess
 
-1. Modell-Update: `VLLM_MODEL` ENV-Variable aendern + Container-Neustart.
-2. Alle neuen Model-Versionen erzeugen einen neuen Audit-Event-Trail.
-3. Nach Modell-Update: Drift-Monitoring fuer 2 Wochen engmaschig beobachten.
-4. Signifikante Versionsaenderungen erfordern interne Validierung vor Prod-Deployment.
+1. Modell im Kommando von `vllm-medgemma` aendern und den Container neu starten.
+2. Zugleich `--served-model-name` und die Namen aus der Tabelle oben aendern. Sonst tragen die Ergebnisse beider Modelle im Audit-Log denselben Namen.
+3. Nach einem Update die Drift-Seite engmaschig beobachten. Sie zeigt Fehler und QA-Ergebnisse, nicht die medizinische Qualitaet.
+4. Jedes neue Modell vor dem Einsatz validieren.
 
 ---
 
 ## 9. Kontakt & Verantwortung
 
-- **Modell-Hersteller:** Google DeepMind (google/medgemma)
+- **Modell-Hersteller:** Google (`google/medgemma-1.5-4b-it`)
 - **Systembetreiber / Inverkehrbringer:** (TBD Organisation – Annex IV § 1)
 - **Technischer Ansprechpartner:** (TBD)
 

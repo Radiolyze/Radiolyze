@@ -30,9 +30,11 @@ docker compose down
 ```bash
 docker compose restart backend
 docker compose restart orthanc
-docker compose restart postgres
-docker compose restart vllm
+docker compose restart db
+docker compose restart vllm-medgemma
 ```
+
+`restart` liest Änderungen in `.env` nicht ein; dafür `docker compose up -d` verwenden.
 
 ### Vollständiger Dienst-Status
 
@@ -44,25 +46,27 @@ docker compose ps
 
 ## Health Checks
 
-Alle Health Checks auf einmal ausführen:
+Alle Health Checks auf einmal ausführen. Der Benutzer ist `ORTHANC_USERNAME`, das Passwort `ORTHANC_PASSWORD` aus `.env`. Mit `prod.yml` für das Backend `https://<eigene Adresse>/api/v1/health` verwenden.
 
 ```bash
 echo "=== Backend ===" && curl -sf http://localhost:8000/api/v1/health || echo "FAIL"
-echo "=== Orthanc ===" && curl -sf -u orthanc:orthanc http://localhost:8042/api/system | python3 -c "import sys,json; d=json.load(sys.stdin); print('OK -', d.get('DicomAet','?'))" || echo "FAIL"
+echo "=== Orthanc ===" && curl -sf -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/system | python3 -c "import sys,json; d=json.load(sys.stdin); print('OK -', d.get('DicomAet','?'))" || echo "FAIL"
 echo "=== Postgres ===" && docker compose exec db pg_isready -U app || echo "FAIL"
 echo "=== Redis ===" && docker compose exec redis redis-cli ping || echo "FAIL"
-echo "=== vLLM ===" && curl -sf http://localhost:8001/v1/models || echo "FAIL (kein GPU?)"
+echo "=== vLLM ===" && curl -sf http://localhost:8002/v1/models || echo "FAIL (kein GPU?)"
 ```
 
 ### Erwarteter gesunder Zustand
 
 | Dienst | Gesunde Antwort |
 |---|---|
-| Backend | `{"status": "ok", ...}` |
+| Backend | `{"status":"ok"}` |
 | Orthanc | JSON mit `DicomAet`-Feld |
-| PostgreSQL | `postgres:5432 - accepting connections` |
+| PostgreSQL | `/var/run/postgresql:5432 - accepting connections` |
 | Redis | `PONG` |
 | vLLM | JSON mit Modellliste |
+
+`{"status":"ok"}` sagt nur, dass das Backend läuft. Ob es die anderen Dienste erreicht, zeigt die Seite `/dashboard` oder angemeldet `GET /api/v1/health/detailed`. `error` heißt nicht erreichbar. vLLM und Orthanc zeigen auch dann `degraded`, wenn sie funktionieren, weil die Prüfung ohne Anmeldung (Orthanc) oder am falschen Pfad (vLLM) fragt; für sie die Befehle oben verwenden.
 
 ---
 
@@ -76,7 +80,7 @@ nvidia-smi dmon -s u -d 5
 nvidia-smi
 
 # vLLM Prometheus-Metriken
-curl -s http://localhost:8001/metrics | grep -E "vllm_gpu_cache|num_requests"
+curl -s http://localhost:8002/metrics | grep -E "^vllm:.*(cache_usage|num_requests)"
 ```
 
 ---
@@ -89,13 +93,16 @@ docker compose logs --tail=100
 
 # Einzelnen Dienst in Echtzeit verfolgen
 docker compose logs -f backend
-docker compose logs -f vllm
+docker compose logs -f vllm-medgemma
 
 # Nach Fehlern suchen
 docker compose logs backend | grep -i error | tail -20
 
-# Worker-Logs
+# KI-Jobs
 docker compose logs worker | tail -50
+
+# Diktat: Das Backend ruft den ASR-Dienst selbst auf
+docker compose logs medasr | tail -50   # oder whisper-asr
 
 # Segmentierungen: Verfolgung des Jobs und die Berechnung selbst
 docker compose logs worker-segmentation segmenter | tail -50
@@ -118,19 +125,18 @@ Nützliche SQL-Abfragen:
 SELECT status, COUNT(*) FROM reports GROUP BY status;
 
 -- Aktuelle Audit-Events
-SELECT created_at, event_type, report_id FROM audit_events
-ORDER BY created_at DESC LIMIT 20;
+SELECT timestamp, event_type, report_id FROM audit_events
+ORDER BY seq DESC LIMIT 20;
 
 -- Audit-Log-Größe prüfen
 SELECT pg_size_pretty(pg_total_relation_size('audit_events'));
 
 -- Letzte Inferenz-Jobs
-SELECT created_at, status, model_version, duration_ms
-FROM audit_events WHERE event_type LIKE 'inference_%'
-ORDER BY created_at DESC LIMIT 10;
+SELECT queued_at, status, model_version, completed_at - started_at AS dauer, error_message
+FROM inference_jobs ORDER BY queued_at DESC LIMIT 10;
 ```
 
-### Manuelles Datenbank-Backup
+### Manuelles Backup
 
 ```bash
 ./scripts/backup.sh /backup
@@ -145,8 +151,8 @@ Vollständiges Verfahren: [Backup und Recovery](../admin/backup-recovery.md)
 ### Studienanzahl prüfen
 
 ```bash
-curl -s -u orthanc:orthanc http://localhost:8042/statistics \
-  | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'{d[\"CountStudies\"]} Studien, {d[\"CountInstances\"]} Instanzen')"
+curl -s -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/statistics \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['CountStudies'], 'Studien,', d['CountInstances'], 'Instanzen')"
 ```
 
 ### Orthanc Web-UI
@@ -157,7 +163,7 @@ curl -s -u orthanc:orthanc http://localhost:8042/statistics \
 
 ```bash
 # Eine DICOM-Datei hochladen
-curl -s -u orthanc:orthanc \
+curl -s -u "orthanc:$ORTHANC_PASSWORD" \
   -X POST http://localhost:8042/instances \
   -H "Content-Type: application/dicom" \
   --data-binary @/pfad/zur/studie.dcm
@@ -181,11 +187,12 @@ docker compose logs --tail=30 orthanc
 
 | Symptom | Dienst | Lösung |
 |---|---|---|
-| UI lädt nicht | Frontend | `docker compose restart frontend` oder NGINX prüfen |
-| Arbeitsliste leer | Orthanc / Backend | Orthanc Health prüfen; `docker compose restart backend` |
-| KI liefert Fehler | vLLM | GPU prüfen; siehe [GPU-Fehlerbehebung](../admin/gpu-setup.md#fehlerbehebung) |
-| ASR transkribiert nicht | Worker / Whisper | `docker compose restart worker` |
-| „Datenbank-Verbindungsfehler" | PostgreSQL | `docker compose restart postgres backend` |
+| UI lädt nicht | Frontend | `docker compose logs frontend`; `docker compose restart frontend` |
+| Arbeitsliste leer | Orthanc / Backend | Orthanc Health prüfen. Der Proxy verweigert Bilder auch, solange das Backend nicht läuft |
+| KI liefert Fehler | vLLM / Worker | `docker compose logs worker vllm-medgemma`; siehe [GPU-Fehlerbehebung](../admin/gpu-setup.md#fehlerbehebung) |
+| KI-Jobs bleiben „in Warteschlange“ | Worker | `docker compose ps worker`; `docker compose restart worker` |
+| ASR transkribiert nicht | MedASR / Whisper | `docker compose restart medasr` oder `whisper-asr` |
+| „Datenbank-Verbindungsfehler" | PostgreSQL | `docker compose restart db backend` |
 | „Redis-Verbindungsfehler" | Redis | `docker compose restart redis worker worker-segmentation` |
 | Berichte werden nicht gespeichert | Backend / DB | Backend-Logs prüfen; `docker compose restart backend` |
 
@@ -210,10 +217,12 @@ docker compose logs --tail=30 orthanc
 ### Vor der Wartung
 
 1. Radiologen über Nicht-Verfügbarkeit informieren
-2. Laufende KI-Jobs abwarten:
+2. Laufende KI-Jobs und Segmentierungen abwarten:
    ```bash
-   docker compose exec redis redis-cli llen rq:queue:default
-   # Warten bis 0 zurückgegeben wird
+   docker compose exec db psql -U app app -tc \
+     "SELECT (SELECT count(*) FROM inference_jobs WHERE status IN ('queued', 'started'))
+           + (SELECT count(*) FROM segmentation_jobs WHERE status IN ('queued', 'started'))"
+   # Warten bis 0 zurückgegeben wird. Alte Jobs, deren Worker starb, können mitgezählt werden.
    ```
 3. Backup vor Änderungen erstellen
 
@@ -239,8 +248,10 @@ docker compose up --build -d
 |---|---|
 | Festplattenspeicher | `df -h /var/lib/docker` |
 | Docker-Volume-Größen | `docker system df -v` |
-| Backup-Vollständigkeit | `ls -lh /backup/*.sql \| tail -10` |
-| Fehlerrate in Logs | `docker compose logs --since 7d backend \| grep -c ERROR` |
+| Backup-Vollständigkeit | `du -sh /backup/radiolyze-*Z \| tail -10`; kein übrig gebliebenes `*.partial` |
+| Endgültig gescheiterte Jobs | `failed-inference` und `failed-segmentation` in `GET /api/v1/metrics` |
+| Audit-Log unversehrt | `GET /api/v1/audit-log/verify` als Admin: `"valid": true` |
+| Fehlerrate in Logs | `docker compose logs --since 168h backend \| grep -c ERROR` |
 | GPU-VRAM-Headroom | `nvidia-smi --query-gpu=memory.used,memory.total --format=csv` |
 
 ---
@@ -248,13 +259,16 @@ docker compose up --build -d
 ## Radiolyze aktualisieren
 
 ```bash
+./scripts/backup.sh /backup
 git pull origin main
 docker compose up --build -d
 docker compose ps
 curl http://localhost:8000/api/v1/health
 ```
 
-Datenbank-Migrationen laufen automatisch beim Backend-Start.
+Der Dienst `migrate` wendet Datenbank-Migrationen an, bevor das Backend startet. Kommt das
+Backend nach einem Update nicht hoch, zuerst dort nachsehen: `docker compose logs migrate`.
+Hinweise zu einzelnen Versionen: [Deployment-Leitfaden](../admin/deployment.md#aktualisieren).
 
 ---
 

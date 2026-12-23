@@ -6,244 +6,155 @@ Step-by-step guide for replacing or upgrading the AI inference backend in Radiol
 
 ## Supported Backends
 
-Radiolyze uses an OpenAI-compatible chat completions API to talk to the inference backend. Any backend that implements this API can be used.
+Radiolyze uses an OpenAI-compatible chat completions API to talk to the inference backend.
 
 | Backend | Description | Use case |
 |---|---|---|
-| **vLLM + MedGemma** | Default — GPU-accelerated local inference | Production (GPU server) |
-| **vLLM + other model** | Any HuggingFace model served via vLLM | Research / experimentation |
-| **Ollama** | Local CPU/GPU inference, simpler setup | Development / low-resource |
-| **OpenAI API** | Cloud inference (GPT-4o, GPT-4V) | Evaluation / no GPU available |
-| **Groq / Together AI** | Third-party OpenAI-compatible endpoints | Evaluation / fallback |
+| **vLLM + MedGemma** | Default — GPU-accelerated local inference | GPU server |
+| **vLLM + other model** | Any vision model from Hugging Face served via vLLM | Research / experimentation |
+| **Another OpenAI-compatible server** | For example Ollama | Only for text, see below |
 
-!!! warning "Privacy: cloud backends"
-    Cloud backends (OpenAI, Groq, Together AI) send DICOM image data and findings text to external servers. This is **incompatible with clinical use** unless explicit patient consent and a Data Processing Agreement are in place. Use cloud backends for evaluation only, with anonymised or synthetic data.
+!!! danger "Only servers you trust"
+    The backend sends the findings text and links to the images. **These links contain Orthanc's user name and password**, because the model server fetches the images itself. Never point `VLLM_BASE_URL` to a cloud service or to any server outside your control.
 
 ---
 
 ## How the Backend is Configured
 
-All backend settings are in `.env`:
+The model and its address are in the compose files, not in `.env`:
 
-```bash
-# Which model to load in vLLM
-VLLM_MODEL=google/medgemma-4b-it
+| What | Where | Value |
+|---|---|---|
+| Model | `command` of `vllm-medgemma` | `google/medgemma-1.5-4b-it` |
+| Name under which vLLM offers it | `--served-model-name` in the same command | `medgemma-radiology` |
+| Name the backend asks for | `VLLM_MODEL_NAME` and `INFERENCE_MODEL_VERSION` of `backend` and `worker` | `medgemma-radiology` |
+| Address | `VLLM_BASE_URL` of `backend` and `worker` | `http://vllm-medgemma:8000/v1` |
+| Key, if the server needs one | `VLLM_API_KEY` of `backend` and `worker` | *(none)* |
 
-# Base URL of the OpenAI-compatible endpoint
-VLLM_BASE_URL=http://vllm:8000
+The two names have to match, otherwise vLLM refuses the request. The name is also what the audit log records as `model_version`, so choose one that identifies the model.
 
-# Inference parameters
-VLLM_TEMPERATURE=0.1
-VLLM_MAX_TOKENS=512
-```
-
-The FastAPI backend reads these at startup and sends all inference requests to `VLLM_BASE_URL`. No code changes are needed to switch backends — only `.env` and optionally `docker-compose.yml`.
+In `.env` you can set `VLLM_TEMPERATURE`, `VLLM_TOP_P`, `VLLM_MAX_TOKENS`, `VLLM_GUIDED_JSON` and `VLLM_SCHEMA_STRICT`.
 
 ---
 
-## Switching MedGemma 4B → 27B
+## Switching to Another Model
 
-**Requirements:** GPU with ≥ 40 GB VRAM (e.g. A100 80 GB, two A100 40 GB).
+The model has to accept several images per request and needs a context that fits them.
 
-```bash
-# 1. Edit .env
-VLLM_MODEL=google/medgemma-27b-it
+**1.** Accept the terms of the model on Hugging Face if it is gated, and set `HUGGINGFACE_HUB_TOKEN` in `.env`.
 
-# 2. Accept Hugging Face terms for medgemma-27b-it (if not already done)
-# Visit: https://huggingface.co/google/medgemma-27b-it
+**2.** Write an overlay. It replaces the whole command, so take over the options from `docker-compose.yml`:
 
-# 3. For multi-GPU, edit docker/compose/gpu.yml
-#    Add --tensor-parallel-size 2 to vllm command args
-
-# 4. Restart vLLM
-docker compose restart vllm
-
-# 5. Monitor VRAM
-watch -n 2 nvidia-smi
-
-# 6. Verify model loaded
-curl http://localhost:8001/v1/models
+```yaml
+# docker/compose/my-model.yml
+services:
+  vllm-medgemma:
+    command:
+      - serve
+      - your-org/your-model
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --max-model-len
+      - "32768"
+      - --max-num-seqs
+      - "4"
+      - --gpu-memory-utilization
+      - "0.90"
+      - --served-model-name
+      - your-model-v1
+  backend:
+    environment: &model
+      VLLM_MODEL_NAME: your-model-v1
+      INFERENCE_MODEL_VERSION: your-model-v1
+  worker:
+    environment: *model
 ```
 
-Expected VRAM usage: ~28 GB (4B) → ~55 GB (27B).
+For several GPUs add `--tensor-parallel-size 2`.
+
+**3.** Start with it. `restart` is not enough, because it does not read the new configuration:
+
+```bash
+docker compose -f docker-compose.yml -f docker/compose/gpu.yml -f docker/compose/my-model.yml \
+  --profile gpu up -d
+
+docker compose logs -f vllm-medgemma     # until the model is loaded
+curl http://localhost:8002/v1/models
+```
+
+**4.** Check the prompts. They are written for MedGemma; other models may need other instructions. See [Prompting](../development/prompting.md).
 
 ---
 
-## Switching to a Different HuggingFace Model
+## Using Another Server
 
-Radiolyze works with any multimodal model that supports the OpenAI chat completions format with image inputs.
+Set `VLLM_ENABLED: "true"`, `VLLM_BASE_URL` (with `/v1` at the end) and the two names in an overlay for `backend` and `worker`. The server has to
 
-**Compatibility requirements:**
-- Must support `image_url` content in messages
-- Must support `guided_json` parameter (or equivalent structured output)
-- Must accept the prompt format used in `backend/app/inference_clients/`
+- fetch the images from `http://orthanc:8042` itself; servers outside the Docker network cannot do that,
+- understand `response_format` with `json_object`. If it refuses the additional `schema`, set `VLLM_GUIDED_JSON=false` in `.env`.
 
-```bash
-# 1. Edit .env
-VLLM_MODEL=your-org/your-model-name
-
-# 2. Set Hugging Face token if the model is gated
-HUGGINGFACE_HUB_TOKEN=hf_xxxxxxxxxxxxxxxxxx
-
-# 3. Restart vLLM to load the new model
-docker compose restart vllm
-
-# 4. Check model loaded correctly
-curl http://localhost:8001/v1/models
-docker compose logs vllm --tail=50
-```
-
-**Prompt compatibility:** The system prompt in `backend/app/inference_clients/` is tuned for MedGemma. If switching to a different model family, review and test the prompt — other models may require different formatting or instruction styles.
+Ollama only accepts images embedded in the request. It therefore answers when a findings text is sent without images, and for volumes, whose slices are embedded, but not to the AI buttons of the app, which send links to the images.
 
 ---
 
-## Switching to Ollama
-
-Ollama provides a simpler setup for development, useful when no GPU is available.
+## Testing the New Model
 
 ```bash
-# 1. Install Ollama
-curl -fsSL https://ollama.com/install.sh | sh
+API=http://localhost:8000/api/v1
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}' $API/auth/login
 
-# 2. Pull a vision model (e.g. llava-med or llava)
-ollama pull llava
-
-# 3. Ollama exposes an OpenAI-compatible API on port 11434
-# Edit .env:
-VLLM_BASE_URL=http://host.docker.internal:11434
-VLLM_MODEL=llava
-
-# 4. Restart backend
-docker compose restart backend worker
-
-# 5. Test
-curl http://host.docker.internal:11434/v1/models
+curl -b cookies.txt -H 'Content-Type: application/json' \
+  -d '{"findings_text":"2.3 cm nodule in the right upper lobe. No effusion."}' $API/inference/queue
+curl -b cookies.txt $API/inference/status/<job_id>
 ```
 
-!!! note "Image support"
-    Not all Ollama models support image inputs. Use a vision-capable model (`llava`, `llava-llama3`, `bakllava`). Medical-quality outputs will be lower than MedGemma.
+Then use "AI Analysis" on a study in the app. Check:
 
----
-
-## Switching to OpenAI API (Evaluation Only)
-
-!!! danger "Not for clinical use"
-    Patient data would leave your network. Only use with anonymised / synthetic data.
-
-```bash
-# Edit .env
-VLLM_BASE_URL=https://api.openai.com
-VLLM_MODEL=gpt-4o
-
-# Add OpenAI API key
-OPENAI_API_KEY=sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxx
-
-# The backend uses VLLM_BASE_URL — rename in your .env if needed:
-# Some installations use a wrapper; check backend/app/inference_clients/
-```
-
-The OpenAI API supports `image_url` content and structured JSON output (`response_format: json_object`), so it is compatible with the Radiolyze prompt format.
-
----
-
-## Prompt Compatibility Testing
-
-After switching any backend, verify the prompt works correctly:
-
-### 1. Manual test via API
-
-```bash
-curl -X POST http://localhost:8000/api/v1/inference/test \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "study_id": "YOUR_TEST_STUDY_ID",
-    "modality": "CXR"
-  }'
-```
-
-Check the response:
-- `impression` field is populated with coherent text
-- `key_findings` is a valid JSON array
-- `evidence_indices` is a valid integer array
-
-### 2. Check audit log
+- The text is coherent, without invented findings
+- `json_schema_valid` in `result.metadata` is `true`
+- The evidence images are plausible
+- `model_version` is the new name
 
 ```bash
 docker compose exec db psql -U app app -c \
-  "SELECT timestamp, metadata FROM audit_events WHERE event_type = 'inference_completed' ORDER BY seq DESC LIMIT 5"
+  "SELECT queued_at, status, model_version, completed_at - started_at AS duration, error_message
+   FROM inference_jobs ORDER BY queued_at DESC LIMIT 5"
 ```
 
-Verify `model_version` in the audit event matches your new model.
-
-### 3. Compare output quality
-
-Run the same study through the old and new model and compare impressions side by side. Key things to check:
-
-- Correct anatomical terminology
-- No hallucinated findings
-- Evidence indices map to plausible frames
-- JSON structure parses correctly
-
----
-
-## Structured Output — Prompt Compatibility Table
-
-Different models have different capabilities for structured output:
-
-| Backend | `guided_json` | `response_format: json_object` | Notes |
-|---|---|---|---|
-| vLLM | ✅ Yes | ✅ Yes | Use `guided_json` for schema enforcement |
-| Ollama | ✅ Yes (recent) | ✅ Yes | Ollama ≥ 0.3 required |
-| OpenAI API | — | ✅ Yes | Use `response_format` in request |
-| Groq | — | ✅ Yes | JSON mode supported |
-
-The backend automatically uses `guided_json` for vLLM. If you switch to a backend that does not support it, you may need to adjust `backend/app/inference_clients/` to use `response_format` instead.
+Before using the model for more than experiments, run the [validation](validation.md) again.
 
 ---
 
 ## After Switching: Drift Monitoring
 
-After any model change, monitor quality for at least 2 weeks:
+The page `/monitoring` compares the last days with the ones before: failure rate of the AI jobs, QA pass rate and score. Rising failures point to a problem with prompt, format or memory. Medical quality is not visible there.
 
 ```bash
-# Check QA acceptance rate
-curl http://localhost:8000/api/v1/monitoring/drift
-
-# Watch audit log for inference errors
 docker compose exec db psql -U app app -c \
-  "SELECT timestamp, metadata FROM audit_events WHERE event_type = 'inference_failed' ORDER BY seq DESC LIMIT 20"
+  "SELECT queued_at, error_message FROM inference_jobs WHERE status = 'failed' ORDER BY queued_at DESC LIMIT 20"
 ```
-
-Alert thresholds to watch:
-- Inference error rate > 5% → investigate prompt or model compatibility
-- QA pass rate drops > 10 percentage points → model output format may have changed
-- Inference latency increases > 2× → GPU resource or context length issue
 
 ---
 
 ## Reverting to Previous Model
 
-Model configuration is stored only in `.env`. Reverting is instant:
+Start again without the overlay:
 
 ```bash
-# Edit .env — restore previous VLLM_MODEL value
-VLLM_MODEL=google/medgemma-4b-it
-
-# Restart vLLM
-docker compose restart vllm
-
-# Verify
-curl http://localhost:8001/v1/models
+docker compose -f docker-compose.yml -f docker/compose/gpu.yml --profile gpu up -d
+curl http://localhost:8002/v1/models
 ```
 
-All audit events record the model version at the time of inference, so historical reports remain fully traceable even after a model change.
+The results of the other model keep its name.
 
 ---
 
 ## Related
 
-- [MedGemma Deep Dive](medgemma.md) — model architecture, benchmarks, configuration
+- [MedGemma Deep Dive](medgemma.md) — configuration and structured output
 - [Validation Guide](validation.md) — how to benchmark a new model
 - [GPU Setup](../admin/gpu-setup.md) — hardware requirements
 - [Inference Architecture](../architecture/medgemma-usage.md) — implementation details

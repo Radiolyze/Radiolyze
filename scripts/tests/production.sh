@@ -119,6 +119,10 @@ count() { pacs /tools/find -d "{\"Level\":\"Instance\",\"Query\":{\"Modality\":\
 expect "as one object of the same study" "1 image, 1 report, 1 study" \
   "$(count CR) image, $(count SR) report, $(pacs /studies | grep -c -- '-') study"
 
+CURL_CA_BUNDLE="$TLS_CERTS_DIR/fullchain.pem" NO_PROXY=localhost API_BASE_URL="$SITE" \
+  ./scripts/smoke-backend.sh > /dev/null
+echo "ok: the smoke test"
+
 # --- Operation --------------------------------------------------------------
 without_restart=""
 for id in $(docker compose ps -q); do

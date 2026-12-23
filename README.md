@@ -1,6 +1,6 @@
 # Radiolyze
 
-Radiology workflow system with AI-assisted report generation, DICOM viewer, speech recognition, and EU AI Act-compliant audit logging.
+Radiology workflow system with AI-assisted report generation, DICOM viewer, speech recognition, and audit logging.
 
 > **IMPORTANT — Research & teaching only (NOT a medical device)**
 >
@@ -12,14 +12,15 @@ Radiology workflow system with AI-assisted report generation, DICOM viewer, spee
 ## Features
 
 - **DICOM Viewer**: Cornerstone.js-based stack viewer with tools (zoom, pan, windowing, measurements), series navigation, and prior studies comparison
-- **AI Reporting**: MedGemma multimodal image analysis for automated findings and impressions
-- **Speech Input (ASR)**: MedASR or Whisper for medical dictation with live transcription
-- **QA Checks**: Automatic quality checks and structured validation
-- **Templates & Guidelines**: Institutional templates and guideline hints in the workflow
-- **Audit Logging**: Complete traceability of all actions (EU AI Act compliant)
-- **DICOM SR Export**: Structured reports as JSON or DICOM SR
-- **Batch Processing**: Queue-based reporting for multiple studies
-- **3D Tissue Segmentation** (M1): bone-mesh from CT volumes via dedicated `segmenter` microservice + interactive vtk.js mesh viewer with per-tissue toggles. Multi-organ via TotalSegmentator scheduled for M2 — see `docs/components/segmenter.md`.
+- **AI Reporting**: MedGemma drafts findings and impressions from images and text, on request; a person decides what enters the report
+- **Speech Input (ASR)**: MedASR or Whisper for medical dictation; the text appears when the recording is stopped
+- **QA Checks**: Rule-based checks before sign-off, extendable with your own rules; critical findings have to be acknowledged
+- **Signed Reports**: A finalized report cannot be edited, only supplemented by signed addenda
+- **Templates & Guidelines**: Built-in section templates and a searchable guidelines panel
+- **Audit Logging**: Report, AI, and account events in a hash chain that makes later changes detectable
+- **DICOM SR Export**: Structured reports as JSON or DICOM SR; exporting a signed report as DICOM SR also stores it in the PACS
+- **Batch Processing**: Overview of all reports with bulk approval and export
+- **3D Tissue Segmentation**: meshes from CT volumes via the `segmenter` microservice (bone threshold, or multi-organ via TotalSegmentator in the GPU images) + interactive vtk.js mesh viewer with per-tissue toggles — see `docs/en/components/segmenter.md`.
 
 ## Architecture
 
@@ -54,7 +55,7 @@ Radiology workflow system with AI-assisted report generation, DICOM viewer, spee
 ## Tech Stack
 
 **Frontend**
-- React 18 + TypeScript
+- React 19 + TypeScript
 - Vite (Build & Dev Server)
 - shadcn/ui + Tailwind CSS
 - Cornerstone.js (DICOM Rendering)
@@ -73,7 +74,7 @@ Radiology workflow system with AI-assisted report generation, DICOM viewer, spee
 - vLLM with MedGemma (multimodal analysis)
 - MedASR (speech recognition)
 - Whisper (self-hosted STT alternative)
-- Segmenter (FastAPI + SimpleITK + trimesh, Apache 2.0 TotalSegmentator slated for M2)
+- Segmenter (FastAPI + SimpleITK + trimesh, TotalSegmentator in the GPU images)
 
 ## Quick Start
 
@@ -174,7 +175,7 @@ Then hard-reload in the browser (`Ctrl+Shift+R`) with cache disabled in DevTools
 | Orthanc UI   | http://localhost:8042                  |
 | DICOMweb     | http://localhost:8042/dicom-web        |
 
-**Orthanc Login** (local development): `orthanc` / `orthanc`
+**Logins** (local development, from `env.dev`): Radiolyze `admin` / `admin`, Orthanc `orthanc` / `orthanc`
 
 Sample DICOM data is loaded automatically on first start.
 `ORTHANC_SEED_ENABLED=false` in `.env` turns that off.
@@ -213,18 +214,22 @@ npm run test
 # Lint
 npm run lint
 
-# Backend smoke test
-./scripts/smoke-backend.sh
+# Backend smoke test against a running stack, with the password from .env
+ADMIN_PASSWORD=admin ./scripts/smoke-backend.sh
 ```
 
 ## Pages / Routes
 
-| Route       | Description                                     |
-| ----------- | ----------------------------------------------- |
-| `/`         | Main workspace (viewer + reporting)             |
-| `/batch`    | Batch dashboard with bulk actions               |
-| `/history`  | Audit log and report history                    |
-| `/settings` | User settings                                   |
+| Route         | Description                                     |
+| ------------- | ----------------------------------------------- |
+| `/login`      | Login                                           |
+| `/`           | Main workspace (viewer + reporting)             |
+| `/batch`      | All reports, with bulk approval and export      |
+| `/history`    | Audit log                                       |
+| `/training`   | Training data export                            |
+| `/dashboard`  | Service status and counters                     |
+| `/monitoring` | Drift monitoring                                |
+| `/settings`   | User settings and prompts                       |
 
 ## Docker Directory
 
@@ -243,14 +248,16 @@ docker/
 
 ## Compliance (EU AI Act)
 
-The system implements requirements of the EU AI Act for high-risk AI:
+Nobody has assessed Radiolyze's compliance. A conformity assessment and a legal and clinical evaluation have not been done; they are the job of the manufacturer or operator.
 
-- **Art. 12**: Complete audit logging of all AI interactions
-- **Art. 13**: Transparency through status indicators and explanations
-- **Art. 14**: Human oversight via approval dialogs and editability
-- **Art. 15**: Robustness through fallback UI on inference failures
+These functions are meant to support the requirements for high-risk AI:
 
-Details: `docs/compliance/`
+- **Art. 12**: Audit log of AI jobs, report changes, and approvals
+- **Art. 13**: Status, model name, and prompt version of every AI result in the UI
+- **Art. 14**: AI text is a suggestion; signing takes a person who has opened the report
+- **Art. 15**: A failed AI job shows as failed; reporting works without AI
+
+Details: `docs/en/compliance/`
 
 ## Documentation
 

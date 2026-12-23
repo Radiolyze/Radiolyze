@@ -4,9 +4,10 @@
 
 The WebSocket delivers live events for:
 
-- ASR status (idle/listening/processing)
-- Inference status (queued/processing/error)
-- QA status (pending/checking/pass/warn/fail)
+- ASR status (idle/processing)
+- Inference status (queued/processing/idle/error)
+- QA status (pending/pass/warn/fail)
+- Status of the report, critical findings and peer reviews
 
 ## Endpoint
 
@@ -19,6 +20,8 @@ access logs. Every use is logged as a warning, and a deployment whose clients
 have migrated can reject it outright with `WS_ALLOW_QUERY_TOKEN=false`.
 
 Apart from the heartbeat described below, the server ignores incoming messages.
+Every connected user receives the events of all reports; they carry ids and
+statuses, and for critical findings the matched words, but no other report text.
 
 ## Heartbeat
 
@@ -61,23 +64,26 @@ Status update for an individual report:
   "type": "report_status",
   "reportId": "r-123",
   "payload": {
-    "asrStatus": "processing",
+    "asrStatus": "idle",
     "aiStatus": "processing",
-    "qaStatus": "checking",
+    "qaStatus": "pending",
     "status": "draft"
   },
-  "timestamp": "2026-01-20T10:40:12Z"
+  "timestamp": "2026-01-20T10:40:12+00:00"
 }
 ```
 
-Every field is optional; a payload only carries what changed.
+Every field is optional. Besides the ones above there are `asrConfidence`,
+`criticalAlerts` (new critical findings), `peerReviewStatus` and
+`peerReviewDecision`.
 
 `status` is the lifecycle status of the report itself (`pending`, `in_progress`,
 `draft`, `finalized`), as opposed to the status of a single sub-task. It is sent
-by `POST /api/v1/reports/{id}/finalize` and by `PATCH /api/v1/reports/{id}`. An
-AI result does not change it: it is a suggestion until someone saves it. Clients that render a report
-status — the queue badge, the approve button — need it to follow a change made
-in another session; without it they keep showing the state from their last fetch.
+by `POST /api/v1/reports/{id}/finalize`, by `PATCH /api/v1/reports/{id}` and,
+unchanged, when an AI job ends: an AI result is a suggestion until someone saves
+it. Clients that render a report status — the queue badge, the approve button —
+need it to follow a change made in another session; without it they keep showing
+the state from their last fetch.
 
 ## Client Integration
 
@@ -92,7 +98,7 @@ const { isConnected, lastEvent } = useWebSocket({
 ```
 
 Features:
-- Automatic reconnects (fixed interval)
+- Automatic reconnects with a growing delay
 - Connection status for UI feedback
 - Typed event handlers
 
@@ -117,5 +123,5 @@ Features:
 The client implements automatic reconnects:
 
 1. Initial: immediate connection
-2. On disconnect: 1s, 2s, 4s, 8s, 16s, 32s (max)
-3. On focus: immediate reconnect check
+2. On disconnect: after 1s, 2s, 4s, 8s, 16s, then every 30s; each delay is shortened at random by up to half
+3. On code 1008 or 4401 (session refused): no reconnect, the app goes to the login page

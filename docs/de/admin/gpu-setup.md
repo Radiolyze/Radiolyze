@@ -49,7 +49,7 @@ sudo systemctl restart docker
 ### Schritt 3: Docker GPU-Zugriff testen
 
 ```bash
-docker run --rm --gpus all nvidia/cuda:12.2-base-ubuntu22.04 nvidia-smi
+docker run --rm --gpus all nvidia/cuda:12.2.0-base-ubuntu22.04 nvidia-smi
 ```
 
 ### Schritt 4: Hugging Face Token konfigurieren
@@ -76,7 +76,7 @@ docker compose \
 ### Schritt 6: GPU-Inferenz verifizieren
 
 ```bash
-curl http://localhost:8001/v1/models
+curl http://localhost:8002/v1/models
 watch -n 1 nvidia-smi
 ```
 
@@ -105,6 +105,8 @@ Bau dauert 10–20 Minuten.
 
 ### Schritt 3: Mit ROCm-Overlay starten
 
+`gpu.yml` schaltet die KI ein, `rocm.yml` ersetzt, was nur für NVIDIA gilt. Braucht Docker Compose ab 2.24.
+
 ```bash
 docker compose \
   -f docker-compose.yml \
@@ -116,7 +118,15 @@ docker compose \
 
 ---
 
+## Segmentierung auf der GPU
+
+`gpu.yml` und `rocm.yml` bauen den Segmenter aus `services/segmenter/Dockerfile.gpu` bzw. `Dockerfile.rocm`. Die Images bringen PyTorch für die GPU mit und sind groß (rund 14 GB für NVIDIA). Die Modellgewichte werden beim ersten Job geladen und bleiben im Volume `totalseg-models`.
+
+---
+
 ## Whisper ASR mit GPU
+
+Das Whisper-Overlay lässt sich mit jedem GPU-Deployment kombinieren. Sein Image rechnet auf der CPU (`WHISPER_DEVICE=cpu`):
 
 ```bash
 docker compose \
@@ -127,7 +137,7 @@ docker compose \
   up --build -d
 ```
 
-Whisper benötigt ca. 2–4 GB VRAM.
+Für die GPU in einem eigenen Overlay das Image-Tag `hwdsl2/whisper-server:cuda` verwenden, `gpus: all` ergänzen und `WHISPER_DEVICE=cuda` setzen. Das ist hier nicht getestet.
 
 ---
 
@@ -135,8 +145,8 @@ Whisper benötigt ca. 2–4 GB VRAM.
 
 ```bash
 nvidia-smi dmon -s u
-curl http://localhost:8001/metrics | grep -E "vllm_gpu|cache_usage"
-curl http://localhost:8000/api/v1/monitoring/drift
+curl http://localhost:8002/metrics | grep -E "vllm_gpu|cache_usage"
+# Laufzeiten und Fehler der Jobs zeigt die Seite /monitoring der App
 ```
 
 ---
@@ -149,20 +159,20 @@ curl http://localhost:8000/api/v1/monitoring/drift
 docker info | grep -i nvidia
 sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
-docker run --rm --gpus all nvidia/cuda:12.2-base-ubuntu22.04 nvidia-smi
+docker run --rm --gpus all nvidia/cuda:12.2.0-base-ubuntu22.04 nvidia-smi
 ```
 
 ### `cuda error: out of memory`
 
 ```bash
 nvidia-smi   # VRAM-Nutzung prüfen
-docker compose restart vllm
+docker compose restart vllm-medgemma
 ```
 
 ### vLLM-Dienst startet nicht
 
 ```bash
-docker compose logs vllm --tail=100
+docker compose logs vllm-medgemma --tail=100
 # Häufige Ursachen:
 # - HUGGINGFACE_HUB_TOKEN fehlt oder ungültig
 # - Modell auf Hugging Face nicht genehmigt (Bedingungen akzeptieren)
@@ -176,7 +186,7 @@ In Umgebungen ohne Internetzugang: Modell vorab herunterladen und lokales Verzei
 
 ```yaml
 services:
-  vllm:
+  vllm-medgemma:
     volumes:
       - /pfad/zu/medgemma:/root/.cache/huggingface
 ```
@@ -189,5 +199,5 @@ services:
 |---|---|---|
 | `VITE_INFERENCE_MAX_FRAMES_CURRENT` | `.env` | Frames pro aktueller Studie (Standard: 16) |
 | `VITE_INFERENCE_MAX_FRAMES_PRIOR` | `.env` | Frames für Voruntersuchungen (Standard: 8) |
-| `--max-model-len` | `gpu.yml` vLLM-Args | Kontextlänge; reduzieren um VRAM zu sparen |
-| `--tensor-parallel-size` | `gpu.yml` vLLM-Args | Anzahl GPUs für Multi-GPU-Setup |
+| `--max-model-len` | `docker-compose.yml`, `vllm-medgemma` | Kontextlänge; reduzieren um VRAM zu sparen |
+| `--tensor-parallel-size` | `docker-compose.yml`, `vllm-medgemma` | Anzahl GPUs für Multi-GPU-Setup |

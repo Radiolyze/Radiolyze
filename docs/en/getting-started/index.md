@@ -1,8 +1,8 @@
 # Getting Started with Radiolyze
 
 !!! tip "Your first 5 minutes"
-    Install Docker, run `docker compose up --build`, and open `http://localhost:5173`.
-    No GPU or configuration required — demo data is included automatically.
+    Install Docker, run `cp env.dev .env` and `docker compose up --build`, and open `http://localhost:5173`.
+    No GPU required — demo data is loaded automatically.
     Full walk-through: [Quickstart Guide](quickstart.md)
 
 ## What is Radiolyze?
@@ -13,7 +13,7 @@ Radiolyze is an open-source radiology workflow system that combines:
 - **AI-assisted reporting** (MedGemma) that drafts findings and impressions from images
 - **voice dictation** (MedASR or Whisper) so radiologists can speak findings hands-free
 - **structured quality checks** that flag incomplete or inconsistent reports
-- **audit logging** that records every AI interaction for EU AI Act compliance
+- **audit logging** that records every AI interaction, as the EU AI Act asks for
 
 The system runs entirely on-premises — patient data never leaves your infrastructure.
 
@@ -48,9 +48,9 @@ See: [Disclaimer](../legal/disclaimer.md)
 If you just want to understand the workflow quickly, do this first:
 
 1. Start the stack with demo data: follow the [Quickstart Guide](quickstart.md).
-2. Open the UI at `http://localhost:5173` and select a study from the worklist.
+2. Open the UI at `http://localhost:5173`, log in as `admin` / `admin` and select a study from the worklist.
 3. Scroll through frames, try a window preset, and add a short finding in the right panel.
-4. Approve the report (the system is fully usable without GPU/AI inference).
+4. Write an impression, save and approve the report. Only the AI needs a GPU.
 
 Once you are comfortable, enable GPU inference and/or voice dictation overlays as needed.
 

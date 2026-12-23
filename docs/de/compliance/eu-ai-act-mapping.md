@@ -1,23 +1,23 @@
 # EU AI Act Mapping
 
-Diese Tabelle ordnet die Anforderungen den geplanten Komponenten zu.
+Diese Tabelle ordnet die Anforderungen den Komponenten zu, die sie unterstuetzen sollen. Sie sagt nicht, dass eine Anforderung erfuellt ist; das wurde nicht bewertet.
 
 | Artikel | Anforderung | Umsetzung |
 | --- | --- | --- |
-| Art. 9 | Risk Management | Risikoanalyse, mitigations im Orchestrator |
-| Art. 10 | Data Governance | DICOM Anonymisierung, Dataset Doku |
-| Art. 11 | Tech Doku | Architektur + Model Cards + Tests |
-| Art. 12 | Logs | Audit Logger Service + DB |
-| Art. 13 | Transparenz | UI Status + Explainability Hinweise |
-| Art. 14 | Human Oversight | Approval Dialog + Editierbarkeit |
-| Art. 15 | Robustheit | Fallback UI + Error Handling |
-| Art. 72 | Monitoring | Drift Checks + Incident Prozess |
-| Annex IV | Technische Doku | `docs/compliance/annex-iv.md` |
+| Art. 9 | Risk Management | FMEA-Entwurf, QA-Pruefungen, Bestaetigung kritischer Befunde |
+| Art. 10 | Data Governance | Pseudonyme und Trennung nach Patient im Trainings-Export; Dataset-Doku durch den, der trainiert |
+| Art. 11 | Tech Doku | Architektur-Doku, Model Card, Tests |
+| Art. 12 | Logs | Audit Log in PostgreSQL mit pruefbarer Hash-Kette |
+| Art. 13 | Transparenz | Status, Modellname und Evidenz-Bilder eines KI-Ergebnisses in der UI |
+| Art. 14 | Human Oversight | KI-Text als Vorschlag, Unterschrift durch den angemeldeten Benutzer |
+| Art. 15 | Robustheit | Fehlgeschlagene KI-Jobs werden als solche angezeigt; Befundung geht ohne KI |
+| Art. 72 | Monitoring | Drift-Snapshots; ein Runbook fuer Ausfaelle, aber kein Prozess fuer KI-Fehler |
+| Annex IV | Technische Doku | `docs/de/compliance/annex-iv.md` (Entwurf) |
 
 ## Nachweis-Artefakte (Beispiele)
 
-- Audit Log Export (JSON)
-- QA Reports (CSV/JSON)
-- Model Version History
-- Security Tests (Pen Test Report)
-- Annex IV Doku (Template)
+- Audit Log Export (CSV aus der Datenbank)
+- QA-Ergebnisse (Tabelle `qa_results`)
+- Modellnamen je KI-Job (Tabelle `inference_jobs`)
+- Pen Test Report (gibt es noch nicht)
+- Annex IV Doku (Entwurf)

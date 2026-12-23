@@ -14,5 +14,5 @@
 
 ## Language
 
-- UI text in German
+- UI text comes from the translation files, in German and English, see [i18n](i18n.md)
 - Technical terms in English where they are the established standard

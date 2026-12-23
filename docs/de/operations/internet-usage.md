@@ -11,7 +11,17 @@
 1. Inferenz bleibt lokal (MedGemma/MedASR).
 2. Keine externen API Calls aus dem Produktivnetz.
 3. Internetzugang nur fuer kontrollierte Updates.
-4. Telemetrie und Auto-Updates sind deaktiviert.
+4. Telemetrie und Auto-Updates werden an der Firewall blockiert.
+
+## Was der Stack aus dem Internet laedt
+
+- Beim Bauen: Basis-Images, Python- und npm-Pakete
+- Beim ersten GPU-Start: die Modelle von Hugging Face (`google/medgemma-1.5-4b-it`, `google/medasr`), abgelegt im Volume `vllm-cache`
+- Bei der ersten `total`-Segmentierung: die Gewichte von TotalSegmentator
+- Mit dem Whisper-Overlay: das Whisper-Modell beim ersten Start
+- Beim ersten Start ohne `prod.yml`: Demo-Studien von GitHub (`ORTHANC_SEED_ENABLED=false` verhindert das)
+
+Alles andere laeuft ohne Internetzugang.
 
 ## Zulaessige Egress-Verbindungen
 
