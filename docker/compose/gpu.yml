@@ -20,7 +20,7 @@ services:
 
   segmenter:
     build:
-      context: ../../services/segmenter
+      context: ./services/segmenter
       dockerfile: Dockerfile.gpu
     image: radiolyze-segmenter-gpu
     gpus: all
