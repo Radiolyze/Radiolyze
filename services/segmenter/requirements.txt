@@ -4,7 +4,7 @@ httpx
 pydantic
 pydicom>=3.0.2,<4
 numpy<3
-SimpleITK>=2.5.8
+SimpleITK>=2.6.0
 scikit-image>=0.26.0
 Pillow>=13.0.0
 trimesh>=5.2.2
