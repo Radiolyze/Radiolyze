@@ -2,16 +2,31 @@ import { useTranslation } from "react-i18next";
 import { FileText, Clock, CheckCircle, Sparkles } from "lucide-react";
 import type { AIStatus, QueueItem, ReportStatus } from "@/types/radiology";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDateFormat } from "@/hooks/useDateFormat";
 
-interface ReportQueueProps {
+export interface OlderStudiesProps {
+  /** Studies that exist but are not in the list. */
+  remainingCount?: number;
+  onLoadMore?: () => void;
+  isLoadingMore?: boolean;
+}
+
+interface ReportQueueProps extends OlderStudiesProps {
   items: QueueItem[];
   selectedItemId: string | null;
   onSelectItem: (item: QueueItem) => void;
 }
 
-export function ReportQueue({ items, selectedItemId, onSelectItem }: ReportQueueProps) {
+export function ReportQueue({
+  items,
+  selectedItemId,
+  onSelectItem,
+  remainingCount = 0,
+  onLoadMore,
+  isLoadingMore = false,
+}: ReportQueueProps) {
   const { t } = useTranslation("common");
   const { t: tReport } = useTranslation("report");
   const { formatTime } = useDateFormat();
@@ -159,6 +174,17 @@ export function ReportQueue({ items, selectedItemId, onSelectItem }: ReportQueue
           );
         })}
       </div>
+
+      {remainingCount > 0 && (
+        <div className="px-4 py-1 border-t border-sidebar-border flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">
+            {t("queue.shown", { shown: items.length, total: items.length + remainingCount })}
+          </span>
+          <Button variant="ghost" size="sm" onClick={onLoadMore} disabled={isLoadingMore}>
+            {t(isLoadingMore ? "queue.loadingMore" : "queue.loadMore")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

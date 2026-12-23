@@ -19,6 +19,7 @@ it("never names another study's patient, even if the server ignores the filter",
   const { result } = renderHook(() => useStudyLookup(ids));
 
   await waitFor(() => expect(result.current.studyMap["1.2.2"]).toBeDefined());
-  expect(result.current.studyMap["1.2.2"].patientName).toContain("Roe");
-  expect(result.current.studyMap["1.2.3"].patientName).toBe("Unbekannt");
+  expect(result.current.studyMap["1.2.2"]?.patientName).toContain("Roe");
+  // Nor invents one: the caller has to see that nothing is known.
+  expect(result.current.studyMap["1.2.3"]).toBeNull();
 });

@@ -1,13 +1,20 @@
 import i18n from "@/i18n";
-import { useCallback, useEffect } from "react";
-import { replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QueueItem, Report, Series, Study } from "@/types/radiology";
+import { useCallback, useEffect, useMemo } from "react";
+import {
+  replaceEqualDeep,
+  useInfiniteQuery,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
+import type { Patient, QueueItem, Report, Series, Study } from "@/types/radiology";
 import { orthancClient } from "@/services/orthancClient";
 import { ApiError } from "@/services/apiClient";
 import { reportClient } from "@/services/reportClient";
 import { mapReportResponse } from "@/services/reportMapping";
 import type { DicomJsonRecord } from "@/services/dicomWebMapping";
 import {
+  compareStudyRecords,
+  isImageSeries,
   mapSeriesRecordToSeries,
   mapStudyRecordToPatient,
   mapStudyRecordToStudy,
@@ -20,6 +27,22 @@ export const DICOM_WEB_QUEUE_QUERY_KEY = ["dicomWebQueue"] as const;
 // Shared so that "no queue yet" keeps a stable identity across renders — the
 // consumers memoize on it.
 const EMPTY_QUEUE: QueueItem[] = [];
+
+/** How many studies are loaded at once, each with its series and its report. */
+export const QUEUE_PAGE_SIZE = 25;
+
+interface ListedStudy {
+  study: Study;
+  patient: Patient;
+}
+
+interface QueuePage {
+  items: QueueItem[];
+  /** Studies the PACS has besides those loaded so far, newest first. */
+  remaining: ListedStudy[];
+}
+
+type QueueData = InfiniteData<QueuePage, ListedStudy[] | null>;
 
 const allowMockFallback = import.meta.env.VITE_ALLOW_MOCK_FALLBACK === "true";
 
@@ -85,7 +108,7 @@ const resolveSeries = async (studyId: string): Promise<Series[]> => {
 
   const mappedSeries = rawSeries
     .map((entry) => mapSeriesRecordToSeries(entry as DicomJsonRecord, studyId))
-    .filter((series): series is Series => Boolean(series));
+    .filter((series): series is Series => series !== null && isImageSeries(series));
 
   // If frameCount is missing or 1, fetch actual instance count
   const seriesWithFrameCounts = await Promise.all(
@@ -101,27 +124,8 @@ const resolveSeries = async (studyId: string): Promise<Series[]> => {
   return seriesWithFrameCounts;
 };
 
-const buildFallbackPatient = (studyId: string) => ({
-  id: `patient-${studyId}`,
-  name: "Unbekannt",
-  dateOfBirth: "",
-  gender: "O" as const,
-  mrn: `MRN-${studyId.slice(0, 8)}`,
-});
-
-const buildFallbackStudy = (studyId: string, patientId: string): Study => ({
-  id: studyId,
-  patientId,
-  accessionNumber: `ACC-${studyId.slice(0, 8)}`,
-  modality: "CT",
-  studyDate: new Date().toISOString().slice(0, 10),
-  studyDescription: "Unbekannte Studie",
-  referringPhysician: "Unbekannt",
-  series: [],
-});
-
 const resolveReport = async (study: Study, patientId: string): Promise<Report> => {
-  const reportId = `report-${study.id}`;
+  const reportId = reportIdOf(study);
 
   try {
     const response = await reportClient.getReport(reportId);
@@ -155,56 +159,51 @@ const resolveReport = async (study: Study, patientId: string): Promise<Report> =
   }
 };
 
-const loadQueueItems = async (): Promise<QueueItem[]> => {
+const reportIdOf = (study: Study) => `report-${study.id}`;
+
+const listStudies = async (): Promise<ListedStudy[]> => {
+  const response = await orthancClient.listStudies();
+  const records = Array.isArray(response) ? (response as DicomJsonRecord[]) : [];
+
+  return [...records].sort(compareStudyRecords).flatMap((record) => {
+    const studyId = record["0020000D"]?.Value?.[0] as string | undefined;
+    if (!studyId) return [];
+    const patient = mapStudyRecordToPatient(record, studyId);
+    return [{ study: mapStudyRecordToStudy(record, patient.id, studyId), patient }];
+  });
+};
+
+const loadQueueItem = async ({ study, patient }: ListedStudy): Promise<QueueItem> => {
+  const [series, report] = await Promise.all([
+    resolveSeries(study.id),
+    resolveReport(study, patient.id),
+  ]);
+  return {
+    id: `queue-${study.id}`,
+    patient,
+    study: { ...study, series },
+    report,
+    priority: "normal" as const,
+  };
+};
+
+/** `remaining` is null for the first page, which asks the PACS for its studies. */
+const loadQueuePage = async (
+  remaining: ListedStudy[] | null,
+  wantedReportId?: string | null,
+): Promise<QueuePage> => {
   if (import.meta.env.VITE_USE_MOCK_QUEUE === "true") {
-    return mockQueueItems;
+    return { items: mockQueueItems, remaining: [] };
   }
 
-  const response = await orthancClient.listStudies();
-  const records = Array.isArray(response)
-    ? response
-    : Array.isArray((response as { Studies?: unknown[] }).Studies)
-      ? (response as { Studies: unknown[] }).Studies
-      : [];
+  const studies = remaining ?? (await listStudies());
+  const isOnPage = ({ study }: ListedStudy, index: number) =>
+    index < QUEUE_PAGE_SIZE || reportIdOf(study) === wantedReportId;
 
-  const parsedStudies = records
-    .map((record) => {
-      if (typeof record === "string") {
-        const patient = buildFallbackPatient(record);
-        const study = buildFallbackStudy(record, patient.id);
-        return { study, patient };
-      }
-
-      const dicomRecord = record as DicomJsonRecord;
-      const studyId =
-        (dicomRecord["0020000D"]?.Value?.[0] as string | undefined) ||
-        (dicomRecord.StudyInstanceUID as string | undefined);
-
-      if (!studyId) return null;
-
-      const patient = mapStudyRecordToPatient(dicomRecord, studyId);
-      const study = mapStudyRecordToStudy(dicomRecord, patient.id, studyId);
-      return { study, patient };
-    })
-    .filter((item): item is { study: Study; patient: ReturnType<typeof mapStudyRecordToPatient> } =>
-      Boolean(item),
-    );
-
-  return Promise.all(
-    parsedStudies.map(async ({ study, patient }) => {
-      const [series, report] = await Promise.all([
-        resolveSeries(study.id),
-        resolveReport(study, patient.id),
-      ]);
-      return {
-        id: `queue-${study.id}`,
-        patient,
-        study: { ...study, series },
-        report,
-        priority: "normal" as const,
-      };
-    }),
-  );
+  return {
+    items: await Promise.all(studies.filter(isOnPage).map(loadQueueItem)),
+    remaining: studies.filter((listed, index) => !isOnPage(listed, index)),
+  };
 };
 
 /**
@@ -213,42 +212,65 @@ const loadQueueItems = async (): Promise<QueueItem[]> => {
  */
 const keepNewerReports = (previous: unknown, loaded: unknown): unknown => {
   const known = new Map(
-    ((previous as QueueItem[] | undefined) ?? []).map(({ report }) => [report.id, report]),
+    ((previous as QueueData | undefined)?.pages ?? [])
+      .flatMap((page) => page.items)
+      .map(({ report }) => [report.id, report]),
   );
-  const items = (loaded as QueueItem[]).map((item) => {
+  const { pages, pageParams } = loaded as QueueData;
+  const keepNewer = (item: QueueItem) => {
     const existing = known.get(item.report.id);
     const isOutdated =
       existing && Date.parse(existing.updatedAt) > Date.parse(item.report.updatedAt);
     return isOutdated ? { ...item, report: existing } : item;
+  };
+  return replaceEqualDeep(previous, {
+    pages: pages.map((page) => ({ ...page, items: page.items.map(keepNewer) })),
+    pageParams,
   });
-  return replaceEqualDeep(previous, items);
 };
 
 /**
- * The worklist: every study Orthanc knows about, paired with its report.
+ * The worklist: the studies Orthanc knows about, newest first, each paired with
+ * its report. The older ones follow with `loadMore`.
  *
  * Fetched through react-query so the queue is shared between the components
  * that read it, survives a remount from cache, and is refetched under the
  * `QueryClient` defaults (`src/App.tsx`) rather than only once per mount.
  * Invalidate `DICOM_WEB_QUEUE_QUERY_KEY` to force a reload.
+ *
+ * @param wantedReportId a report to load right away, however old its study is.
  */
-export function useDicomWebQueue() {
+export function useDicomWebQueue(wantedReportId?: string | null) {
   const {
     data,
     isLoading,
     isError,
+    isFetchingNextPage,
+    fetchNextPage,
     error: queryError,
-  } = useQuery({
-    queryKey: DICOM_WEB_QUEUE_QUERY_KEY,
-    queryFn: loadQueueItems,
+  } = useInfiniteQuery({
+    queryKey: [...DICOM_WEB_QUEUE_QUERY_KEY, wantedReportId ?? null],
+    queryFn: ({ pageParam }) => loadQueuePage(pageParam, wantedReportId),
+    initialPageParam: null as ListedStudy[] | null,
+    getNextPageParam: ({ remaining }) => (remaining.length > 0 ? remaining : undefined),
     structuralSharing: keepNewerReports,
   });
 
   const queryClient = useQueryClient();
   const updateReport = useCallback(
     (report: Report) => {
-      queryClient.setQueryData<QueueItem[]>(DICOM_WEB_QUEUE_QUERY_KEY, (items) =>
-        items?.map((item) => (item.report.id === report.id ? { ...item, report } : item)),
+      queryClient.setQueriesData<QueueData>(
+        { queryKey: DICOM_WEB_QUEUE_QUERY_KEY },
+        (current) =>
+          current && {
+            ...current,
+            pages: current.pages.map((page) => ({
+              ...page,
+              items: page.items.map((item) =>
+                item.report.id === report.id ? { ...item, report } : item,
+              ),
+            })),
+          },
       );
     },
     [queryClient],
@@ -260,8 +282,14 @@ export function useDicomWebQueue() {
     }
   }, [queryError]);
 
+  const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? EMPTY_QUEUE, [data]);
+
   return {
-    items: data ?? EMPTY_QUEUE,
+    items,
+    /** How many more studies the PACS has. */
+    remainingCount: data?.pages[data.pages.length - 1]?.remaining.length ?? 0,
+    loadMore: useCallback(() => void fetchNextPage(), [fetchNextPage]),
+    isLoadingMore: isFetchingNextPage,
     isLoading,
     error: isError ? i18n.t("errors:dicomweb.queueLoadFailed") : null,
     /** Put a saved report into the cached worklist, which is opened from again. */

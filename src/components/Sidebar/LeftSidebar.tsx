@@ -3,10 +3,10 @@ import type { Patient, Study, QueueItem, Series } from "@/types/radiology";
 import { PatientCard } from "./PatientCard";
 import { PriorStudiesTimeline } from "./PriorStudiesTimeline";
 import { SeriesList } from "./SeriesList";
-import { ReportQueue } from "./ReportQueue";
+import { ReportQueue, type OlderStudiesProps } from "./ReportQueue";
 import { Wifi, WifiOff } from "lucide-react";
 
-interface LeftSidebarProps {
+interface LeftSidebarProps extends OlderStudiesProps {
   patient: Patient;
   study: Study;
   queueItems: QueueItem[];
@@ -28,6 +28,7 @@ export function LeftSidebar({
   onSelectSeries,
   priorStudies = [],
   wsConnected,
+  ...olderStudies
 }: LeftSidebarProps) {
   const { t } = useTranslation("common");
 
@@ -44,6 +45,7 @@ export function LeftSidebar({
         items={queueItems}
         selectedItemId={selectedQueueItemId}
         onSelectItem={onSelectQueueItem}
+        {...olderStudies}
       />
       {/* WebSocket connection indicator */}
       {wsConnected !== undefined && (

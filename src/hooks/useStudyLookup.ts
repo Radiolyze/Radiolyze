@@ -17,25 +17,12 @@ export interface StudyLookupEntry {
   referringPhysician: string;
 }
 
-const buildFallbackEntry = (studyId: string): StudyLookupEntry => ({
-  studyId,
-  patientId: `patient-${studyId}`,
-  patientName: "Unbekannt",
-  mrn: `MRN-${studyId.slice(0, 8)}`,
-  accessionNumber: `ACC-${studyId.slice(0, 8)}`,
-  modality: "CT",
-  studyDescription: "Unbekannte Studie",
-  studyDate: new Date().toISOString().slice(0, 10),
-  referringPhysician: "Unbekannt",
-});
+const resolveStudyId = (record: DicomJsonRecord) =>
+  record["0020000D"]?.Value?.[0] as string | undefined;
 
-const resolveStudyId = (record: DicomJsonRecord, fallback: string) =>
-  (record["0020000D"]?.Value?.[0] as string | undefined) ||
-  (record.StudyInstanceUID as string | undefined) ||
-  fallback;
-
+/** What the PACS knows about these studies; `null` for one it does not have. */
 export function useStudyLookup(studyIds: string[]) {
-  const [studyMap, setStudyMap] = useState<Record<string, StudyLookupEntry>>({});
+  const [studyMap, setStudyMap] = useState<Record<string, StudyLookupEntry | null>>({});
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +30,7 @@ export function useStudyLookup(studyIds: string[]) {
 
   useEffect(() => {
     let isActive = true;
-    const missingIds = uniqueIds.filter((id) => !studyMap[id]);
+    const missingIds = uniqueIds.filter((id) => studyMap[id] === undefined);
 
     if (missingIds.length === 0) {
       return;
@@ -56,30 +43,20 @@ export function useStudyLookup(studyIds: string[]) {
       try {
         const results = await Promise.all(
           missingIds.map(async (studyId) => {
-            const response = await orthancClient.listStudies({ studyId, limit: 1 });
+            const response = await orthancClient.listStudies({ studyId });
             const records = Array.isArray(response)
               ? response
               : Array.isArray((response as { Studies?: unknown[] }).Studies)
                 ? (response as { Studies: unknown[] }).Studies
                 : [];
             // Never another study's patient, even if the server ignores the filter.
-            const record = records.find((candidate) =>
-              typeof candidate === "string"
-                ? candidate === studyId
-                : resolveStudyId(candidate as DicomJsonRecord, studyId) === studyId,
+            const record = (records as DicomJsonRecord[]).find(
+              (candidate) => resolveStudyId(candidate) === studyId,
             );
-            if (!record) {
-              return { id: studyId, entry: buildFallbackEntry(studyId) };
-            }
+            if (!record) return { id: studyId, entry: null };
 
-            if (typeof record === "string") {
-              return { id: studyId, entry: buildFallbackEntry(record) };
-            }
-
-            const dicomRecord = record as DicomJsonRecord;
-            const resolvedStudyId = resolveStudyId(dicomRecord, studyId);
-            const patient = mapStudyRecordToPatient(dicomRecord, resolvedStudyId);
-            const study = mapStudyRecordToStudy(dicomRecord, patient.id, resolvedStudyId);
+            const patient = mapStudyRecordToPatient(record, studyId);
+            const study = mapStudyRecordToStudy(record, patient.id, studyId);
 
             return {
               id: studyId,

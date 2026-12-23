@@ -60,6 +60,21 @@ describe("usePriorStudies", () => {
     ]);
   });
 
+  it("keeps the newest when there are more than the limit", async () => {
+    listStudies.mockResolvedValue([
+      studyRecord("study-1", "20240101"),
+      studyRecord("study-3", "20260101"),
+      studyRecord("study-2", "20250101"),
+    ]);
+
+    const { result } = setup("pat-1", undefined, 2);
+
+    await waitFor(() =>
+      expect(result.current.priorStudies.map((study) => study.id)).toEqual(["study-3", "study-2"]),
+    );
+    expect(listSeries).toHaveBeenCalledTimes(2);
+  });
+
   it("drops records belonging to a different patient", async () => {
     listStudies.mockResolvedValue([
       studyRecord("study-a", "20260101"),

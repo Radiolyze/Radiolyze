@@ -52,10 +52,26 @@ const normalizeGender = (value: unknown): Patient["gender"] => {
   return "O";
 };
 
-const normalizeModality = (value: unknown): Study["modality"] => {
-  const raw = toText(value).toUpperCase();
-  const allowed: Study["modality"][] = ["CT", "MR", "CR", "DX", "US", "NM", "PT"];
-  return (allowed.includes(raw as Study["modality"]) ? raw : "CT") as Study["modality"];
+/** Objects without pixels: reports, presentation states, radiotherapy plans. */
+const NON_IMAGE_MODALITIES = ["SR", "PR", "KO", "DOC", "AU", "ECG", "RTSTRUCT", "RTPLAN", "PLAN"];
+
+export const isImageSeries = (series: Series) => !NON_IMAGE_MODALITIES.includes(series.modality);
+
+/** What the study was taken with, not what was added to it afterwards. */
+const resolveStudyModality = (record: DicomJsonRecord): string => {
+  const modalities = (record["00080061"]?.Value ?? [])
+    .flat()
+    .map((value) => toText(value).toUpperCase())
+    .filter(Boolean);
+  const added = [...NON_IMAGE_MODALITIES, "SEG"];
+  return modalities.find((modality) => !added.includes(modality)) ?? modalities[0] ?? "OT";
+};
+
+/** Sorts newest first; studies without a date come last. */
+export const compareStudyRecords = (a: DicomJsonRecord, b: DicomJsonRecord) => {
+  const taken = (record: DicomJsonRecord) =>
+    `${toText(getTagValue(record, "00080020")) || "0"} ${toText(getTagValue(record, "00080030"))}`;
+  return taken(b).localeCompare(taken(a), "en");
 };
 
 const normalizeSeriesModality = (value: unknown): Series["modality"] => {
@@ -89,16 +105,13 @@ export const mapStudyRecordToStudy = (
   studyId: string,
 ): Study => {
   const accessionNumber = toText(getTagValue(record, "00080050")) || `ACC-${studyId}`;
-  const modalities = getTagValue(record, "00080061");
-  const modality = Array.isArray(modalities) ? modalities[0] : modalities;
 
   return {
     id: studyId,
     patientId,
     accessionNumber,
-    modality: normalizeModality(modality),
-    studyDate:
-      formatDicomDate(getTagValue(record, "00080020")) || new Date().toISOString().slice(0, 10),
+    modality: resolveStudyModality(record),
+    studyDate: formatDicomDate(getTagValue(record, "00080020")),
     studyDescription: toText(getTagValue(record, "00081030")) || "Unbekannte Studie",
     referringPhysician: formatPersonName(getTagValue(record, "00080090")) || "Unbekannt",
     series: [],

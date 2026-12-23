@@ -40,7 +40,8 @@ export interface Study {
   id: string;
   patientId: string;
   accessionNumber: string;
-  modality: "CT" | "MR" | "CR" | "DX" | "US" | "NM" | "PT";
+  modality: string;
+  /** Empty if the study has none. */
   studyDate: string;
   studyDescription: string;
   referringPhysician: string;

@@ -25,6 +25,8 @@ for the full history.
 - Passwords can be changed, reset by an admin, and accounts disabled; each ends
   the sessions that are already open, WebSocket handshakes included. New
   passwords need at least 12 characters.
+- `image_paths` is limited to the allowed directories. A neighbour such as
+  `/data/images-secret` passed the check, and "generate impression" had none (#332).
 - `python-jose` replaced by `PyJWT`; OpenTelemetry updated past its advisory.
 
 ### Clinical safety
@@ -112,6 +114,25 @@ for the full history.
 - The prompt settings work again. `GET /api/v1/prompts` always answered 500, and
   the comparison prompt could not be edited.
 - Changing the geometry of an annotation is saved. It was dropped without a word.
+- **Changed:** only signed reports are stored in the PACS. Every export used to add
+  another copy, drafts included. The same text is now stored once, an addendum
+  as a new object of the same series. The app says whether the report arrived.
+- The exported DICOM SR can be read by other systems. Its content was one level too
+  deep, the study date was the day of the export, and the patient's name was
+  missing. Copies stored before stay in the PACS and are not corrected.
+- **Changed:** your own QA rules are checked in addition to the built-in ones. One
+  active rule used to switch those off, even a rule for critical findings.
+- The QA status of a report is about its saved text. A check of any other text
+  could set it.
+- The worklist shows the newest studies first, says how many there are and loads
+  older ones on request. It showed 25 studies picked by the PACS, not the newest,
+  without a word. The same applied to prior studies beyond the twelfth.
+- Studies show their description, and their modality also if it is not one of
+  seven known ones. A mammography, or an MR with a stored report, was shown as
+  "CT", and a study without a date as taken today.
+- The batch list shows "—" for a study that the PACS does not have, not an
+  invented record number, modality and date. It says when older reports are
+  missing.
 
 ### Audit and operations
 

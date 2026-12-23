@@ -219,7 +219,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     return safeEvents
       .filter((event) => !dismissedIds.has(event.id))
       .map((event) => {
-        const studyInfo = event.study_id ? studyMap[event.study_id] : undefined;
+        const studyInfo = event.study_id ? (studyMap[event.study_id] ?? undefined) : undefined;
         return {
           id: event.id,
           type: resolveNotificationType(event),
