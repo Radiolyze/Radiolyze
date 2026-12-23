@@ -6,11 +6,11 @@ import json
 import zipfile
 from typing import Any
 
+from ...anonymize import Pseudonyms
 from ...models import Annotation
-from ._common import DATA_CAPTURE_NOTE
 from .images import frame_ids, frame_key, group_by_image
 
-_README = """# HuggingFace Dataset for Radiolyze Fine-Tuning
+README = """# HuggingFace Dataset for Radiolyze Fine-Tuning
 
 ## Loading
 ```python
@@ -32,13 +32,15 @@ model = AutoModelForObjectDetection.from_pretrained("google/medgemma-1.5-4b-it")
 """
 
 
-def build_dataset(annotations: list[Annotation], anonymize: bool = False) -> list[dict[str, Any]]:
+def build_dataset(
+    annotations: list[Annotation], pseudonyms: Pseudonyms | None = None
+) -> list[dict[str, Any]]:
     """Build HuggingFace datasets format."""
     samples = []
 
     for anns in group_by_image(annotations).values():
         first_ann = anns[0]
-        study_id, series_id, instance_id, frame_index = frame_ids(first_ann, anonymize=anonymize)
+        study_id, series_id, instance_id, frame_index = frame_ids(first_ann, pseudonyms=pseudonyms)
         key = frame_key(study_id, series_id, instance_id, frame_index)
 
         # Build objects list
@@ -80,10 +82,10 @@ def write_dataset(
     zf: zipfile.ZipFile,
     train_annotations: list[Annotation],
     val_annotations: list[Annotation],
-    anonymize: bool,
+    pseudonyms: Pseudonyms | None,
 ) -> None:
-    train_data = build_dataset(train_annotations, anonymize)
-    val_data = build_dataset(val_annotations, anonymize)
+    train_data = build_dataset(train_annotations, pseudonyms)
+    val_data = build_dataset(val_annotations, pseudonyms)
 
     zf.writestr("data/train.jsonl", "\n".join(json.dumps(s) for s in train_data))
     zf.writestr("data/val.jsonl", "\n".join(json.dumps(s) for s in val_data))
@@ -103,7 +105,3 @@ def write_dataset(
         },
     }
     zf.writestr("dataset_info.json", json.dumps(dataset_info, indent=2))
-
-
-def readme(include_images: bool) -> str:
-    return (_README + DATA_CAPTURE_NOTE) if include_images else _README

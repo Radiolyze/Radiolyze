@@ -10,6 +10,7 @@ rather than a download nobody runs.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import zipfile
@@ -20,7 +21,7 @@ from unittest.mock import patch
 import pytest
 
 from app.models import Annotation
-from app.services.training_export import group_by_image, image_key
+from app.services.training_export import group_by_image, image_key, split_by_patient
 from app.utils.time import utc_now
 
 
@@ -64,12 +65,12 @@ def _annotation(
 
 @pytest.fixture()
 def five_annotations(db: Any) -> None:
-    """Five verified annotations over four frames; two share a frame."""
+    """Five verified annotations over four frames of two studies; two share a frame."""
     _annotation(db, ann_id="a1", frame=0, created_offset=0)
     _annotation(db, ann_id="a2", frame=0, label="Effusion", created_offset=1)
     _annotation(db, ann_id="a3", frame=1, created_offset=2)
     _annotation(db, ann_id="a4", frame=2, category="artifact", created_offset=3)
-    _annotation(db, ann_id="a5", frame=3, category=None, created_offset=4)
+    _annotation(db, ann_id="a5", study="study-2", frame=3, category=None, created_offset=4)
 
 
 def _export(client: Any, **payload: Any) -> zipfile.ZipFile:
@@ -313,8 +314,6 @@ def test_anonymize_pseudonymizes_the_identifier_fields(client: Any, five_annotat
     assert identified[0]["metadata"]["study_id"] == "study-1"
     metadata = anonymized[0]["metadata"]
     assert metadata["study_id"].startswith("ANON-")
-    # series and instance used to be missed: `anonymize_metadata` knew `StudyID`
-    # from the DICOM tag list and neither of the other two.
     assert metadata["series_id"].startswith("ANON-")
     assert metadata["instance_id"].startswith("ANON-")
     assert metadata["frame_index"] == 0
@@ -517,7 +516,9 @@ def test_anonymized_export_fetches_the_real_frames_under_pseudonymized_names(
     """
     archive = _export(client, format="coco", includeImages=True, anonymize=True)
 
-    assert all("study-1/series/series-1" in url for url in fake_dicomweb.requested)
+    requested = " ".join(fake_dicomweb.requested)
+    assert "study-1/series/series-1" in requested and "study-2/series/series-1" in requested
+    assert "ANON" not in requested
 
     manifest = json.loads(archive.read("images/manifest.json"))
     assert manifest["status"] == {"ok": 4, "error": 0}
@@ -545,3 +546,95 @@ def test_export_with_images_records_a_failed_frame_without_storing_it(
     missing = manifest["images"][0]
     assert missing["status"] == "error"
     assert missing["image_path"] not in archive.namelist()
+
+
+# --- pseudonyms -------------------------------------------------------------
+
+
+def _study_token(archive: zipfile.ZipFile) -> str:
+    return json.loads(archive.read("annotations/train.json"))["images"][0]["study_id"]
+
+
+def test_a_known_id_does_not_lead_to_its_pseudonym(
+    client: Any, five_annotations: None, monkeypatch: Any
+) -> None:
+    monkeypatch.delenv("PSEUDONYM_KEY", raising=False)
+    first, second = (_study_token(_export(client, format="coco")) for _ in range(2))
+
+    assert first != second
+    unkeyed = hashlib.sha256(b"medgemma:study-1").hexdigest()[:12].upper()
+    assert unkeyed not in first + second
+
+
+def test_a_key_of_ones_own_gives_the_same_pseudonyms_again(
+    client: Any, five_annotations: None, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("PSEUDONYM_KEY", "k" * 32)
+    first, second = (_study_token(_export(client, format="coco")) for _ in range(2))
+    assert first == second
+
+    monkeypatch.setenv("PSEUDONYM_KEY", "x" * 32)
+    assert _study_token(_export(client, format="coco")) != first
+
+    monkeypatch.setenv("PSEUDONYM_KEY", "short")
+    response = client.post("/api/v1/training/export", json={"verifiedOnly": False})
+    assert response.status_code == 500
+    assert "PSEUDONYM_KEY" in response.json()["detail"]
+
+
+def test_notes_are_left_out_unless_the_export_is_identified(
+    client: Any, five_annotations: None
+) -> None:
+    for anonymize, expected in ((True, None), (False, "a note")):
+        archive = _export(client, format="coco", anonymize=anonymize)
+        train = json.loads(archive.read("annotations/train.json"))
+        assert train["annotations"][0]["attributes"]["notes"] == expected
+        assert ("Not de-identified" in archive.read("README.md").decode()) is not anonymize
+
+
+# --- the split --------------------------------------------------------------
+
+
+def _studies(sizes: dict[str, int]) -> list[Annotation]:
+    return [Annotation(study_id=study) for study, size in sizes.items() for _ in range(size)]
+
+
+def test_a_patient_is_never_on_both_sides() -> None:
+    patients = {f"study-{n}": f"patient-{n // 2}" for n in range(40)}
+    annotations = _studies({study: 1 + n % 5 for n, study in enumerate(patients)})
+
+    train, val = split_by_patient(annotations, patients, 0.8)
+
+    assert len(train) + len(val) == len(annotations)
+    assert not {patients[a.study_id] for a in train} & {patients[a.study_id] for a in val}
+    assert 0.7 < len(train) / len(annotations) < 0.9
+    # Neither the order nor another run changes it.
+    again, _ = split_by_patient(annotations[::-1], patients, 0.8)
+    assert {a.study_id for a in again} == {a.study_id for a in train}
+
+
+@pytest.mark.parametrize("sizes", [{"a": 1, "b": 1}, {"a": 99, "b": 1}, {"a": 1, "b": 99}])
+def test_two_patients_give_data_for_both_sides(sizes: dict[str, int]) -> None:
+    train, val = split_by_patient(_studies(sizes), {}, 0.8)
+    assert train and val
+
+
+def test_the_preview_shows_the_split_of_the_export(
+    client: Any, db: Any, fake_dicomweb: Any
+) -> None:
+    for number in range(6):
+        study = f"study-{number}"
+        client.post(
+            "/api/v1/reports/create",
+            json={"study_id": study, "patient_id": f"patient-{number // 2}"},
+        )
+        _annotation(db, ann_id=f"a{number}", study=study, instance=f"inst-{number}")
+
+    preview = client.post("/api/v1/training/manifest", json={"verifiedOnly": False}).json()
+    sides = {entry["study_id"]: entry["splits"] for entry in preview["images"]}
+    archive = _export(client, format="coco", anonymize=False)
+    for side in ("train", "val"):
+        images = json.loads(archive.read(f"annotations/{side}.json"))["images"]
+        assert {i["study_id"] for i in images} == {s for s in sides if sides[s] == [side]}
+    for patient in range(3):
+        assert sides[f"study-{2 * patient}"] == sides[f"study-{2 * patient + 1}"]

@@ -15,6 +15,24 @@ ExportFormat = Literal["coco", "huggingface", "radiolyze"]
 DATA_CAPTURE_NOTE = """
 
 ## Data Capture
-Dieses Exportpaket enthaelt gerenderte PNGs in `images/` und ein
-`images/manifest.json` mit Metadaten/Hashes.
+This package contains rendered PNGs in `images/` and `images/manifest.json`
+with their metadata and hashes. They show what the PACS renders: names that are
+part of the image itself are still in it.
+"""
+
+SPLIT_NOTE = """
+## Split
+{train} annotations for training, {val} for validation. All images of a patient
+are on the same side. With a single patient there is no validation data.
+"""
+
+PSEUDONYM_NOTE = """
+## Pseudonyms
+Study, series and instance ids are replaced by `ANON-` tokens, and notes are left
+out. Labels are exported as they were entered.
+"""
+
+IDENTIFIED_NOTE = """
+## Not de-identified
+This package contains the original ids of the PACS and free-text notes.
 """

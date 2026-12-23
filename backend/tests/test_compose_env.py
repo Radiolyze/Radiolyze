@@ -31,7 +31,7 @@ RENAMED = {
 # Only the API has sessions, limits, sockets and a scheduler.
 API_ONLY = re.compile(
     r"^(JWT_|COOKIE_|ENABLE_HSTS|RATE_LIMIT_|WS_|DRIFT_|CORS_|ADMIN_|ENVIRONMENT"
-    r"|SEGMENTATION_AUDIT_)"
+    r"|SEGMENTATION_AUDIT_|PSEUDONYM_)"
 )
 
 

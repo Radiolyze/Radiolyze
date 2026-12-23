@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from ...anonymize import pseudonymize
+from ...anonymize import Pseudonyms
 from ...models import Annotation
 
 #: Called with the manifest path and the fetched bytes for every frame that
@@ -31,16 +31,18 @@ from ...models import Annotation
 ImageSink = Callable[[str, bytes], None]
 
 
-def frame_ids(ann: Annotation, *, anonymize: bool = False) -> tuple[str, str, str, int]:
+def frame_ids(
+    ann: Annotation, *, pseudonyms: Pseudonyms | None = None
+) -> tuple[str, str, str, int]:
     """The study/series/instance/frame an annotation sits on, optionally pseudonymized.
 
     The one place raw DICOM identifiers turn into pseudonyms for an export.
     """
-    if anonymize:
+    if pseudonyms:
         return (
-            pseudonymize(ann.study_id),
-            pseudonymize(ann.series_id),
-            pseudonymize(ann.instance_id),
+            pseudonyms.token(ann.study_id),
+            pseudonyms.token(ann.series_id),
+            pseudonyms.token(ann.instance_id),
             ann.frame_index,
         )
     return (ann.study_id, ann.series_id, ann.instance_id, ann.frame_index)
@@ -51,9 +53,9 @@ def frame_key(study_id: str, series_id: str, instance_id: str, frame_index: int)
     return f"{study_id}_{series_id}_{instance_id}_{frame_index}"
 
 
-def image_key(ann: Annotation, *, anonymize: bool = False) -> str:
+def image_key(ann: Annotation, *, pseudonyms: Pseudonyms | None = None) -> str:
     """Identify the rendered frame an annotation sits on."""
-    return frame_key(*frame_ids(ann, anonymize=anonymize))
+    return frame_key(*frame_ids(ann, pseudonyms=pseudonyms))
 
 
 def group_by_image(annotations: list[Annotation]) -> dict[str, list[Annotation]]:
@@ -104,22 +106,22 @@ def collect_image_entries(
     split: str,
     entries: dict[str, dict[str, Any]],
     *,
-    anonymize: bool = False,
+    pseudonyms: Pseudonyms | None = None,
 ) -> None:
     """Add the frames these annotations sit on to ``entries``, tagged with ``split``.
 
     ``entries`` is accumulated across calls: a frame annotated in both halves of
     the split appears once, carrying both split names.
 
-    Under ``anonymize`` every published field carries pseudonyms, so the entry
+    With ``pseudonyms`` every published field carries pseudonyms, so the entry
     can no longer be fetched from. The real URL is kept alongside as
     ``source_url``, which :func:`build_manifest` does not publish and
     :func:`fetch_manifest_images` reads via :func:`fetch_urls`.
     """
     for ann in annotations:
-        key = image_key(ann, anonymize=anonymize)
+        key = image_key(ann, pseudonyms=pseudonyms)
         if key not in entries:
-            study_id, series_id, instance_id, frame_index = frame_ids(ann, anonymize=anonymize)
+            study_id, series_id, instance_id, frame_index = frame_ids(ann, pseudonyms=pseudonyms)
             entries[key] = {
                 "id": key,
                 "image_path": f"images/{key}.png",

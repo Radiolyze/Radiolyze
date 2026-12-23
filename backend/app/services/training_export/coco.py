@@ -7,12 +7,12 @@ import zipfile
 from datetime import datetime
 from typing import Any
 
+from ...anonymize import Pseudonyms
 from ...models import Annotation
 from ...utils.time import now_iso
-from ._common import DATA_CAPTURE_NOTE
 from .images import frame_ids, frame_key, image_key
 
-_README = """# COCO Format Dataset for Radiolyze Fine-Tuning
+README = """# COCO Format Dataset for Radiolyze Fine-Tuning
 
 ## Structure
 ```
@@ -39,7 +39,9 @@ GET /wado-rs/studies/{study_id}/series/{series_id}/instances/{instance_id}/frame
 """
 
 
-def build_dataset(annotations: list[Annotation], anonymize: bool = False) -> dict[str, Any]:
+def build_dataset(
+    annotations: list[Annotation], pseudonyms: Pseudonyms | None = None
+) -> dict[str, Any]:
     """Build COCO format dataset from annotations."""
     # Collect unique categories
     category_set = set()
@@ -49,12 +51,12 @@ def build_dataset(annotations: list[Annotation], anonymize: bool = False) -> dic
     category_map = {cat: idx + 1 for idx, cat in enumerate(sorted(category_set))}
 
     # Build images list (unique by instance). Grouped by the raw key so that the
-    # grouping is the same either way; exported under the key `anonymize` gives.
+    # grouping is the same either way; exported under the key `pseudonyms` give.
     images_map: dict[str, dict] = {}
     for ann in annotations:
         key = image_key(ann)
         if key not in images_map:
-            study_id, series_id, instance_id, frame_index = frame_ids(ann, anonymize=anonymize)
+            study_id, series_id, instance_id, frame_index = frame_ids(ann, pseudonyms=pseudonyms)
             images_map[key] = {
                 "id": len(images_map) + 1,
                 "file_name": f"{frame_key(study_id, series_id, instance_id, frame_index)}.png",
@@ -94,7 +96,8 @@ def build_dataset(annotations: list[Annotation], anonymize: bool = False) -> dic
                     "severity": ann.severity,
                     "tool_type": ann.tool_type,
                     "verified": ann.verified_by is not None,
-                    "notes": ann.notes,
+                    # Free text, in which a name may stand.
+                    "notes": None if pseudonyms else ann.notes,
                 },
             }
         )
@@ -120,14 +123,10 @@ def write_dataset(
     zf: zipfile.ZipFile,
     train_annotations: list[Annotation],
     val_annotations: list[Annotation],
-    anonymize: bool,
+    pseudonyms: Pseudonyms | None,
 ) -> None:
-    train_data = build_dataset(train_annotations, anonymize)
-    val_data = build_dataset(val_annotations, anonymize)
+    train_data = build_dataset(train_annotations, pseudonyms)
+    val_data = build_dataset(val_annotations, pseudonyms)
 
     zf.writestr("annotations/train.json", json.dumps(train_data, indent=2))
     zf.writestr("annotations/val.json", json.dumps(val_data, indent=2))
-
-
-def readme(include_images: bool) -> str:
-    return (_README + DATA_CAPTURE_NOTE) if include_images else _README

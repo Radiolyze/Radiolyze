@@ -18,15 +18,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from ..anonymize import Pseudonyms
 from ..audit import actor_id_of, add_audit_event
 from ..deps import get_current_user, get_db, require_admin
-from ..models import Annotation, User
+from ..models import Annotation, Report, User
 from ..services.training_export import (
     ExportFormat,
     build_export_zip,
     build_manifest,
     collect_image_entries,
     fetch_manifest_images,
+    split_by_patient,
 )
 from ..utils.time import IsoDateTime
 
@@ -174,6 +176,16 @@ def get_training_stats(
     )
 
 
+def _split(
+    db: Session, annotations: list[Annotation], ratio: float
+) -> tuple[list[Annotation], list[Annotation]]:
+    """The same division for the export and its preview."""
+    rows = db.query(Report.study_id, Report.patient_id).filter(
+        Report.study_id.in_({annotation.study_id for annotation in annotations})
+    )
+    return split_by_patient(annotations, {study: patient for study, patient in rows}, ratio)
+
+
 @router.post("/api/v1/training/export")
 def export_training_data(
     payload: ExportRequest,
@@ -186,13 +198,12 @@ def export_training_data(
         db, payload.study_ids, payload.categories, payload.verified_only
     )
 
-    zip_content = build_export_zip(
-        payload.format,
-        annotations,
-        payload.split_ratio,
-        payload.include_images,
-        payload.anonymize,
-    )
+    try:
+        pseudonyms = Pseudonyms.from_env() if payload.anonymize else None
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    train, val = _split(db, annotations, payload.split_ratio)
+    zip_content = build_export_zip(payload.format, train, val, payload.include_images, pseudonyms)
 
     export_id = _generate_export_id()
     _record(
@@ -228,10 +239,10 @@ def export_manifest(
 
     _record(db, "training_manifest_created", current_user, annotations)
 
-    split_idx = int(len(annotations) * payload.split_ratio)
+    train, val = _split(db, annotations, payload.split_ratio)
     entries: dict[str, dict[str, Any]] = {}
-    collect_image_entries(annotations[:split_idx], "train", entries)
-    collect_image_entries(annotations[split_idx:], "val", entries)
+    collect_image_entries(train, "train", entries)
+    collect_image_entries(val, "val", entries)
     manifest = build_manifest(entries)
     total = len(manifest)
     if payload.limit:

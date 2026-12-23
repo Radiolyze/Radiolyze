@@ -10,7 +10,7 @@
     "studiesAndSeries": "Studies & series",
     "studies": "Studies",
     "series": "Series",
-    "split": "Train/val split",
+    "split": "Train/val split (approx., by patient)",
     "training": "Training",
     "validation": "Validation"
   },
