@@ -56,7 +56,7 @@ sudo systemctl restart docker
 ### Step 3: Test Docker GPU Access
 
 ```bash
-docker run --rm --gpus all nvidia/cuda:12.2-base-ubuntu22.04 nvidia-smi
+docker run --rm --gpus all nvidia/cuda:12.2.0-base-ubuntu22.04 nvidia-smi
 ```
 
 This should display the same GPU information as `nvidia-smi` on the host. If it fails, see Troubleshooting below.
@@ -88,7 +88,7 @@ docker compose \
 
 ```bash
 # Check vLLM is running
-curl http://localhost:8001/v1/models
+curl http://localhost:8002/v1/models
 
 # Check GPU utilisation while inference runs
 watch -n 1 nvidia-smi
@@ -121,6 +121,8 @@ This build takes 10–20 minutes.
 
 ### Step 3: Start with ROCm Overlay
 
+`gpu.yml` switches the AI on, `rocm.yml` replaces what is specific to NVIDIA. Needs Docker Compose 2.24 or newer.
+
 ```bash
 docker compose \
   -f docker-compose.yml \
@@ -133,15 +135,21 @@ docker compose \
 ### Step 4: Verify
 
 ```bash
-curl http://localhost:8001/v1/models
+curl http://localhost:8002/v1/models
 rocm-smi   # Check VRAM usage
 ```
 
 ---
 
+## Segmentation on the GPU
+
+`gpu.yml` and `rocm.yml` build the segmenter from `services/segmenter/Dockerfile.gpu` or `Dockerfile.rocm`. The images bring PyTorch for the GPU and are large (about 14 GB for NVIDIA). The model weights are downloaded with the first job and kept in the volume `totalseg-models`.
+
+---
+
 ## Whisper ASR with GPU
 
-Voice recognition (Whisper) also benefits from GPU acceleration. Add the Whisper overlay to any GPU deployment:
+The Whisper overlay can be added to any GPU deployment. Its image runs on the CPU (`WHISPER_DEVICE=cpu`):
 
 ```bash
 docker compose \
@@ -152,7 +160,7 @@ docker compose \
   up --build -d
 ```
 
-Whisper requires approximately 2–4 GB of VRAM depending on the model size configured.
+To run it on the GPU, use the image tag `hwdsl2/whisper-server:cuda` in an overlay of your own, add `gpus: all` and set `WHISPER_DEVICE=cuda`. That is not tested here.
 
 ---
 
@@ -164,10 +172,9 @@ nvidia-smi dmon -s u    # NVIDIA
 rocm-smi                # AMD
 
 # Prometheus metrics from vLLM
-curl http://localhost:8001/metrics | grep -E "vllm_gpu|cache_usage"
+curl http://localhost:8002/metrics | grep -E "vllm_gpu|cache_usage"
 
-# Check inference latency via drift endpoint
-curl http://localhost:8000/api/v1/monitoring/drift
+# Job times and failures are on the page /monitoring of the app
 ```
 
 ---
@@ -187,7 +194,7 @@ sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
 
 # Then test again:
-docker run --rm --gpus all nvidia/cuda:12.2-base-ubuntu22.04 nvidia-smi
+docker run --rm --gpus all nvidia/cuda:12.2.0-base-ubuntu22.04 nvidia-smi
 ```
 
 ### `cuda error: out of memory`
@@ -199,7 +206,7 @@ The GPU does not have enough free VRAM.
 nvidia-smi
 
 # Kill other processes using the GPU, then restart:
-docker compose restart vllm
+docker compose restart vllm-medgemma
 ```
 
 Consider reducing the model size or increasing server VRAM.
@@ -208,7 +215,7 @@ Consider reducing the model size or increasing server VRAM.
 
 ```bash
 # Check vLLM logs:
-docker compose logs vllm --tail=100
+docker compose logs vllm-medgemma --tail=100
 
 # Common causes:
 # - HUGGINGFACE_HUB_TOKEN missing or invalid
@@ -232,7 +239,7 @@ Model weights (~8 GB) are downloaded from Hugging Face on first start. In enviro
 
 ```yaml
 services:
-  vllm:
+  vllm-medgemma:
     volumes:
       - /path/to/medgemma:/root/.cache/huggingface
 ```
@@ -243,10 +250,10 @@ The vLLM service may be running but the model not yet loaded (startup can take 2
 
 ```bash
 # Check if model is loaded:
-curl http://localhost:8001/v1/models
+curl http://localhost:8002/v1/models
 
 # Watch the vLLM log for "Model loaded":
-docker compose logs -f vllm | grep -i "loaded\|ready\|error"
+docker compose logs -f vllm-medgemma | grep -i "loaded\|ready\|error"
 ```
 
 ---
@@ -257,7 +264,7 @@ docker compose logs -f vllm | grep -i "loaded\|ready\|error"
 |---|---|---|
 | `VITE_INFERENCE_MAX_FRAMES_CURRENT` | `.env` | Number of frames sent per current study (default: 16) |
 | `VITE_INFERENCE_MAX_FRAMES_PRIOR` | `.env` | Frames for prior studies (default: 8) |
-| `--max-model-len` | `gpu.yml` vLLM args | Context length; reduce to save VRAM |
-| `--tensor-parallel-size` | `gpu.yml` vLLM args | Number of GPUs for multi-GPU setups |
+| `--max-model-len` | `docker-compose.yml`, `vllm-medgemma` | Context length; reduce to save VRAM |
+| `--tensor-parallel-size` | `docker-compose.yml`, `vllm-medgemma` | Number of GPUs for multi-GPU setups |
 
-For multi-GPU inference, set `--tensor-parallel-size` to the number of GPUs and ensure all are listed in `--gpus` in `gpu.yml`.
+For multi-GPU inference, add `--tensor-parallel-size` with the number of GPUs. The service already gets all of them (`gpus: all`).

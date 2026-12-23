@@ -1,6 +1,6 @@
 # Evidence Overview
 
-All compliance artefacts required for EU AI Act conformity assessment, grouped by Article. Use this page as your audit preparation checklist.
+Artefacts in the repository and the running system that can feed into a conformity assessment, grouped by Article. The list is not complete, and nobody has assessed the artefacts. A conformity assessment has not been done.
 
 ---
 
@@ -13,7 +13,7 @@ Each row lists:
 - **Format** — file type / export format
 - **How to export** — command or UI path to retrieve it
 
-Generate evidence packages before any notified body audit, regulatory submission, or internal compliance review.
+A status on this page says what exists, not whether it is sufficient.
 
 ---
 
@@ -21,12 +21,12 @@ Generate evidence packages before any notified body audit, regulatory submission
 
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
-| Risk Management Plan | `docs/en/compliance/risk-management.md` | Markdown | Download from repo |
+| Risk Management (draft) | `docs/en/compliance/risk-management.md` | Markdown | Download from repo |
 | FMEA Table | `docs/en/compliance/risk-management.md` (§ FMEA) | Markdown table | Copy / print |
 | Mitigation Evidence — Human Oversight | `docs/en/compliance/annex-iv.md` § 9 | Markdown | Download from repo |
-| Residual Risk Acceptance Record | `docs/en/compliance/risk-management.md` (§ Residual Risk) | Markdown | Download from repo |
+| Residual Risk (not accepted by anyone yet) | `docs/en/compliance/risk-management.md` (§ Residual Risk) | Markdown | Download from repo |
 
-**Status:** Partially complete. FMEA template exists; formal FMEA with clinical input is an open item.
+**Status:** Draft. Formal FMEA with clinical input and acceptance of the residual risks are open items.
 
 ---
 
@@ -34,13 +34,13 @@ Generate evidence packages before any notified body audit, regulatory submission
 
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
-| Data Governance Policy | `docs/en/compliance/datenschutz.md` | Markdown | Download from repo |
+| Data protection description | `docs/en/compliance/datenschutz.md` | Markdown | Download from repo |
 | GDPR Record of Processing (Art. 30) | `docs/en/compliance/datenschutz.md` (§ Art. 30) | Markdown table | Download / print |
 | PHI-in-logs policy | `docs/en/operations/security.md` | Markdown | Download from repo |
 | DICOM anonymisation policy | `docs/en/compliance/datenschutz.md` (§ Anonymisation) | Markdown | Download from repo |
 | Training data documentation | `docs/en/research/medgemma.md` (§ Training Data) | Markdown | Download from repo |
 
-**Status:** Partially complete. Core policy documented; Art. 30 register needs organisation-specific completion.
+**Status:** Draft. Data flows documented; Art. 30 register needs organisation-specific completion.
 
 ---
 
@@ -48,15 +48,15 @@ Generate evidence packages before any notified body audit, regulatory submission
 
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
-| Annex IV template (filled) | `docs/en/compliance/annex-iv.md` | Markdown | Download from repo |
+| Annex IV (draft) | `docs/en/compliance/annex-iv.md` | Markdown | Download from repo |
 | System architecture overview | `docs/en/architecture/overview.md` | Markdown + diagrams | Download from repo |
 | Data flow diagram | `docs/en/architecture/data-flow.md` | Markdown + diagram | Download from repo |
-| MedGemma model card | `docs/en/research/medgemma.md` | Markdown | Download from repo |
+| MedGemma model card | `docs/en/compliance/model-card-medgemma.md` | Markdown | Download from repo |
 | Frontend component docs | `docs/en/components/` | Markdown | Download from repo |
 | API schema | `docs/en/api/schemas.md` | Markdown | Download from repo |
-| Validation / benchmark results | `docs/en/research/validation.md` | Markdown + tables | Download from repo |
+| Validation guide (no results) | `docs/en/research/validation.md` | Markdown | Download from repo |
 
-**Status:** Partially complete. Architecture documented; validation results require site-specific clinical testing.
+**Status:** Partially complete. Architecture documented; there are no validation results.
 
 ---
 
@@ -67,6 +67,7 @@ Generate evidence packages before any notified body audit, regulatory submission
 | Audit log schema | `docs/en/compliance/audit-logging.md` | Markdown | Download from repo |
 | Live audit event export | PostgreSQL `audit_events` table | CSV | See command below |
 | Audit event count / period report | PostgreSQL `audit_events` table | SQL / CSV | See command below |
+| Check of the hash chain | `GET /api/v1/audit-log/verify` (admin) | JSON | See command below |
 
 **Export commands:**
 
@@ -79,9 +80,16 @@ docker compose exec -T db psql -U app app \
 # Count by event type (SQL)
 docker compose exec db psql -U app app \
   -c "SELECT event_type, COUNT(*) FROM audit_events GROUP BY event_type ORDER BY COUNT DESC;"
+
+# The API needs a session; with prod.yml use the public https:// address
+curl -s -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}' http://localhost:8000/api/v1/auth/login
+
+# Recompute the hash chain
+curl -s -b cookies.txt http://localhost:8000/api/v1/audit-log/verify
 ```
 
-**Status:** Active. Audit logger stores events for all 7 defined logging points.
+**Status:** Active. The logging points are listed in [Audit Logging](audit-logging.md); changes to templates and guidelines are not recorded.
 
 ---
 
@@ -89,12 +97,12 @@ docker compose exec db psql -U app app \
 
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
-| User-facing AI disclaimer (UI) | Report workspace header | Screenshot | Browser screenshot |
+| Warning on demo text | Report workspace → AI Analysis | Screenshot | Browser screenshot |
 | AI capabilities documentation | `docs/en/doctors/ki-grundlagen.md` | Markdown | Download from repo |
-| Model version display in UI | Report workspace → AI panel | Screenshot | Browser screenshot |
-| Transparency statement (Annex IV § 2) | `docs/en/compliance/annex-iv.md` § 2 | Markdown | Download from repo |
+| Model name display in UI | Report workspace → AI Analysis | Screenshot | Browser screenshot |
+| Intended purpose (Annex IV § 2) | `docs/en/compliance/annex-iv.md` § 2 | Markdown | Download from repo |
 
-**Status:** UI transparency elements active. Formal transparency notice for patient-facing use (if applicable) needs legal review.
+**Status:** The UI shows status, model name and prompt version of an AI result. It has no general notice on the limits of the AI. Formal transparency notice for patient-facing use (if applicable) needs legal review.
 
 ---
 
@@ -107,7 +115,7 @@ docker compose exec db psql -U app app \
 | Override / edit capability | `docs/en/doctors/ki-grundlagen.md` (§ Limitations) | Markdown | Download from repo |
 | Keyboard shortcut reference | `docs/en/doctors/tastenkuerzel.md` | Markdown | Download from repo |
 
-**Status:** Human oversight workflow fully implemented (approval dialog, editability, QA gate).
+**Status:** Implemented: approval dialog, AI text as a suggestion, QA checks and acknowledgement of critical findings before signing. Whether this is sufficient oversight in clinical practice has not been evaluated.
 
 ---
 
@@ -128,10 +136,10 @@ docker compose exec db psql -U app app \
 pip-audit --requirement backend/requirements.txt
 
 # Node dependencies
-cd frontend && npm audit --audit-level=high
+npm audit --audit-level=high
 ```
 
-**Status:** Hardening documented. Formal penetration test and dependency audit are open items for production deployment.
+**Status:** Hardening documented. `pip-audit` and `npm audit` (high and critical) run in the CI and block it; one exception is documented in `.github/workflows/ci.yml`. A penetration test is an open item.
 
 ---
 
@@ -139,12 +147,12 @@ cd frontend && npm audit --audit-level=high
 
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
-| Post-market monitoring plan | `docs/en/compliance/annex-iv.md` § 12 | Markdown | Download from repo |
+| Post-market monitoring (drift only, no plan) | `docs/en/compliance/annex-iv.md` § 12 | Markdown | Download from repo |
 | Drift monitoring setup | `docs/en/operations/observability.md` | Markdown | Download from repo |
-| QA acceptance rate report | `/api/v1/monitoring/drift` | JSON | `curl http://localhost:8000/api/v1/monitoring/drift` |
-| Incident response procedure | `docs/en/operations/runbook.md` § Incident Response | Markdown | Download from repo |
+| QA pass rate report | `/api/v1/monitoring/drift` | JSON | `curl -b cookies.txt http://localhost:8000/api/v1/monitoring/drift` (login as in Art. 12) |
+| Incident response for outages | `docs/en/operations/runbook.md` § Incident Response | Markdown | Download from repo |
 
-**Status:** Drift endpoint active. Formal KPI dashboards and incident register are open items.
+**Status:** Drift monitoring with a page (`/monitoring`) exists. Alerting, a post-market monitoring plan and an incident register are open items.
 
 ---
 
@@ -153,14 +161,14 @@ cd frontend && npm audit --audit-level=high
 | Artefact | Location | Format | How to export |
 |---|---|---|---|
 | Security policy | `docs/en/operations/security.md` | Markdown | Download from repo |
-| Production security checklist | `docs/en/admin/security-hardening.md` (§ Production Checklist) | Markdown | Download from repo |
-| RBAC role definitions | `docs/en/admin/deployment.md` (§ Env Vars) | Markdown | Download from repo |
+| Production security checklist | `docs/en/admin/security-hardening.md` (§ Production Security Checklist) | Markdown | Download from repo |
+| RBAC role definitions | `docs/en/compliance/annex-iv.md` § 15.5 | Markdown | Download from repo |
 
 ---
 
 ## Generating a Full Evidence Package
 
-To collect all exportable artefacts in one step:
+To collect the exportable artefacts in one step (log in first, see Art. 12):
 
 ```bash
 #!/bin/bash
@@ -173,13 +181,13 @@ docker compose exec -T db psql -U app app \
   > "$EXPORT_DIR/audit_events.csv"
 
 # 2. Drift metrics
-curl -s "http://localhost:8000/api/v1/monitoring/drift" \
+curl -s -b cookies.txt "http://localhost:8000/api/v1/monitoring/drift" \
   > "$EXPORT_DIR/drift_metrics.json"
 
-# 3. Model version (from the last AI job)
+# 3. Model name (from the last AI job)
 docker compose exec -T db psql -U app app -At \
   -c "SELECT metadata FROM audit_events WHERE event_type = 'inference_completed' ORDER BY seq DESC LIMIT 1" \
-  > "$EXPORT_DIR/model_version.json"
+  > "$EXPORT_DIR/model_name.json"
 
 # 4. Documentation snapshot
 cp -r docs/ "$EXPORT_DIR/docs/"
@@ -197,7 +205,7 @@ echo "Evidence package written to $EXPORT_DIR"
 | Organisation-specific Art. 30 record | Art. 10 | High |
 | Site-specific clinical validation results | Art. 11 | High |
 | Penetration test report | Art. 15 | High |
-| KPI / drift dashboard | Art. 72 | Medium |
+| Alerting on drift | Art. 72 | Medium |
 | Patient-facing transparency notice | Art. 13 | Medium (if applicable) |
 | Formal incident register | Art. 72 | Medium |
 

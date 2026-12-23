@@ -32,8 +32,9 @@ git --version
 | 8000 | Backend API | Nur intern (Frontend) | — |
 | 8042 | Orthanc DICOMweb / UI | Modalitäten, Admin-Workstations | `ORTHANC_HTTP_BIND` |
 | 4242 | DICOM C-STORE (Orthanc) | Modalitäten | `ORTHANC_DICOM_BIND` |
-| 5432 | PostgreSQL | Nur intern | — |
+| 5433 | PostgreSQL | Nur intern | — (`POSTGRES_HOST_PORT` ändert den Port) |
 | 6379 | Redis | Nur intern | — |
+| 16686, 4318 | Jaeger (Traces) | Nur intern | — |
 
 Ohne weitere Einstellung lauschen alle Ports nur auf `127.0.0.1`, der Stack ist
 also von anderen Rechnern aus nicht erreichbar. Benötigte Ports in `.env`
@@ -135,7 +136,7 @@ Backend (`GET /api/v1/auth/session`) und lehnt ab, solange es nicht erreichbar i
 docker compose ps
 
 curl http://localhost:8000/api/v1/health
-curl -u orthanc:orthanc http://localhost:8042/api/system
+curl -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/system
 ```
 
 ---
@@ -147,7 +148,7 @@ Beim ersten Start werden Beispielstudien geladen, mit [`prod.yml`](#produktion) 
 (`minimal`, `mri`, `ct`, `multiframe`, `us`, `rg`, `compression`, `color`, `full`).
 
 ```bash
-curl -s -u orthanc:orthanc http://localhost:8042/studies \
+curl -s -u "orthanc:$ORTHANC_PASSWORD" http://localhost:8042/studies \
   | python3 -c "import sys,json; print(len(json.load(sys.stdin)), 'Studien')"
 ```
 
@@ -163,9 +164,8 @@ Zugriff von anderen Rechnern [Produktion](#produktion) einrichten.
 ## Produktions-Checkliste
 
 - [ ] **Produktions-Setup mit HTTPS** — siehe [Produktion](#produktion)
-- [ ] **Orthanc-Zugangsdaten geändert** — Standard `orthanc/orthanc` ersetzen
-- [ ] **PostgreSQL-Zugangsdaten geändert** — starke Passwörter in `.env`
-- [ ] **JWT-Secrets gesetzt** — zufällige Secrets für Token-Signierung generieren
+- [ ] **Eigene Secrets in `.env`** — nichts aus `env.dev` übernommen
+- [ ] **Konten angelegt** — eines pro Person, siehe [Benutzerkonten verwalten](#benutzerkonten-verwalten)
 - [ ] **Firewall-Regeln angewendet** — nur 80/443 für Clients; der Rest ist mit `prod.yml` geschlossen
 - [ ] **Backup konfiguriert** — siehe [Backup und Recovery](backup-recovery.md)
 - [ ] **Monitoring eingerichtet** — siehe [Observability-Leitfaden](../operations/observability.md)
@@ -254,12 +254,48 @@ Sitzungs-Cookie gesendet.
 Die Daten bleiben erhalten, denn die Volumes sind dieselben.
 
 1. [Sichern](backup-recovery.md).
-2. Das Admin-Passwort ändern, falls es noch `admin` ist, über
-   `POST /api/v1/auth/me/password`.
+2. Das Admin-Passwort ändern, falls es noch `admin` ist, siehe
+   [Benutzerkonten verwalten](#benutzerkonten-verwalten).
 3. `COMPOSE_FILE` wie oben setzen. `NGINX_SERVER_NAME` und `ENABLE_HSTS`
    entfernen; HSTS sendet nginx selbst. `docker/compose/tls.yml` gibt es nicht mehr.
 4. `docker compose up --build -d --remove-orphans`
 5. Die Demo-Studien in Orthancs eigener Oberfläche löschen, falls sie geladen wurden.
+
+---
+
+## Benutzerkonten verwalten
+
+Der erste Start legt einen Admin aus `ADMIN_USERNAME` / `ADMIN_PASSWORD` an. Spätere
+Änderungen dieser Werte in `.env` bewirken nichts. Eine Oberfläche für Konten gibt es noch
+nicht, daher über die API. Die Rollen sind `radiologist` (Befundung) und `admin` (zusätzlich
+Konten, QA-Regeln, Prompts, Leitlinien, Trainings-Export und das ganze Audit-Log):
+
+```bash
+API=http://localhost:8000/api/v1/auth
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<aktuell>"}' $API/login
+
+# Eigenes Passwort ändern (mindestens 12 Zeichen)
+curl -b cookies.txt -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"current_password":"<aktuell>","new_password":"<neu>"}' $API/me/password
+
+# Konto anlegen
+curl -b cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"<name>","password":"<initial>","role":"radiologist"}' $API/users
+
+# Id eines Benutzers suchen, dann das Konto deaktivieren oder das Passwort zurücksetzen
+curl -b cookies.txt $API/users
+curl -b cookies.txt -X PATCH -H 'Content-Type: application/json' \
+  -d '{"is_active":false}' $API/users/<id>
+curl -b cookies.txt -X PATCH -H 'Content-Type: application/json' \
+  -d '{"password":"<neu>"}' $API/users/<id>
+
+rm cookies.txt
+```
+
+Mit `ENVIRONMENT=production` wird das Cookie nur über HTTPS gesendet; dort die
+öffentliche `https://`-Adresse statt `localhost:8000` verwenden. Deaktivieren und
+Passwortwechsel wirken sofort, auch für bereits offene Sitzungen.
 
 ---
 
@@ -271,6 +307,18 @@ docker compose up --build -d
 docker compose ps
 curl http://localhost:8000/api/v1/health
 ```
+
+Vorher ein [Backup](backup-recovery.md) machen. Dieselben Overlay-Dateien wie bei der
+Installation verwenden; mit `COMPOSE_FILE` in `.env` geschieht das von selbst. Mit
+`prod.yml` für den Health-Check die öffentliche Adresse verwenden.
+
+Datenbank-Migrationen laufen automatisch: Der Dienst `migrate` wendet sie an, bevor
+Backend und Worker starten (`docker compose logs migrate`).
+
+**Upgrade auf Ports nur an Loopback und Pflichtvariable `ADMIN_PASSWORD`:** Compose
+startet erst, wenn `ADMIN_PASSWORD` in `.env` steht (vorhandene Konten bleiben, wie sie
+sind). Alle Ports sind für andere Rechner geschlossen, bis sie über die `*_BIND`-Variablen
+freigegeben werden, und alle müssen sich einmal neu anmelden.
 
 **Upgrade auf die eigene Segmentierungs-Queue:** `docker compose up -d` startet
 den neuen Dienst `worker-segmentation`. Mit eigener Compose-Datei einen zweiten
@@ -307,8 +355,8 @@ docker compose logs --tail=50 backend
 sudo lsof -i :5173
 
 # Keine Studien in der Arbeitsliste
-docker compose logs backend | grep -i seed
-docker compose restart backend
+docker compose logs orthanc-seeder
+docker compose up orthanc-seeder   # erneut laden
 
 # GPU nicht erkannt
 ```

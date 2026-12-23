@@ -12,11 +12,11 @@
 ## Context Diagram (Textual)
 
 1. The radiologist uses the UI for DICOM viewing and report authoring.
-2. The UI loads studies via DICOMweb (Orthanc).
+2. The UI loads studies via DICOMweb (Orthanc), through a proxy that only lets logged-in users read.
 3. Dictation is forwarded to the ASR service.
-4. Findings and impression are enriched by the inference pipeline.
-5. QA checks verify completeness and guideline adherence.
-6. Finalization enables DICOM SR export and writes audit logs.
+4. On request, the inference pipeline suggests findings and impression.
+5. QA checks verify completeness, critical findings have to be acknowledged.
+6. After sign-off, the DICOM SR export also stores the report in Orthanc. The steps are in the audit log.
 
 ## Non-Goals
 

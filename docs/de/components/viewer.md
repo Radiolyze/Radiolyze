@@ -5,7 +5,7 @@
 Rolle:
 
 - DICOM-Canvas mit Cornerstone3D (WebGL, 16-bit)
-- Tool-Toolbar (Zoom, Pan, Measure, W/L)
+- Tool-Toolbar (Zoom, Pan, Measure, W/L). Längen stehen in mm, wenn der DICOM-Header einen Pixelabstand enthält, sonst in px
 - Frame Navigation (Keyboard, Mouse Wheel, Thumbnails)
 - Status Overlay (ASR, AI, QA)
 - Viewport State Callbacks für Synchronisierung
@@ -48,6 +48,8 @@ Props:
 - `scrollsWithKeys`: Aus für den Viewer, der einem anderen folgt
 - `findings`: KI-Boxen. Jede nennt das Bild, für das sie erzeugt wurde, wird nur dort
   gezeichnet und folgt Zoom und Pan (`useImagePlacement`)
+- `onAnalyzeFrame` / `isAnalyzingFrame`: Button, mit dem die KI auf dem aktuellen Bild
+  nach Befunden sucht. Das Backend nimmt nur Röntgen-Thorax (CR/DX) an
 - `showAnnotationPanel`: AnnotationPanel anzeigen bei Annotation-Modus
 
 ## MPRViewer
@@ -83,7 +85,7 @@ Controls:
 
 - **LMB**: Crosshairs (Position in allen Ansichten)
 - **RMB**: Pan
-- **Scroll**: Zoom
+- **LMB + RMB**: Zoom
 - **Shift+LMB**: Window/Level
 - **1 / 2 / 3**: Axial / Sagittal / Coronal maximieren (zurück ins Grid togglen)
 - **M**: MIP umschalten (setzt bei Bedarf eine Standard-Schichtdicke)
@@ -116,7 +118,7 @@ Controls:
 
 - **LMB**: Trackball Rotation
 - **RMB**: Pan
-- **Scroll**: Zoom
+- **LMB + RMB**: Zoom
 - **1–5**: Presets (Bone, Lung, Soft Tissue, Angiography, Muscle/Bone)
 - **A / P / L / R / S / I**: Ansichtswinkel (Anterior/Posterior/Left/Right/Superior/Inferior)
 - **Esc**: Reset (Kamera + Settings)
@@ -131,7 +133,7 @@ Rolle:
 
 Aktivierung:
 
-- Verfügbar via **Mesh**-Button nur für **CT** und typischerweise erst ab **≥30 Frames** (volumetrische CT-Serie).
+- Verfügbar via **3D Modell**-Button nur für **CT**. Der Button erscheint ab 10 Frames, ein Modell braucht **≥30 Frames**.
 
 Features:
 
@@ -168,16 +170,17 @@ Features:
   - Zoom (parallelScale)
   - Pan (Focal Point)
   - Window/Level (VOI Range)
-- **MPR Toggle**: Umschalten zwischen Stack- und MPR-Ansicht
 
-Status:
+MPR, 3D und 3D-Modelle gibt es nur außerhalb des Vergleichs
+(`ComparisonSingleView` enthält die Buttons).
 
-- Vollständig implementiert
-- Bidirektionale Sync via `useViewportSync` (60fps throttle)
+Implementierung:
+
+- Bidirektionale Sync via `useViewportSync` (weitergegeben nach 16 ms ohne Änderung)
 
 ## ImageControls
 
-Toolbar fuer Viewer Tools. Aktiviert Tools per Shortcuts (Z/P/M/W).
+Toolbar fuer Viewer Tools. Zoom, Pan, Messen und Reset haben die Shortcuts Z, P, M und R. Fenster/Level hat keinen: `W` blättert zum vorigen Bild.
 
 ## SeriesStack
 
@@ -188,5 +191,5 @@ Thumbnail-Stack (frames). Erlaubt schnelles Navigieren per Klick.
 Anzeige von:
 
 - ASR Status (idle/listening/processing)
-- AI Status (idle/generating/error)
+- AI Status (idle/queued/processing/error)
 - QA Status (pending/checking/pass/warn/fail)

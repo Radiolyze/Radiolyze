@@ -1,59 +1,29 @@
 # Prompting: User Configuration and Templates
 
 ## Goal
-Prompts for image analysis/impression should be user-configurable
-without a code deployment. At the same time, safe defaults should be
-available as templates.
+Admins can change the prompts for image analysis and impression without a code
+deployment. Safe defaults are built in.
 
-## Current State (Reference)
-- `backend/app/prompts.py` reads the following overrides, rendered by the modules in `backend/app/inference_clients/`:
-  - `VLLM_SYSTEM_PROMPT`
-  - `VLLM_IMAGE_SUMMARY_PROMPT`
-  - `VLLM_IMAGE_IMPRESSION_PROMPT`
-- Prompts are currently driven by environment variables and are not editable via the UI.
+## How It Works
+- The prompts are on the settings page (`/settings`), with length check, preview and reset to the default. Everyone can read them, only admins can save.
+- There are four: `system`, `summary`, `impression` and `comparison`. The instructions for volume analysis and for localization are fixed in the code (`inference_clients/volume.py`, `localize.py`); only the system prompt applies there as well.
+- Both AI buttons in the app ("Generate" and "AI Analysis") use the `summary` prompt. `impression` belongs to `POST /api/v1/reports/generate-impression`, which the app only calls when the AI queue fails, `comparison` to `POST /api/v1/inference/comparison`.
+- Saving creates a new version in the table `prompt_templates` and makes it the active one. Older versions stay. The audit log records `prompt_updated` with version and hash, not the text.
+- A prompt must not be empty or longer than `PROMPT_MAX_LENGTH` (4000 characters) and may only contain the placeholders allowed for it. `comparison` allows `current_manifest`, `prior_manifest`, `time_delta_days` and `findings_text`, `summary` and `impression` allow `image_manifest` and `findings_text`, `system` none.
+- Workers pick up a change within `PROMPT_CACHE_TTL` (30 seconds).
+- The metadata of every AI result names the prompt with version and fingerprint.
+- Never put patient data into a prompt.
 
-## Plan: User-Editable Prompts
-1) Data storage
-   - Table `prompt_templates`
-     - `id`, `name`, `type` (system|summary|impression)
-     - `template_text`
-     - `variables` (JSON, optional)
-     - `version`, `is_active`
-     - `created_by`, `created_at`, `updated_at`
-   - Optional: `prompt_audit` for change history (diff, hash).
+API: `GET /api/v1/prompts`, `GET` and `PUT /api/v1/prompts/{type}`, see [API Endpoints](../api/endpoints.md#prompts).
 
-2) API
-   - `GET /api/v1/prompts` (list, including active version)
-   - `GET /api/v1/prompts/{type}` (active version)
-   - `PUT /api/v1/prompts/{type}` (update + new version)
-   - Validation:
-     - Max length (e.g. 4000 chars)
-     - Allowed placeholders (allowlist)
-     - No empty prompts
-
-3) Backend Runtime
-   - Prompt lookup per request, with cache (e.g. 30s)
-   - Fallback: ENV defaults if no entry is active
-   - Unified rendering: `render_prompt(template, variables)`
-
-4) Security & Compliance
-   - Audit events: `prompt_updated`, `prompt_activated`
-   - UI role "admin" required for editing
-   - UI displays warnings: "no PHI, no patient data"
-
-5) UI
-   - Settings page with:
-     - Editor, preview, reset to default
-     - Test run (optional) with sample images
-     - Version comparison
-
-6) Rollout
-   - Feature flag `PROMPT_CONFIG_ENABLED`
-   - Start: read-only (display only), then enable editing
+## Defaults and Environment Variables
+- `PROMPT_CONFIG_ENABLED` turns editing on. `docker-compose.yml` sets it to `true`, the code alone defaults to `false`.
+- With it, the default text is written to the database when a prompt is first used. From then on the database counts: neither a new default in `backend/app/prompts.py` nor an environment variable changes it. "Reset to default" and saving takes over the current default.
+- Without it, the defaults apply. `VLLM_SYSTEM_PROMPT`, `VLLM_IMAGE_SUMMARY_PROMPT`, `VLLM_IMAGE_IMPRESSION_PROMPT` and `VLLM_IMAGE_COMPARISON_PROMPT` replace them; `docker-compose.yml` does not pass these on.
 
 ## Template: Optimized Prompts
-Note: Templates are intentionally short, robust, and safe.
-Placeholders in `{{...}}` can be filled in later via a template engine.
+These are the built-in defaults. The backend fills in the placeholders in `{{...}}`.
+The default for `comparison` is in `backend/app/prompts.py`.
 
 ### 1) System Prompt (v1)
 ```
@@ -104,7 +74,7 @@ Findings (optional):
 {{findings_text}}
 ```
 
-### 4) Optional: Strict Safety Variant (v1)
+### 4) Optional: Strict Safety Variant (not built in)
 ```
 You must not infer diagnosis beyond visible imaging evidence.
 If no abnormality is visible, state "No acute abnormality identified."

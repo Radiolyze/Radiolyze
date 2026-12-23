@@ -1,7 +1,6 @@
 # API Schemas (Current State)
 
-These schemas reflect the currently implemented endpoints.
-The OpenAPI specification can be viewed at `/docs` on the running backend.
+The most used schemas as examples. The complete list is in `/openapi.json` on the running backend.
 
 ## ReportCreateRequest
 
@@ -23,23 +22,24 @@ The OpenAPI specification can be viewed at `/docs` on the running backend.
   "id": "r-123",
   "study_id": "st-123",
   "patient_id": "p-001",
-  "status": "draft",
-  "findings_text": "",
-  "impression_text": "",
-  "created_at": "2026-01-20T10:05:00Z",
-  "updated_at": "2026-01-20T10:05:00Z",
-  "approved_at": null,
-  "approved_by": null,
+  "status": "finalized",
+  "findings_text": "Rundherd im rechten Oberlappen ...",
+  "impression_text": "Beurteilung ...",
+  "created_at": "2026-01-20T10:05:00+00:00",
+  "updated_at": "2026-01-20T10:05:00+00:00",
+  "approved_at": "2026-01-20T10:20:00+00:00",
+  "approved_by": "dr.radiologe",
   "qa_status": "warn",
   "qa_warnings": [
     "Fleischner-Kriterien fuer Rundherd pruefen."
   ],
+  "structuredData": null,
   "inference_status": "finished",
-  "inference_summary": "Automatische Bildanalyse: ...",
-  "inference_confidence": 0.84,
-  "inference_model_version": "medgemma-v2",
+  "inference_summary": "Rundherd im rechten Oberlappen ...",
+  "inference_confidence": 0.0,
+  "inference_model_version": "medgemma-radiology",
   "inference_job_id": "job-123",
-  "inference_completed_at": "2026-01-20T10:12:00Z",
+  "inference_completed_at": "2026-01-20T10:12:00+00:00",
   "version": "9f2c4b7e1a0d3c58",
   "viewed_version": "9f2c4b7e1a0d3c58",
   "addenda": [
@@ -48,7 +48,7 @@ The OpenAPI specification can be viewed at `/docs` on the running backend.
       "report_id": "r-123",
       "text": "Rechts, nicht links.",
       "author_name": "dr.radiologe",
-      "created_at": "2026-01-21T08:00:00Z"
+      "created_at": "2026-01-21T08:00:00+00:00"
     }
   ]
 }
@@ -83,41 +83,16 @@ Only read without a login; otherwise the logged-in user signs.
   "findings_text": "Befund ...",
   "impression_text": "Beurteilung ...",
   "status": "draft",
+  "structuredData": {},
   "actorId": "dr-radiologe"
 }
 ```
 
+Fields that are left out stay as they are. `actorId` is only read without a login.
+
 ## ReportListResponse
 
-```json
-[
-  {
-    "id": "r-123",
-    "study_id": "st-123",
-    "patient_id": "p-001",
-    "status": "draft",
-    "findings_text": "",
-    "impression_text": "",
-    "created_at": "2026-01-20T10:05:00Z",
-    "updated_at": "2026-01-20T10:05:00Z",
-    "approved_at": null,
-    "approved_by": null,
-    "qa_status": "warn",
-    "qa_warnings": [
-      "Fleischner-Kriterien fuer Rundherd pruefen."
-    ],
-    "inference_status": "finished",
-    "inference_summary": "Automatische Bildanalyse: ...",
-    "inference_confidence": 0.84,
-    "inference_model_version": "medgemma-v2",
-    "inference_job_id": "job-123",
-    "inference_completed_at": "2026-01-20T10:12:00Z",
-    "version": "9f2c4b7e1a0d3c58",
-    "viewed_version": null,
-    "addenda": []
-  }
-]
-```
+A JSON array of [ReportResponse](#reportresponse).
 
 ## ASRResponse
 
@@ -125,7 +100,7 @@ Only read without a login; otherwise the logged-in user signs.
 {
   "text": "Im CT Thorax mit Kontrastmittel ...",
   "confidence": 0.92,
-  "timestamp": "2026-01-20T10:10:00Z"
+  "timestamp": "2026-01-20T10:10:00+00:00"
 }
 ```
 
@@ -144,12 +119,15 @@ Only read without a login; otherwise the logged-in user signs.
 
 ```json
 {
-  "text": "Automatische Beurteilung (Entwurf): ...",
-  "confidence": 0.88,
-  "model": "medgemma-v2",
-  "generated_at": "2026-01-20T10:11:00Z"
+  "text": "Suspekter Rundherd ...",
+  "confidence": 0.0,
+  "model": "medgemma-radiology",
+  "generated_at": "2026-01-20T10:11:00+00:00",
+  "metadata": { "provider": "vllm", "latency_ms": 2140 }
 }
 ```
+
+The text is a suggestion; it is not saved. vLLM returns no confidence, so `confidence` is then `VLLM_DEFAULT_CONFIDENCE` (0.0).
 
 ## QAResponse
 
@@ -197,11 +175,11 @@ Only read without a login; otherwise the logged-in user signs.
     }
   ],
   "requested_by": "system",
-  "model_version": "medgemma-v2"
+  "model_version": "medgemma-radiology"
 }
 ```
 
-`frame_index` counts from 1, like the frame number in the DICOMweb URL.
+`frame_index` counts from 1, like the frame number in the DICOMweb URL. `requested_by` is only read without a login; `model_version` is optional.
 
 ## InferenceQueueResponse
 
@@ -209,10 +187,10 @@ Only read without a login; otherwise the logged-in user signs.
 {
   "job_id": "job-123",
   "status": "queued",
-  "queued_at": "2026-01-20T10:08:10Z",
+  "queued_at": "2026-01-20T10:08:10+00:00",
   "report_id": "r-123",
   "study_id": "st-123",
-  "model_version": "medgemma-v2"
+  "model_version": "medgemma-radiology"
 }
 ```
 
@@ -222,14 +200,14 @@ Only read without a login; otherwise the logged-in user signs.
 {
   "job_id": "job-123",
   "status": "finished",
-  "queued_at": "2026-01-20T10:08:10Z",
-  "started_at": "2026-01-20T10:08:15Z",
-  "ended_at": "2026-01-20T10:08:20Z",
+  "queued_at": "2026-01-20T10:08:10+00:00",
+  "started_at": "2026-01-20T10:08:15+00:00",
+  "ended_at": "2026-01-20T10:08:20+00:00",
   "result": {
-    "summary": "Automatische Bildanalyse: ...",
-    "confidence": 0.84,
-    "model_version": "medgemma-v2",
-    "completed_at": "2026-01-20T10:08:20Z",
+    "summary": "Rundherd im rechten Oberlappen ...",
+    "confidence": 0.0,
+    "model_version": "medgemma-radiology",
+    "completed_at": "2026-01-20T10:08:20+00:00",
     "image_refs": [
       {
         "study_id": "st-123",
@@ -245,7 +223,9 @@ Only read without a login; otherwise the logged-in user signs.
         "role": "current"
       }
     ],
-    "evidence_indices": [1]
+    "evidence_indices": [1],
+    "findings": null,
+    "metadata": { "provider": "vllm", "json_schema_valid": true }
   },
   "error": null
 }
@@ -256,15 +236,21 @@ Only read without a login; otherwise the logged-in user signs.
 ```json
 {
   "id": "a-123",
+  "seq": 42,
   "event_type": "report_approved",
   "actor_id": "u-001",
   "actor_name": "dr.doe",
   "study_id": "st-123",
   "report_id": "r-123",
-  "timestamp": "2026-01-20T10:12:00Z",
+  "timestamp": "2026-01-20T10:12:00+00:00",
   "metadata": {
-    "qa_score": 85
-  }
+    "signature": "dr.doe",
+    "content_version": "9f2c4b7e1a0d3c58",
+    "viewed_at": "2026-01-20T10:11:30+00:00",
+    "source": "api"
+  },
+  "prev_hash": "5d0c...",
+  "event_hash": "b71e..."
 }
 ```
 
@@ -275,11 +261,12 @@ Only read without a login; otherwise the logged-in user signs.
   "type": "report_status",
   "reportId": "r-123",
   "payload": {
-    "asrStatus": "processing",
-    "aiStatus": "processing",
-    "qaStatus": "checking"
+    "qaStatus": "pass",
+    "aiStatus": "idle",
+    "asrStatus": "idle",
+    "status": "finalized"
   },
-  "timestamp": "2026-01-20T10:08:12Z"
+  "timestamp": "2026-01-20T10:08:12+00:00"
 }
 ```
 
@@ -292,7 +279,8 @@ Only read without a login; otherwise the logged-in user signs.
   "allowedVariables": {
     "system": [],
     "summary": ["findings_text", "image_manifest"],
-    "impression": ["findings_text", "image_manifest"]
+    "impression": ["findings_text", "image_manifest"],
+    "comparison": ["current_manifest", "findings_text", "prior_manifest", "time_delta_days"]
   },
   "prompts": [
     {
@@ -303,8 +291,8 @@ Only read without a login; otherwise the logged-in user signs.
       "isActive": true,
       "variables": ["findings_text", "image_manifest"],
       "createdBy": "system",
-      "createdAt": "2026-01-20T10:12:00Z",
-      "updatedAt": "2026-01-20T10:12:00Z",
+      "createdAt": "2026-01-20T10:12:00+00:00",
+      "updatedAt": "2026-01-20T10:12:00+00:00",
       "source": "db",
       "defaultText": "Task: Summarize...",
       "editable": true,
@@ -324,3 +312,5 @@ Only read without a login; otherwise the logged-in user signs.
   "actorId": "admin"
 }
 ```
+
+`actorId` is only read without a login.

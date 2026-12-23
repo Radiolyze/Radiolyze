@@ -1,7 +1,6 @@
 # Fast Reporting Workflow
 
-**Best for:** Routine single-series studies (chest X-ray, plain films, simple ultrasound)  
-**Typical time:** 5–10 minutes from queue to signed report
+**Best for:** Routine single-series studies (chest X-ray, plain films, simple ultrasound)
 
 ---
 
@@ -22,12 +21,13 @@ For CT/MR studies with multiple series or required prior comparison, use the [Co
 
 ### 1. Select from the Worklist
 
-Click a study in the left sidebar worklist. Studies are shown with modality, date, and priority.
+Click a study in the left sidebar worklist. The newest studies come first.
 
-The viewer loads the study automatically. For a CXR, you typically see the PA projection first.
+The viewer loads the study automatically.
 
 **Check:**
-- Correct patient name and study date visible in the viewer header
+
+- Correct patient name and study date at the top of the left sidebar
 - Image quality acceptable (not blurry, correct body part)
 
 ---
@@ -43,13 +43,7 @@ Take a systematic look before dictating:
 5. **Bones** — ribs, clavicles, visible spine
 6. **Soft tissues and tubes** — any visible lines or tubes
 
-Use windowing presets if needed:
-
-| Preset | Use |
-|---|---|
-| Chest / Lung | Lung parenchyma assessment |
-| Bone | Rib or clavicle fracture |
-| Soft Tissue | Mediastinum, pleura |
+Adjust brightness and contrast with the Window/Level tool if needed. The presets in the toolbar are made for CT.
 
 ---
 
@@ -61,26 +55,26 @@ Speak your findings by anatomical region:
 
 > *"Lungs: No consolidation. No pleural effusion. No pneumothorax. Heart: Normal in size. Mediastinum: No widening. Bones: No acute fracture visible. Soft tissues: Unremarkable."*
 
-Stop dictation with `Ctrl + M`. Review and correct the transcription text.
+Stop dictation with `Ctrl + M`. The text appears after that. Click **Edit** to correct it.
 
 !!! tip "Tips for better ASR accuracy"
     - Speak at a normal pace — not too fast
     - Use full words instead of abbreviations ("bilateral" not "bil.")
     - Dictate section by section with a brief pause between regions
-    - Correct errors immediately rather than continuing
+    - Stop after each section and correct errors before continuing
 
-**Alternative:** Type findings directly into the text field.
+**Alternative:** Click **Edit** and type the findings.
 
 ---
 
 ### 4. Generate AI Impression
 
-Click **"Generate"** in the Impression panel.
+Click **"Generate"** in the Impression panel, or click **Edit** and write the impression yourself.
 
-Wait 10–30 seconds (longer on first call after startup). A draft impression appears.
+The draft appears as unsaved text if the field is empty. Without a configured AI it is invented demo text: delete it.
 
-**Typical AI output for a normal CXR:**
-> *"No active cardiopulmonary process. The cardiac silhouette is within normal limits. The lungs are clear bilaterally. No pleural effusion or pneumothorax is identified."*
+**What a draft may look like (invented example):**
+> *"No active cardiopulmonary process. No pleural effusion or pneumothorax is identified."*
 
 ---
 
@@ -105,32 +99,26 @@ Edit as needed. Common corrections:
 
 ---
 
-### 6. Check QA
+### 6. Save and Check QA
 
-The QA panel (below the impression) runs automatic checks:
+Press `Ctrl + S`. **QA Checks** below the impression shows the result for the saved text. The checks look for missing or very short text, not for a wrong side.
 
-- Findings not empty ✓
-- Impression not empty ✓
-- Laterality terms consistent ✓
-
-Resolve any red warnings before proceeding.
+A red result blocks approval. If a red banner names a critical finding, acknowledge it; nobody is notified by that.
 
 ---
 
 ### 7. Approve the Report
 
-Click **"Approve"** — or press `Ctrl + Enter`.
+Click **"Approve & Finalize"** — or press `Ctrl + Enter`.
 
-The approval dialog shows the final report text. Confirm. The report is saved and logged with your identity and the AI model version.
+The approval dialog shows the patient, the final report text and who is signing. Confirm. The text can then no longer be changed, only supplemented by an addendum.
 
 ---
 
 ## Tips for Speed
 
-- **Use voice dictation** — faster than typing for most radiologists after the first few sessions
-- **Use windowing presets** — press `P`, `M`, `Z` instead of toolbar clicks
-- **Approve with keyboard** — `Ctrl + Enter` skips the mouse
-- **Batch similar cases** — CXRs after CXRs; the AI stays "warm" between calls
+- **Use tool shortcuts** — press `P`, `M`, `Z` instead of toolbar clicks
+- **Approve with keyboard** — `Ctrl + Enter` opens the approval dialog
 - **Don't over-dictate** — normal findings need minimal description; focus your dictation on the abnormal
 
 ---
@@ -141,5 +129,5 @@ The approval dialog shows the final report text. Confirm. The report is saved an
 |---|---|
 | ASR not starting | Check microphone permission; see [Troubleshooting](../doctors/troubleshooting.md) |
 | AI gives no output | Write impression manually; report to administrator |
-| Report not saving | Check network; `Ctrl + S` to save draft first |
-| Image not loading | Reload the page; contact administrator if persists |
+| Report not saving | See [Troubleshooting](../doctors/troubleshooting.md#report-not-saving) |
+| Image not loading | Save your text, then reload the page; contact administrator if persists |

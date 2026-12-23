@@ -1,7 +1,6 @@
 # Fast-Reporting-Workflow
 
-**Geeignet für:** Routine-Einzelserien-Studien (Röntgen-Thorax, Übersichtsaufnahmen)  
-**Typische Dauer:** 5–10 Minuten von der Arbeitsliste bis zum signierten Bericht
+**Geeignet für:** Routine-Einzelserien-Studien (Röntgen-Thorax, Übersichtsaufnahmen)
 
 ---
 
@@ -22,10 +21,11 @@ Für CT/MR-Studien mit mehreren Serien oder erforderlichem Vorvergleich → [Kom
 
 ### 1. Aus der Arbeitsliste wählen
 
-Studie in der linken Sidebar-Arbeitsliste anklicken. Der Viewer lädt die Studie automatisch.
+Studie in der linken Sidebar-Arbeitsliste anklicken. Die neuesten stehen oben. Der Viewer lädt die Studie automatisch.
 
 **Prüfen:**
-- Richtiger Patientenname und Untersuchungsdatum im Viewer-Header sichtbar
+
+- Richtiger Patientenname und Untersuchungsdatum oben in der linken Sidebar
 - Bildqualität akzeptabel
 
 ---
@@ -41,45 +41,41 @@ Vor dem Diktieren systematisch prüfen:
 5. **Knochen** — Rippen, Klavikel, sichtbare Wirbelkörper
 6. **Weichteile und Sonden** — sichtbare Leitungen oder Sonden
 
-Fensterungs-Presets verwenden:
-
-| Preset | Anwendung |
-|---|---|
-| Thorax / Lunge | Lungenparenchym-Beurteilung |
-| Knochen | Rippen- oder Klavikelbruch |
-| Weichteile | Mediastinum, Pleura |
+Helligkeit und Kontrast bei Bedarf mit dem Werkzeug „Fenster/Level“ anpassen. Die Presets in der Toolbar sind für CT gemacht.
 
 ---
 
-### 3. Findings diktieren
+### 3. Befund diktieren
 
 **Mikrofon-Schaltfläche** klicken oder `Ctrl + M` drücken.
 
-Findings nach anatomischer Region sprechen:
+Befund nach anatomischer Region sprechen:
 
 > *„Lungen: Keine Infiltrate. Kein Pleuraerguss. Kein Pneumothorax. Herz: Normal groß. Mediastinum: Keine Verbreiterung. Knochen: Keine akute Fraktur erkennbar. Weichteile: Unauffällig."*
 
-Diktat mit `Ctrl + M` stoppen. Transkription prüfen und korrigieren.
+Diktat mit `Ctrl + M` stoppen. Erst danach erscheint der Text. Zum Korrigieren **Bearbeiten** klicken.
 
 !!! tip "Tipps für bessere ASR-Genauigkeit"
     - In normalem Tempo sprechen — nicht zu schnell
     - Ausgeschriebene Wörter statt Abkürzungen verwenden
     - Abschnittsweise diktieren mit kurzer Pause zwischen Regionen
-    - Fehler sofort korrigieren
+    - Nach jedem Abschnitt stoppen und Fehler korrigieren
+
+**Alternative:** **Bearbeiten** klicken und den Befund tippen.
 
 ---
 
-### 4. KI-Impression generieren
+### 4. KI-Entwurf generieren
 
-**„Generieren"** im Impression-Panel klicken.
+**„Generieren“** im Panel „Beurteilung“ klicken, oder **Bearbeiten** klicken und die Beurteilung selbst schreiben.
 
-10–30 Sekunden warten. Der KI-Entwurf erscheint im Impression-Textfeld.
+Ist das Feld leer, erscheint der Entwurf dort als ungespeicherter Text. Ohne konfigurierte KI ist es erfundener Demo-Text: löschen.
 
 ---
 
 ### 5. KI-Entwurf prüfen
 
-Impression sorgfältig lesen:
+Entwurf sorgfältig lesen:
 
 - Stimmt sie mit Ihrem Diktat und den Bildern überein?
 - Sind Befunde korrekt seitig (links/rechts)?
@@ -98,24 +94,24 @@ Bei Bedarf bearbeiten. Häufige Korrekturen:
 
 ---
 
-### 6. QA prüfen
+### 6. Speichern und QA prüfen
 
-QA-Panel (rechte Spalte, unterhalb der Impression) auf Warnungen prüfen. Rote Warnungen vor der Freigabe beheben.
+`Ctrl + S` drücken. **QA-Prüfungen** unterhalb der Beurteilung zeigt das Ergebnis für den gespeicherten Text. Geprüft wird auf fehlenden oder sehr kurzen Text, nicht auf eine falsche Seite.
+
+Ein rotes Ergebnis verhindert die Freigabe. Nennt ein rotes Banner einen kritischen Befund, bestätigen Sie ihn; benachrichtigt wird dadurch niemand.
 
 ---
 
 ### 7. Bericht freigeben
 
-**„Freigeben"** klicken oder `Ctrl + Enter` drücken. Im Freigabe-Dialog den finalen Bericht prüfen und bestätigen.
+**„Freigeben & Abschließen“** klicken oder `Ctrl + Enter` drücken. Im Freigabe-Dialog Patient, finalen Bericht und Unterzeichner prüfen und bestätigen. Danach lässt sich der Text nicht mehr ändern, nur durch einen Nachtrag ergänzen.
 
 ---
 
 ## Tipps für Geschwindigkeit
 
-- **Sprachdiktat verwenden** — nach einigen Sitzungen schneller als Tippen
-- **Fensterungs-Presets** — `P`, `M`, `Z` statt Toolbar-Klicks
-- **Tastenkürzel für Freigabe** — `Ctrl + Enter` spart Mausklick
-- **Ähnliche Fälle bündeln** — CXRs nach CXRs; KI bleibt zwischen Aufrufen „warm"
+- **Tastenkürzel für Werkzeuge** — `P`, `M`, `Z` statt Toolbar-Klicks
+- **Tastenkürzel für Freigabe** — `Ctrl + Enter` öffnet den Freigabe-Dialog
 
 ---
 
@@ -124,6 +120,6 @@ QA-Panel (rechte Spalte, unterhalb der Impression) auf Warnungen prüfen. Rote W
 | Problem | Lösung |
 |---|---|
 | ASR startet nicht | Mikrofon-Berechtigung prüfen; siehe [Fehlerbehebung](../doctors/troubleshooting.md) |
-| KI liefert keinen Output | Impression manuell schreiben; Administrator informieren |
-| Bericht wird nicht gespeichert | Netzwerk prüfen; `Ctrl + S` für Entwurf-Speichern |
-| Bild lädt nicht | Seite neu laden; bei Persistenz Administrator kontaktieren |
+| KI liefert keinen Output | Beurteilung manuell schreiben; Administrator informieren |
+| Bericht wird nicht gespeichert | Siehe [Fehlerbehebung](../doctors/troubleshooting.md#bericht-wird-nicht-gespeichert) |
+| Bild lädt nicht | Text speichern, Seite neu laden; wenn es bleibt, Administrator kontaktieren |

@@ -1,6 +1,8 @@
 # Keyboard Shortcuts
 
-Press **`?`** at any time in the application to open the in-app shortcut overlay.
+The app has an overview of its own: user menu (top right) → **Keyboard Shortcuts**.
+
+Except for the combinations with `Ctrl`, shortcuts do not work while the cursor is in a text field. On a Mac, `Cmd` works like `Ctrl`.
 
 ---
 
@@ -8,9 +10,8 @@ Press **`?`** at any time in the application to open the in-app shortcut overlay
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl + S` | Save report draft |
-| `Ctrl + Enter` | Approve report (opens approval dialog) |
-| `?` | Show keyboard shortcuts help |
+| `Ctrl + S` | Save findings and impression |
+| `Ctrl + Enter` | Approve report (opens the approval dialog, if the report can be approved) |
 
 ## Voice Dictation
 
@@ -29,29 +30,30 @@ Press **`?`** at any time in the application to open the in-app shortcut overlay
 | `Z` | Switch to Zoom mode |
 | `P` | Switch to Pan mode |
 | `M` | Activate measurement (ruler) tool |
-| `R` | Reset view to default |
+| `R` | Reset zoom, position and window, go to the first image, activate the Window/Level tool |
 
 ### Navigation
 
 | Shortcut | Action |
 |---|---|
-| `↑` or `W` | Previous frame / slice |
-| `↓` or `S` | Next frame / slice |
-| Mouse scroll | Scroll through frames |
+| `↑` or `W` | Previous image |
+| `↓` or `S` | Next image |
+| Mouse scroll | Scroll through images |
 
 ### Mouse Controls (Stack)
 
 | Control | Action |
 |---|---|
-| Left-click + drag | Active tool action (zoom, pan, measure) |
-| Right-click + drag | Window / Level adjustment |
-| Scroll | Navigate frames |
+| Left-click + drag | Active tool (zoom, pan, measure, window/level) |
+| Scroll | Scroll through images |
+
+The Window/Level tool is only available in the toolbar. The tooltip there names `W`, which goes to the previous image instead.
 
 ---
 
 ## MPR Viewer (Multi-Planar Reconstruction)
 
-Available for CT and MR studies with axial/coronal/sagittal reconstructions.
+Available for CT, MR and PET series with at least 10 images.
 
 ### Layout
 
@@ -60,7 +62,9 @@ Available for CT and MR studies with axial/coronal/sagittal reconstructions.
 | `1` | Maximise axial view |
 | `2` | Maximise sagittal view |
 | `3` | Maximise coronal view |
-| `Esc` | Exit maximised view (show all three planes) |
+| `Esc` | Reset: show all three planes, MIP off |
+
+Pressing the same number again also shows all three planes.
 
 ### Projection
 
@@ -74,16 +78,17 @@ Available for CT and MR studies with axial/coronal/sagittal reconstructions.
 |---|---|
 | Left-click | Move crosshair |
 | Right-click + drag | Pan |
-| Scroll | Zoom |
 | `Shift` + left-click + drag | Window / Level |
 
 ---
 
 ## 3D Viewer (Volume Rendering / VRT)
 
-Available for CT studies with volumetric acquisition.
+Available for CT, MR and PET series with at least 10 images.
 
 ### Presets
+
+The presets are made for CT.
 
 | Shortcut | Action |
 |---|---|
@@ -110,10 +115,9 @@ Available for CT studies with volumetric acquisition.
 |---|---|
 | Left-click + drag | Rotate model |
 | Right-click + drag | Pan |
-| Scroll | Zoom |
-| `Esc` | Reset camera to default position |
+| `Esc` | Reset camera, preset and settings |
 
 ---
 
 !!! note "Shortcuts by viewer mode"
-    Some keys (`M`, `P`, `R`, `S`) have different actions depending on whether you are in Stack, MPR, or 3D view. The active viewer mode is shown in the viewer header.
+    Some keys (`M`, `P`, `R`, `S`) have different actions depending on whether you are in Stack, MPR, or 3D view. The buttons above the image show the active mode.

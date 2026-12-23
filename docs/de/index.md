@@ -9,11 +9,9 @@ hide:
 # Radiolyze
 
 **Radiologie-Workflow-System mit KI-gestützter Befunderstellung, DICOM-Viewer,
-Spracherkennung und EU-AI-Act-konformem Audit-Logging.**
+Spracherkennung und Audit-Logging.**
 
 <span class="rl-badge rl-badge--research">:material-flask: Nur Forschung &amp; Lehre</span>
-&nbsp;
-<span class="rl-badge rl-badge--open-source">:material-open-source-initiative: Open Source</span>
 
 <div class="rl-hero-actions" markdown>
 [Schnellstart &nbsp; :material-rocket-launch:](getting-started/quickstart.md){ .md-button .md-button--primary }
@@ -57,7 +55,7 @@ Spracherkennung und EU-AI-Act-konformem Audit-Logging.**
 
 -   :material-server: **Ich bin IT-Administrator**
 
-    Radiolyze in einer Krankenhausumgebung oder Private Cloud deployen, konfigurieren, absichern und überwachen.
+    Radiolyze auf einem eigenen Server oder in einer Private Cloud deployen, konfigurieren, absichern und überwachen.
 
     [:octicons-arrow-right-24: Administrations-Leitfaden](admin/index.md)
 
@@ -69,7 +67,7 @@ Spracherkennung und EU-AI-Act-konformem Audit-Logging.**
 
 -   :material-scale-balance: **Ich bin Compliance-Beauftragter**
 
-    Nachweis-Artefakte finden, EU-AI-Act-Mappings, Risikomanagement-Vorlagen und den Weg zur Konformitätsbewertung.
+    Sehen, was vorhanden ist und was fehlt: EU-AI-Act-Mapping, Entwurf zum Risikomanagement, Datenschutz, Nachweise. Eine Konformitätsbewertung hat nicht stattgefunden.
 
     [:octicons-arrow-right-24: Compliance-Übersicht](compliance/checklist.md)
 
@@ -89,19 +87,19 @@ Spracherkennung und EU-AI-Act-konformem Audit-Logging.**
 
 -   :material-brain: **KI-gestützte Befundung**
 
-    MedGemma multimodale Bildanalyse für automatisierte Findings und Impressions mit obligatorischen Human-Oversight-Dialogen.
+    MedGemma entwirft auf Anforderung Befund und Beurteilung aus Bildern und Text. Der Text ist ein Vorschlag; der angemeldete Benutzer bearbeitet und unterschreibt.
 
     [:octicons-arrow-right-24: Workflows](workflows/overview.md)
 
 -   :material-microphone: **Sprachdiktat (ASR)**
 
-    MedASR oder selbst-gehostetes Whisper für medizinisches Diktat mit Live-Transkription direkt ins Findings-Panel.
+    MedASR oder selbst-gehostetes Whisper für medizinisches Diktat. Der Text kommt in den Befund, sobald die Aufnahme gestoppt wird.
 
     [:octicons-arrow-right-24: Fast-Reporting-Workflow](workflows/fast-report.md)
 
--   :material-shield-check: **EU-AI-Act-Konformität**
+-   :material-shield-check: **Unterstützung für Anforderungen des EU AI Act**
 
-    Vollständiges Audit-Logging (Art. 12), Transparenzindikatoren (Art. 13), Human-Oversight-Dialoge (Art. 14), Robustheit-Fallbacks (Art. 15).
+    Audit-Log mit prüfbarer Hash-Kette, Status und Modell jedes KI-Ergebnisses, Unterschrift durch einen Menschen. Ob das die Anforderungen erfüllt, wurde nicht bewertet.
 
     [:octicons-arrow-right-24: Compliance-Dokumentation](compliance/checklist.md)
 
@@ -112,17 +110,20 @@ Spracherkennung und EU-AI-Act-konformem Audit-Logging.**
 ## Schnellstart
 
 ```bash
+# Einmalig: Zugangsdaten für eine lokale Testumgebung
+cp env.dev .env
+
 # Kompletten Stack starten (CPU-Modus, inkl. Demo-DICOM-Daten)
 docker compose up --build
 ```
 
-Dann [http://localhost:5173](http://localhost:5173) im Browser öffnen.
+Dann [http://localhost:5173](http://localhost:5173) im Browser öffnen und mit `admin` / `admin` anmelden.
 
 Für GPU-Beschleunigung, Produktions-Deployment und weitere Optionen → [Schnellstart-Leitfaden](getting-started/quickstart.md)
 
 ---
 
 !!! warning "Nicht produktionsreif ohne weitere Konfiguration"
-    Radiolyze ist eine Referenzimplementierung. Ohne zusätzliche Konfiguration **nicht produktionsreif**:
-    Authentifizierung/RBAC, TLS, Security-Hardening und Validierung sind erforderlich.
+    Radiolyze ist eine Referenzimplementierung. Ohne weitere Arbeit **nicht produktionsreif**:
+    eigene Zugangsdaten, HTTPS (`docker/compose/prod.yml`), Security-Hardening und Validierung sind erforderlich.
     Siehe [Administrations-Leitfaden](admin/index.md) und [Compliance-Checkliste](compliance/checklist.md).

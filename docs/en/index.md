@@ -9,11 +9,9 @@ hide:
 # Radiolyze
 
 **Radiology workflow system with AI-assisted report generation, DICOM viewer,
-speech recognition, and EU AI Act-compliant audit logging.**
+speech recognition, and audit logging.**
 
 <span class="rl-badge rl-badge--research">:material-flask: Research &amp; Teaching Only</span>
-&nbsp;
-<span class="rl-badge rl-badge--open-source">:material-open-source-initiative: Open Source</span>
 
 <div class="rl-hero-actions" markdown>
 [Get Started &nbsp; :material-rocket-launch:](getting-started/quickstart.md){ .md-button .md-button--primary }
@@ -57,7 +55,7 @@ speech recognition, and EU AI Act-compliant audit logging.**
 
 -   :material-server: **I am an IT administrator**
 
-    Deploy, configure, secure, monitor, and maintain Radiolyze in a hospital or private cloud environment.
+    Deploy, configure, secure, monitor, and maintain Radiolyze on your own server or in a private cloud.
 
     [:octicons-arrow-right-24: Administration Guide](admin/index.md)
 
@@ -69,7 +67,7 @@ speech recognition, and EU AI Act-compliant audit logging.**
 
 -   :material-scale-balance: **I am a compliance officer**
 
-    Find evidence artefacts, EU AI Act mappings, risk management templates, and the path to conformity assessment.
+    See what exists and what is missing: EU AI Act mapping, risk management draft, data protection, evidence artefacts. No conformity assessment has been done.
 
     [:octicons-arrow-right-24: Compliance Overview](compliance/checklist.md)
 
@@ -89,19 +87,19 @@ speech recognition, and EU AI Act-compliant audit logging.**
 
 -   :material-brain: **AI-Assisted Reporting**
 
-    MedGemma multimodal image analysis for automated findings and impressions with mandatory human oversight dialogs.
+    MedGemma drafts findings and impressions from images and text, on request. The text is a suggestion; the logged-in user edits and signs.
 
     [:octicons-arrow-right-24: Workflows](workflows/overview.md)
 
 -   :material-microphone: **Voice Dictation (ASR)**
 
-    MedASR or self-hosted Whisper for medical dictation with live transcription directly into the findings panel.
+    MedASR or self-hosted Whisper for medical dictation. The text is added to the findings when the recording is stopped.
 
     [:octicons-arrow-right-24: Fast Reporting Workflow](workflows/fast-report.md)
 
--   :material-shield-check: **EU AI Act Compliance**
+-   :material-shield-check: **Support for EU AI Act Requirements**
 
-    Complete audit logging (Art. 12), transparency indicators (Art. 13), human oversight dialogs (Art. 14), and robustness fallbacks (Art. 15).
+    Audit log with a verifiable hash chain, status and model of every AI result, sign-off by a person. Whether this meets the requirements has not been assessed.
 
     [:octicons-arrow-right-24: Compliance Documentation](compliance/checklist.md)
 
@@ -112,17 +110,20 @@ speech recognition, and EU AI Act-compliant audit logging.**
 ## Quick Start
 
 ```bash
+# Once: credentials for a local sandbox
+cp env.dev .env
+
 # Start the full stack (CPU mode, includes demo DICOM data)
 docker compose up --build
 ```
 
-Then open [http://localhost:5173](http://localhost:5173) in your browser.
+Then open [http://localhost:5173](http://localhost:5173) in your browser and log in with `admin` / `admin`.
 
 For GPU acceleration, production deployment, and other options → [Quickstart Guide](getting-started/quickstart.md)
 
 ---
 
 !!! warning "Not production-ready out of the box"
-    Radiolyze is a reference implementation. It is **not production-ready** without additional configuration:
-    authentication/RBAC, TLS, security hardening, and validation.
+    Radiolyze is a reference implementation. It is **not production-ready** without additional work:
+    your own credentials, HTTPS (`docker/compose/prod.yml`), security hardening, and validation.
     See the [Administration Guide](admin/index.md) and [Compliance Checklist](compliance/checklist.md).

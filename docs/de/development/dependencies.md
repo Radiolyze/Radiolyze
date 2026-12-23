@@ -68,7 +68,7 @@ nächster Abschnitt.
 | Paket | Gehalten auf | Blockiert durch | Issue |
 |---|---|---|---|
 | `eslint` | `<10` | Upstream: `eslint-plugin-jsx-a11y` unterstützt ESLint 10 nicht | [#196](https://github.com/Radiolyze/Radiolyze/issues/196) |
-| `typescript` | `<7` | Upstream: `react-i18next` deklariert `typescript@^5` als Peer, 7 bräuchte `--legacy-peer-deps` | [#337](https://github.com/Radiolyze/Radiolyze/issues/337) |
+| `typescript` | `<7` | Upstream: `typescript-eslint` deklariert `typescript@>=4.8.4 <6.1.0` als Peer, 7 bräuchte `--legacy-peer-deps`. `react-i18next` erlaubt es seit 17 | [#337](https://github.com/Radiolyze/Radiolyze/issues/337) |
 | `eslint-plugin-react-hooks` | `<7` | v7 schaltet die React-Compiler-Regeln scharf: 27 reale Render-Korrektheitsfehler, eine Migration statt eines Bumps | [#338](https://github.com/Radiolyze/Radiolyze/issues/338) |
 | `@cornerstonejs/*` **und `@kitware/vtk.js`** | `<5.8` / `36.4.1` | 5.8 ändert, wie die Codecs ihre `.wasm` referenzieren, `scripts/bundle-cornerstone-worker.mjs` muss nachgezogen werden; vtk.js wird mitgehalten, weil der Peer exakt ist | [#339](https://github.com/Radiolyze/Radiolyze/issues/339) |
 
@@ -141,16 +141,16 @@ python3 -m mkdocs build --strict
 
 **3. Fragen, was keinen Test hat.** Die Bereiche, die CI nicht erreicht:
 
-- **Der DICOM-Viewer** — es gibt keinen WebGL-Rendering-Test. Jede Änderung an
-  `@cornerstonejs/*` oder `@kitware/vtk.js` braucht einen manuellen Durchgang:
-  Serienladen, MPR und Segmentierungs-Overlay.
+- **MPR, 3D und Segmentierungs-Overlay** — kein Test rendert sie. Der 2D-Viewer
+  ist abgedeckt: `e2e/viewer-images.spec.ts` vergleicht die Pixel dekodierter
+  Bilder. Jede Änderung an `@cornerstonejs/*` oder `@kitware/vtk.js` braucht für
+  den Rest weiterhin einen manuellen Durchgang.
 - **Gerendertes Styling** — `src/lib/__tests__/utils.test.ts` prüft, dass `cn()`
   Konflikte gegen die Utility-Namen des installierten Tailwind auflöst, und
   fängt damit ein `tailwind-merge` ab, das nicht zu `tailwindcss` passt. Was der
   Browser malt, prüft nichts; alles, was `tailwindcss`, `tailwind-merge` oder
   `class-variance-authority` berührt, braucht weiterhin ein visuelles Review der
   Hauptrouten in hellem und dunklem Theme.
-- **DICOM-SEG-Export** — in den Segmenter-Tests gestubbt.
 
 **4. Riskante Bumps in einen eigenen Commit legen**, damit eine Regression
 revertiert werden kann, ohne den Rest eines abgearbeiteten Backlogs aufzutrennen.
@@ -167,6 +167,7 @@ an der kein Check bemerken würde, dass sie veraltet:
 | `ruff`, dreimal | `backend/requirements-dev.txt`, `services/segmenter/requirements-dev.txt` **und** `.pre-commit-config.yaml` | `scripts/check-ruff-pin-sync.sh`, läuft in CI |
 | `@kitware/vtk.js` | `package.json` — **exakter** Peer von `@cornerstonejs/core` und `tools` | `npm ci` schlägt bei Abweichung fehl |
 | Cornerstone-Worker-Pfad | `scripts/bundle-cornerstone-worker.mjs` greift auf `node_modules/@cornerstonejs/dicom-image-loader/dist/esm/` zu | `npm run bundle:worker` in CI |
+| `adm-zip`, `fflate` | `overrides` in `package.json` — `dcmjs` und vtk.js pinnen verwundbare Versionen | `npm audit` in CI. Entfernen, sobald das Paket selbst eine behobene Version verlangt |
 | torch / totalsegmentator | `services/segmenter/requirements.txt` — nur Floors, Segmenter-Images sind über Rebuilds hinweg **nicht** reproduzierbar | keine |
 | `fast-simplification` | `services/segmenter/requirements.txt` — ein *optionales* trimesh-Extra, von dem `app/meshing.py` hart abhängt | `test_decimate_reaches_the_target_face_count` |
 

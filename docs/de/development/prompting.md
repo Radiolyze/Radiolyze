@@ -1,59 +1,29 @@
 # Prompting: Benutzerkonfiguration und Vorlagen
 
 ## Ziel
-Prompts fuer Bildanalyse/Impression sollen durch Benutzer konfigurierbar
-sein, ohne Code-Deploy. Gleichzeitig sollen sichere Defaults als Vorlagen
-bereitstehen.
+Admins koennen die Prompts fuer Bildanalyse und Impression ohne Code-Deploy
+aendern. Sichere Defaults sind eingebaut.
 
-## Aktueller Stand (Referenz)
-- `backend/app/prompts.py` liest die folgenden Overrides, die von den Modulen in `backend/app/inference_clients/` gerendert werden:
-  - `VLLM_SYSTEM_PROMPT`
-  - `VLLM_IMAGE_SUMMARY_PROMPT`
-  - `VLLM_IMAGE_IMPRESSION_PROMPT`
-- Prompts sind heute ENV-getrieben und nicht per UI editierbar.
+## So funktioniert es
+- Die Prompts stehen auf der Einstellungsseite (`/settings`), mit Laengenpruefung, Vorschau und Zuruecksetzen auf den Default. Lesen koennen sie alle, speichern nur Admins.
+- Es gibt vier: `system`, `summary`, `impression` und `comparison`. Die Anweisungen fuer Volumenanalyse und Lokalisierung stehen fest im Code (`inference_clients/volume.py`, `localize.py`); dort gilt nur der System-Prompt mit.
+- Beide KI-Buttons der App ("Generieren" und "KI-Analyse") nutzen den Prompt `summary`. `impression` gehoert zu `POST /api/v1/reports/generate-impression`, das die App nur aufruft, wenn die KI-Queue ausfaellt, `comparison` zu `POST /api/v1/inference/comparison`.
+- Speichern legt eine neue Version in der Tabelle `prompt_templates` an und macht sie zur aktiven. Aeltere Versionen bleiben. Das Audit-Log haelt `prompt_updated` mit Version und Hash fest, nicht den Text.
+- Ein Prompt darf nicht leer oder laenger als `PROMPT_MAX_LENGTH` (4000 Zeichen) sein und nur die erlaubten Platzhalter enthalten: `comparison` erlaubt `current_manifest`, `prior_manifest`, `time_delta_days` und `findings_text`, `summary` und `impression` erlauben `image_manifest` und `findings_text`, `system` keine.
+- Worker uebernehmen eine Aenderung innerhalb von `PROMPT_CACHE_TTL` (30 Sekunden).
+- Die Metadaten jedes KI-Ergebnisses nennen den Prompt mit Version und Fingerprint.
+- Nie Patientendaten in einen Prompt schreiben.
 
-## Plan: Benutzer-editierbare Prompts
-1) Datenhaltung
-   - Tabelle `prompt_templates`
-     - `id`, `name`, `type` (system|summary|impression)
-     - `template_text`
-     - `variables` (JSON, optional)
-     - `version`, `is_active`
-     - `created_by`, `created_at`, `updated_at`
-   - Optional: `prompt_audit` fuer Aenderungsverlauf (Diff, Hash).
+API: `GET /api/v1/prompts`, `GET` und `PUT /api/v1/prompts/{type}`, siehe [API Endpunkte](../api/endpoints.md#prompts).
 
-2) API
-   - `GET /api/v1/prompts` (Liste, inkl. aktiver Version)
-   - `GET /api/v1/prompts/{type}` (aktive Version)
-   - `PUT /api/v1/prompts/{type}` (Update + neue Version)
-   - Validierung:
-     - Max Laenge (z.B. 4000 chars)
-     - Erlaubte Platzhalter (Allowlist)
-     - Keine leeren Prompts
-
-3) Backend Runtime
-   - Prompt-Lookup pro Request, mit Cache (z.B. 30s)
-   - Fallback: ENV-Defaults, falls kein Eintrag aktiv
-   - Einheitliches Rendering: `render_prompt(template, variables)`
-
-4) Sicherheit & Compliance
-   - Audit-Events: `prompt_updated`, `prompt_activated`
-   - UI-Rolle "admin" zum Editieren
-   - UI zeigt Warnungen: "keine PHI, keine Patientendaten"
-
-5) UI
-   - Settings-Seite mit:
-     - Editor, Preview, Reset to Default
-     - Testlauf (optional) mit Beispielbildern
-     - Versionsvergleich
-
-6) Rollout
-   - Feature-Flag `PROMPT_CONFIG_ENABLED`
-   - Start: Read-only (nur Anzeige), dann Editieren freischalten
+## Defaults und Umgebungsvariablen
+- `PROMPT_CONFIG_ENABLED` schaltet das Bearbeiten ein. `docker-compose.yml` setzt es auf `true`, der Code allein hat den Standard `false`.
+- Dann wird der Default-Text beim ersten Gebrauch eines Prompts in die Datenbank geschrieben. Ab da zaehlt die Datenbank: Weder ein neuer Default in `backend/app/prompts.py` noch eine Umgebungsvariable aendert ihn. Zuruecksetzen auf den Default und Speichern uebernimmt den aktuellen.
+- Sonst gelten die Defaults. `VLLM_SYSTEM_PROMPT`, `VLLM_IMAGE_SUMMARY_PROMPT`, `VLLM_IMAGE_IMPRESSION_PROMPT` und `VLLM_IMAGE_COMPARISON_PROMPT` ersetzen sie; `docker-compose.yml` reicht sie nicht weiter.
 
 ## Vorlage: Optimierte Prompts
-Hinweis: Templates sind absichtlich kurz, robust und sicher.
-Platzhalter in `{{...}}` koennen spaeter via Template-Engine befuellt werden.
+Das sind die eingebauten Defaults. Das Backend fuellt die Platzhalter in `{{...}}`.
+Der Default fuer `comparison` steht in `backend/app/prompts.py`.
 
 ### 1) System Prompt (v1)
 ```
@@ -104,7 +74,7 @@ Findings (optional):
 {{findings_text}}
 ```
 
-### 4) Optional: Strict Safety Variant (v1)
+### 4) Optional: Strict Safety Variant (not built in)
 ```
 You must not infer diagnosis beyond visible imaging evidence.
 If no abnormality is visible, state "No acute abnormality identified."

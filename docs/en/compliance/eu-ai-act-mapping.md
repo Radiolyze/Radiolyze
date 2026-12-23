@@ -1,23 +1,23 @@
 # EU AI Act Mapping
 
-This table maps requirements to the planned system components.
+This table maps requirements to the components that are meant to support them. It does not say that a requirement is met; that has not been assessed.
 
 | Article | Requirement | Implementation |
 | --- | --- | --- |
-| Art. 9 | Risk Management | Risk analysis, mitigations in the orchestrator |
-| Art. 10 | Data Governance | DICOM anonymisation, dataset documentation |
-| Art. 11 | Technical Documentation | Architecture + model cards + tests |
-| Art. 12 | Logs | Audit logger service + DB |
-| Art. 13 | Transparency | UI status + explainability hints |
-| Art. 14 | Human Oversight | Approval dialog + editability |
-| Art. 15 | Robustness | Fallback UI + error handling |
-| Art. 72 | Monitoring | Drift checks + incident process |
-| Annex IV | Technical Documentation | `docs/compliance/annex-iv.md` |
+| Art. 9 | Risk Management | Draft FMEA, QA checks, acknowledgement of critical findings |
+| Art. 10 | Data Governance | Pseudonyms and split by patient in the training export; dataset documentation by whoever trains |
+| Art. 11 | Technical Documentation | Architecture docs, model card, tests |
+| Art. 12 | Logs | Audit log in PostgreSQL with a verifiable hash chain |
+| Art. 13 | Transparency | Status, model name, and evidence images of an AI result in the UI |
+| Art. 14 | Human Oversight | AI text as a suggestion, sign-off by the logged-in user |
+| Art. 15 | Robustness | Failed AI jobs are shown as failed; reporting works without AI |
+| Art. 72 | Monitoring | Drift snapshots; a runbook for outages, but no process for AI errors |
+| Annex IV | Technical Documentation | `docs/en/compliance/annex-iv.md` (draft) |
 
 ## Evidence Artefacts (Examples)
 
-- Audit log export (JSON)
-- QA reports (CSV/JSON)
-- Model version history
-- Security tests (pen test report)
-- Annex IV documentation (template)
+- Audit log export (CSV from the database)
+- QA results (table `qa_results`)
+- Model names per AI job (table `inference_jobs`)
+- Pen test report (does not exist yet)
+- Annex IV documentation (draft)

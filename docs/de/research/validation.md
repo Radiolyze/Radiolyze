@@ -6,7 +6,7 @@ Anleitung zur Messung, Dokumentation und Berichterstattung der KI-System-Leistun
 
 ## Warum lokal validieren
 
-Upstream-Benchmark-Ergebnisse (CheXpert AUC, MIMIC-CXR RadGraph F1) wurden auf standardisierten englischsprachigen Datensätzen aus US-Krankenhäusern gemessen. Ihre Deployment-Umgebung kann abweichen in:
+Upstream-Benchmark-Ergebnisse wurden auf standardisierten, meist englischsprachigen Datensätzen gemessen. Ihre Deployment-Umgebung kann abweichen in:
 
 - Scanner-Hersteller und -Modell (unterschiedliche Bildqualitätseigenschaften)
 - Patientenpopulations-Demografie
@@ -14,7 +14,7 @@ Upstream-Benchmark-Ergebnisse (CheXpert AUC, MIMIC-CXR RadGraph F1) wurden auf s
 - Institutionsspezifische Befundungskonventionen
 - DICOM-Frame-Auswahl und Fensterungs-Einstellungen
 
-**Lokale Validierung ist für den klinischen Einsatz nicht optional.** Sie liefert die Nachweise gemäß EU-KI-Verordnung Art. 9 (Risikomanagement) und Art. 11 (Technische Dokumentation).
+**Lokale Validierung ist für den klinischen Einsatz nicht optional.** Sie liefert die Nachweise gemäß EU-KI-Verordnung Art. 9 (Risikomanagement) und Art. 11 (Technische Dokumentation). Radiolyze selbst ist nicht validiert, und es gibt keinen eingebauten Validierungslauf; die folgenden Schritte nutzen die API.
 
 ---
 
@@ -35,46 +35,57 @@ Upstream-Benchmark-Ergebnisse (CheXpert AUC, MIMIC-CXR RadGraph F1) wurden auf s
 
 ### 1. Datensatz vorbereiten
 
+Unterschriebene Berichte wählen, die ohne KI entstanden sind, und eine Serie pro Studie. Die Datenbank kennt die Modalität nicht; in Orthanc filtern.
+
 ```bash
-# Studien-IDs für Validierung exportieren
-docker compose exec db psql -U app app \
-  -c "SELECT study_id FROM reports WHERE modality = 'CXR' 
-      AND created_at BETWEEN '2026-01-01' AND '2026-03-31'
-      ORDER BY RANDOM() LIMIT 200;" \
-  -t -A > validierung_studien_ids.txt
+# 200 zufällige unterschriebene Berichte eines Quartals, StudyInstanceUIDs
+docker compose exec -T db psql -U app app -t -A -c \
+  "SELECT study_id FROM reports r WHERE status = 'finalized'
+     AND approved_at >= '2026-01-01' AND approved_at < '2026-04-01'
+     AND NOT EXISTS (SELECT 1 FROM inference_jobs j WHERE j.report_id = r.id)
+   ORDER BY random() LIMIT 200" > studien.txt
 ```
+
+In jeder Zeile von `studien.txt` die SeriesInstanceUID ergänzen, durch ein Leerzeichen getrennt. Verlassen die Daten die klinische Umgebung, vorher Studien und Berichte anonymisieren. Orthanc kann eine Studie anonymisieren (`POST /studies/{id}/anonymize`); in Bilder eingebrannter Text bleibt.
 
 ### 2. Batch-Inferenz ausführen
 
 ```bash
-# Inferenz für alle Validierungs-Studien auslösen
-while read STUDY_ID; do
-  curl -s -X POST http://localhost:8000/api/v1/inference/queue \
-    -H "Authorization: Bearer $ADMIN_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d "{\"study_id\": \"$STUDY_ID\", \"validation\": true}"
-done < validierung_studien_ids.txt
+API=http://localhost:8000/api/v1
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<passwort>"}' $API/auth/login
+
+# CT/MR: die ganze Serie
+while read -r STUDIE SERIE; do
+  curl -s -b cookies.txt -H 'Content-Type: application/json' $API/inference/volume \
+    -d "{\"study_id\":\"$STUDIE\",\"study_uid\":\"$STUDIE\",\"series_uid\":\"$SERIE\"}"
+  sleep 1   # höchstens 100 Anfragen pro Minute
+done < studien.txt
 ```
+
+- **Keine `report_id` mitsenden.** Sonst kommt der Befund dieses Berichts in den Prompt, und das Modell sieht die Lösung.
+- Für Einzelbilder wie Röntgen-Thorax `POST /api/v1/inference/queue` mit `image_refs` verwenden (`study_id`, `series_id`, `instance_id`, `frame_index` 1, `stack_index` 0, leere `wado_url`). Dort sind 10 Anfragen pro Minute erlaubt.
+- Zu einer ruhigen Zeit ausführen: Die Jobs teilen sich Queue und GPU mit dem Alltag.
 
 ### 3. Ergebnisse exportieren
 
 ```bash
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "http://localhost:8000/api/v1/training/export?format=json&include_inference=true" \
-  > validierung_ergebnisse.json
+docker compose exec -T db psql -U app app -c "\copy (SELECT j.study_id, j.model_version, j.status, j.summary_text AS ai_text, r.findings_text, r.impression_text FROM inference_jobs j JOIN reports r ON r.study_id = j.study_id WHERE j.report_id IS NULL AND j.queued_at >= now() - interval '1 day') TO STDOUT WITH CSV HEADER" > validierung_ergebnisse.csv
 ```
+
+Die Datei enthält Berichtstexte und ist wie Patientendaten zu behandeln.
 
 ### 4. NLP-Metriken berechnen
 
 ```python
-import json
+import csv
 import evaluate
 
-with open("validierung_ergebnisse.json") as f:
-    data = json.load(f)
+with open("validierung_ergebnisse.csv", newline="") as f:
+    faelle = [zeile for zeile in csv.DictReader(f) if zeile["status"] == "finished"]
 
-references = [fall["gold_impression"] for fall in data["cases"]]
-predictions = [fall["ai_impression"] for fall in data["cases"]]
+references = [fall["impression_text"] for fall in faelle]
+predictions = [fall["ai_text"] for fall in faelle]
 
 # ROUGE-Scores (lexikalische Überschneidung)
 rouge = evaluate.load("rouge")
@@ -129,18 +140,15 @@ print("BERTScore F1 (Mittel):", sum(bert["f1"]) / len(bert["f1"]))
 
 ## Laufendes Monitoring
 
-```bash
-curl http://localhost:8000/api/v1/monitoring/drift
-```
+Die Seite `/monitoring` und `GET /api/v1/monitoring/drift` vergleichen die letzten Tage mit denen davor:
 
-**Empfohlene Alarm-Schwellwerte:**
+- `inference.failure_rate`: Anteil der fehlgeschlagenen KI-Jobs
+- `qa.pass_rate`, `qa.quality_score_avg`: Ergebnis der QA-Prüfungen. Sie betrachten die Form eines Berichts, nicht ob er stimmt
+- `inference.confidence_avg`: sagt nichts aus, weil vLLM keine Konfidenz liefert
 
-| Metrik | Alarm-Schwellwert |
-|---|---|
-| QA-Pass-Rate-Abfall | > 5 PP unter Validierungs-Baseline |
-| KI-Akzeptanzrate-Abfall | > 10 PP unter Validierungs-Baseline |
-| Inferenz-Fehlerrate | > 5% |
-| Inferenz-Latenz | > 2× Validierungs-Baseline |
+Schwellwerte stehen unter [Observability](../operations/observability.md#drift-monitoring). Wie oft Radiologen einen KI-Text unverändert lassen, wird nicht gemessen. Es lässt sich aus `inference_jobs.summary_text` und dem unterschriebenen Text ableiten.
+
+Die Validierung in festen Abständen und nach jeder Änderung an Modell oder Prompt wiederholen.
 
 ---
 

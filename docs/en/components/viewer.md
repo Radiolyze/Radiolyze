@@ -5,7 +5,7 @@
 Role:
 
 - DICOM canvas using Cornerstone3D (WebGL, 16-bit)
-- Tool toolbar (Zoom, Pan, Measure, W/L)
+- Tool toolbar (Zoom, Pan, Measure, W/L). Lengths are in mm if the DICOM header has a pixel spacing, otherwise in px
 - Frame navigation (keyboard, mouse wheel, thumbnails)
 - Status overlay (ASR, AI, QA)
 - Viewport state callbacks for synchronisation
@@ -48,6 +48,8 @@ Props:
 - `scrollsWithKeys`: Off for the viewer that follows another one
 - `findings`: AI boxes. Each names the image it was made for and is only drawn
   there, following zoom and pan (`useImagePlacement`)
+- `onAnalyzeFrame` / `isAnalyzingFrame`: Button that has the AI look for findings on
+  the current image. The backend only accepts chest radiographs (CR/DX)
 - `showAnnotationPanel`: Show annotation panel in annotation mode
 
 ## MPRViewer
@@ -83,7 +85,7 @@ Controls:
 
 - **LMB**: Crosshairs (position in all views)
 - **RMB**: Pan
-- **Scroll**: Zoom
+- **LMB + RMB**: Zoom
 - **Shift+LMB**: Window/Level
 - **1 / 2 / 3**: Maximise axial / sagittal / coronal viewport (toggle back to grid)
 - **M**: Toggle MIP (sets a default slab thickness if needed)
@@ -116,7 +118,7 @@ Controls:
 
 - **LMB**: Trackball rotation
 - **RMB**: Pan
-- **Scroll**: Zoom
+- **LMB + RMB**: Zoom
 - **1–5**: Presets (Bone, Lung, Soft Tissue, Angio, Muscle/Bone)
 - **A / P / L / R / S / I**: View angles (Anterior/Posterior/Left/Right/Superior/Inferior)
 - **Esc**: Reset (camera + settings)
@@ -127,11 +129,11 @@ Role:
 
 - 3D mesh viewer for segmentation outputs (vtk.js)
 - Browse and toggle multiple anatomical labels
-- Optional DICOM SEG export back to Orthanc (\"Push to PACS\")
+- Optional DICOM SEG export back to Orthanc ("Send to PACS")
 
 Activation:
 
-- Available via the **Mesh** button for **CT only** and typically requires **≥30 frames** (volume-like CT series).
+- Available via the **3D Model** button for **CT only**. The button appears from 10 frames, a model needs **≥30 frames**.
 
 Features:
 
@@ -139,7 +141,7 @@ Features:
 - **Lazy loading**: load top-N labels first; fetch more meshes when you toggle them on
 - **Label panel**: search, sort (volume/name), minimum-volume filter, per-label visibility/opacity/colour
 - **Clip plane**: slice the scene along X/Y/Z with a position slider (mm)
-- **Push to PACS**: appears only when the job produced a DICOM SEG (`manifest.dicom_seg`)
+- **Send to PACS**: appears only when the job produced a DICOM SEG (`manifest.dicom_seg`)
 
 Implementation:
 
@@ -168,16 +170,17 @@ Features:
   - Zoom (parallelScale)
   - Pan (focal point)
   - Window/Level (VOI range)
-- **MPR toggle**: Switch between stack and MPR view
 
-Status:
+MPR, 3D and 3D models are only available outside the comparison
+(`ComparisonSingleView` holds the buttons).
 
-- Fully implemented
-- Bidirectional sync via `useViewportSync` (60 fps throttle)
+Implementation:
+
+- Bidirectional sync via `useViewportSync` (passed on after 16 ms without a change)
 
 ## ImageControls
 
-Toolbar for viewer tools. Activates tools via shortcuts (Z/P/M/W).
+Toolbar for viewer tools. Zoom, pan, measure and reset have the shortcuts Z, P, M and R. Window/level has none: `W` goes to the previous image.
 
 ## SeriesStack
 
@@ -188,5 +191,5 @@ Thumbnail stack (frames). Allows fast navigation by click.
 Displays:
 
 - ASR status (idle/listening/processing)
-- AI status (idle/generating/error)
+- AI status (idle/queued/processing/error)
 - QA status (pending/checking/pass/warn/fail)

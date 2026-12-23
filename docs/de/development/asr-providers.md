@@ -9,23 +9,25 @@ Konfiguration, Wechsel und Erweiterung des Spracherkennungs-Providers (ASR) in R
 Die ASR-Pipeline befindet sich vollständig in `backend/app/asr_providers.py`. Das Backend exponiert eine Funktion — `transcribe_audio()` — die den richtigen Provider anhand von Umgebungsvariablen auswählt und Audio an einen OpenAI-kompatiblen `/v1/audio/transcriptions`-Endpunkt sendet.
 
 ```
-Frontend-Mikrofon → WebSocket → API /audio/transcribe
+Frontend-Mikrofon → POST /api/v1/reports/asr-transcript
   → transcribe_audio()
-    ├── ASR_ENABLED=false → Mock (gibt vorgefertigten Text zurück)
+    ├── ASR abgeschaltet → Mock (gibt vorgefertigten Text zurück)
     ├── ASR_PROVIDER=medasr → MedASR-Service (Standard)
     └── ASR_PROVIDER=whisper → Whisper-kompatibler Service
 ```
 
-Audio wird **ausschließlich im Arbeitsspeicher** verarbeitet. Kein Audio wird auf Disk geschrieben oder in der Datenbank gespeichert. Das Audit-Log zeichnet nur einen SHA-256-Hash des Audio-Blobs und dessen Länge auf.
+Audio wird **ausschließlich im Arbeitsspeicher** verarbeitet. Kein Audio wird auf Disk geschrieben oder in der Datenbank gespeichert, das Transkript ebenso wenig: Es geht an die App zurück und kommt in den Bericht, wenn jemand ihn speichert. Das Audit-Log hält einen SHA-256-Hash des Audios und die Länge des Transkripts fest (`asr_transcription`, nur bei Diktaten zu einem Bericht).
 
 ---
 
 ## Umgebungsvariablen
 
+Das sind Variablen des Dienstes `backend`. `docker-compose.yml` setzt die `MEDASR_*`-Werte fest und reicht `ASR_*` nicht aus `.env` weiter; Änderungen gehören daher in ein Overlay wie `docker/compose/whisper.yml`. Nur `MEDASR_FALLBACK_TO_MOCK` lässt sich in `.env` setzen. Die Standardwerte unten sind die des Codes; Compose setzt `MEDASR_ENABLED=true` und ein Timeout von 120 Sekunden.
+
 | Variable | Standard | Beschreibung |
 |---|---|---|
-| `ASR_ENABLED` | `false` | Hauptschalter — aktiviert echte ASR (überschreibt `MEDASR_ENABLED`) |
-| `ASR_PROVIDER` | `medasr` | Provider-Auswahl: `medasr` oder `whisper` |
+| `ASR_ENABLED` | *(nicht gesetzt)* | Hauptschalter — überschreibt `MEDASR_ENABLED`, wenn er gesetzt ist |
+| `ASR_PROVIDER` | `medasr` | `whisper`, `whisper_http`, `openai` oder `openai_audio` nutzen die `ASR_OPENAI_*`-Variablen; jeder andere Wert bedeutet MedASR |
 | `MEDASR_ENABLED` | `false` | Legacy-Schalter (wird verwendet wenn `ASR_ENABLED` nicht gesetzt) |
 | `MEDASR_BASE_URL` | `http://medasr:8001` | MedASR-Service-URL |
 | `MEDASR_MODEL` | `google/medasr` | Modellname in der Anfrage |
@@ -37,12 +39,15 @@ Audio wird **ausschließlich im Arbeitsspeicher** verarbeitet. Kein Audio wird a
 | `ASR_OPENAI_API_KEY` | *(nutzt MEDASR_API_KEY)* | Überschreibt API-Schlüssel |
 | `ASR_SEND_LANGUAGE` | `true` | Ob das `language`-Feld in der Anfrage gesendet wird |
 | `MEDASR_DEFAULT_CONFIDENCE` | `0.0` | Konfidenz-Score wenn Provider keinen zurückgibt |
+| `ASR_MAX_FILE_SIZE` | `26214400` | Größter Upload in Bytes (25 MB); darüber kommt `413` |
 
 ---
 
 ## Provider: Mock (Standard für Entwicklung)
 
-Wenn `ASR_ENABLED=false` (Standard), gibt `transcribe_audio()` einen vorgefertigten Transkript aus `backend/app/mock_logic.py` zurück. Kein ASR-Service erforderlich.
+Ist weder `ASR_ENABLED` noch `MEDASR_ENABLED` gesetzt, etwa wenn das Backend außerhalb von Docker läuft, gibt `transcribe_audio()` ein vorgefertigtes Transkript aus `backend/app/mock_logic.py` zurück. Kein ASR-Service erforderlich.
+
+Mit `docker compose up` allein ist MedASR eingeschaltet, läuft aber nicht: Ein Diktat endet mit einem Fehler. Das GPU- oder das Whisper-Overlay hinzunehmen.
 
 ---
 
@@ -51,19 +56,15 @@ Wenn `ASR_ENABLED=false` (Standard), gibt `transcribe_audio()` einen vorgefertig
 MedASR ist ein medizinisches Vokabular-optimierter Spracherkennungs-Service mit OpenAI-kompatibler API. Erfordert eine GPU.
 
 ```bash
-# .env
-ASR_ENABLED=true
-ASR_PROVIDER=medasr
-MEDASR_BASE_URL=http://medasr:8001
-
-# Mit MedASR starten
-docker compose --profile gpu up --build
+docker compose -f docker-compose.yml -f docker/compose/gpu.yml --profile gpu up --build
 ```
+
+Der Dienst `medasr` steht mit dem Profil `gpu` in `docker-compose.yml`. Er lauscht im Docker-Netzwerk auf Port 8001 und auf dem Host auf `127.0.0.1:8003`.
 
 **MedASR verifizieren:**
 
 ```bash
-curl http://localhost:8001/v1/models
+curl http://localhost:8003/v1/models
 docker compose logs medasr --tail=20
 ```
 
@@ -73,21 +74,16 @@ docker compose logs medasr --tail=20
 
 Faster-Whisper ist ein Open-Source mehrsprachiges ASR-Modell. Unterstützt CPU-Inferenz — ohne GPU nutzbar.
 
-```bash
-# .env
-ASR_ENABLED=true
-ASR_PROVIDER=whisper
-ASR_OPENAI_BASE_URL=http://whisper-asr:9000
-ASR_OPENAI_MODEL=whisper-1
+Das Overlay enthält alle Einstellungen des Backends:
 
-# Mit Whisper-Overlay starten
+```bash
 docker compose \
   -f docker-compose.yml \
   -f docker/compose/whisper.yml \
   up --build
 ```
 
-**Modellauswahl:**
+**Modellauswahl** (in `.env`):
 
 ```bash
 WHISPER_MODEL=base        # 74M Parameter — schnell
@@ -102,12 +98,21 @@ WHISPER_MODEL=large-v3    # 1,5B — beste Genauigkeit
 
 Jeder Service, der den OpenAI `/v1/audio/transcriptions`-Endpunkt implementiert, kann verwendet werden:
 
-```bash
-ASR_ENABLED=true
-ASR_PROVIDER=openai_audio
-ASR_OPENAI_BASE_URL=http://ihr-service:PORT
-ASR_OPENAI_MODEL=ihr-modell-name
+```yaml
+# docker/compose/my-asr.yml
+services:
+  backend:
+    environment:
+      ASR_ENABLED: "true"
+      ASR_PROVIDER: openai_audio
+      ASR_OPENAI_BASE_URL: http://ihr-service:PORT
+      ASR_OPENAI_MODEL: ihr-modell-name
+      ASR_OPENAI_API_KEY: ${ASR_OPENAI_API_KEY:-}  # falls nötig
 ```
+
+Damit starten: `docker compose -f docker-compose.yml -f docker/compose/my-asr.yml up -d`
+
+Diktate sind Patientendaten. Nur einen Dienst verwenden, der sie bekommen darf.
 
 Keine Code-Änderungen erforderlich für standard OpenAI-kompatible Provider.
 
@@ -127,15 +132,18 @@ Für Demos ohne ASR-Dienst liefert `MEDASR_FALLBACK_TO_MOCK=true` stattdessen ei
 ## ASR-Integration testen
 
 ```bash
-# Backend-Provider-Konfiguration prüfen (erfordert ein Auth-Token)
-curl -s http://localhost:8000/api/v1/health/detailed -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+# Anmelden
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<passwort>"}' http://localhost:8000/api/v1/auth/login
+
+# Prüfen, ob das Backend den ASR-Dienst erreicht
+curl -s -b cookies.txt http://localhost:8000/api/v1/health/detailed | python3 -m json.tool
 
 # ASR-Provider Unit-Tests ausführen
 cd backend && python -m pytest tests/test_asr_providers.py -v
 
 # Manueller Audio-Test
-curl -X POST http://localhost:8000/api/v1/audio/transcribe \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:8000/api/v1/reports/asr-transcript \
   -F "file=@sample.wav" \
   -F "language=de"
 ```

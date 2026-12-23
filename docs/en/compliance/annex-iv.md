@@ -2,7 +2,7 @@
 
 This file follows the structure of Annex IV (EU AI Act) for high-risk systems.
 It describes the current state of the technical documentation and highlights
-gaps that must be closed before a conformity assessment.
+gaps that must be closed before a conformity assessment. None has been done.
 
 ## 1. System Identification
 
@@ -16,52 +16,51 @@ gaps that must be closed before a conformity assessment.
 
 - Assistance system for radiological findings and reporting.
 - Supports impression / QA / ASR, but does not perform autonomous diagnosis.
-- User groups: radiologists, QA staff, admins (technical operations).
-- Deployment environment: hospitals/radiology departments, on-prem, no external data egress.
+- User groups: radiologists, admins (technical operations).
+- At present the project is meant for research and teaching only, see the [Disclaimer](../legal/disclaimer.md). The intended purpose for clinical use is to be defined by the manufacturer.
+- Deployment environment: on-prem. Models and images are downloaded during setup; the AI services run locally.
 
 ## 3. System Overview
 
 Components and data flow are documented in:
 
-- Architecture: `docs/architecture/overview.md`
-- Data flow: `docs/architecture/data-flow.md`
-- Backend: `docs/architecture/backend.md`
-- Frontend: `docs/architecture/frontend.md`
+- Architecture: `docs/en/architecture/overview.md`
+- Data flow: `docs/en/architecture/data-flow.md`
+- Backend: `docs/en/architecture/backend.md`
+- Frontend: `docs/en/architecture/frontend.md`
 
 ## 4. System Design & Software Architecture
 
 - Frontend: React + TypeScript (viewer, reporting, QA, templates, guidelines).
 - Orchestrator: FastAPI (report workflow, QA, ASR, inference queue).
-- Queue/Worker: RQ + Redis (inference jobs).
+- Queue/Worker: RQ + Redis (inference jobs, segmentations).
 - DICOM: Orthanc as mini-PACS and DICOMweb provider.
 - Storage: Postgres for reports, QA, and audit events.
 
 ## 5. Data Governance
 
 - DICOM data flow via Orthanc DICOMweb.
-- No PHI in client logs (policy, see security documentation).
-- Audit logs kept minimal: hashes instead of raw data.
-- Optional: DICOM anonymisation for export/training (policy TBD).
+- No PHI in logs (policy, not enforced technically; see security documentation).
+- Audit logs contain hashes of the input and an excerpt of the AI output (up to 240 characters).
+- The training export replaces ids by keyed pseudonyms and splits by patient; see [Data Protection](datenschutz.md#dicom-anonymisation). A policy for its use is the operator's job.
 
 ## 6. Model Information
 
 - Inference model: MedGemma (multimodal), configurable via ENV.
-- ASR: MedASR (local/GPU cluster).
-- Model versions are recorded in audit events (queue/worker).
-- Model cards and training data: referenced in product documentation (TBD).
+- ASR: MedASR or Whisper (local).
+- The configured model name (default `medgemma-radiology`) is recorded with every AI job. The exact model revision behind it is not.
+- Model card: [`model-card-medgemma.md`](model-card-medgemma.md).
 
 ## 7. Performance Metrics & Validation
 
-Planned/to-be-collected metrics:
+Collected during operation:
 
 - QA pass/warn/fail rate
-- Inference confidence distribution
-- Turnaround time (queue -> result)
-- Error classes (ASR, inference, QA)
+- Inference failure rate
 
 Status:
 
-- Baseline metrics are defined; measurement and reporting is planned.
+- There are no measurements of diagnostic accuracy, neither for the model in Radiolyze nor for radiologists working with it.
 
 ## 8. Risk Analysis & Mitigation (Art. 9)
 
@@ -74,172 +73,136 @@ Examples of identified risks:
 Mitigation:
 
 - Human oversight (approval dialog, editability).
-- UI transparency (status, model version, QA checks).
-- Audit logging with minimal data fields.
+- UI transparency (status, model name, QA checks).
+- Acknowledgement of critical findings before signing.
+- Audit logging.
 
 ## 9. Human Oversight (Art. 14)
 
-- Approval dialog for report finalisation.
-- Every AI output is editable; the UI displays status and QA results.
-- Fallbacks on inference/ASR errors (workflow is never blocked).
+- The AI runs only when a user starts it. Its text is a suggestion until somebody saves it.
+- Approval dialog for report finalisation; the logged-in user signs and must have opened the current version.
+- A signed report cannot be edited, only supplemented by signed addenda.
+- If inference or ASR fails, the report can be written by hand.
 
 ## 10. Logging & Traceability (Art. 12)
 
-- Audit event schema: `docs/compliance/audit-logging.md`
-- Events: report create/open/approve, ASR, QA, inference queue/worker.
-- Metadata: model version, input hash, output summary (truncated).
+- Audit event schema: [`audit-logging.md`](audit-logging.md)
+- Events: report create/open/save/approve/export, addenda, critical findings, ASR, QA, inference, logins and accounts.
+- Metadata: model name, input hash, output summary (truncated).
+- A hash chain makes later changes detectable (`GET /api/v1/audit-log/verify`); it does not prevent them.
 
 ## 11. Cybersecurity & Robustness (Art. 15)
 
-- TLS termination for all endpoints (reverse proxy).
-- AuthN/AuthZ via JWT + RBAC (radiologist, QA, admin).
-- Network segmentation (DB/Redis/Orthanc not publicly exposed).
-- Rate limiting for uploads/inference.
-- Security policy: `docs/operations/security.md`
+- HTTPS with `docker/compose/prod.yml` (nginx, own certificate). Not in the default setup.
+- AuthN/AuthZ via JWT + RBAC (radiologist, admin).
+- Published ports listen on `127.0.0.1` until opened.
+- Rate limiting for logins, uploads and inference.
+- Security policy: `docs/en/operations/security.md`
 
 ## 12. Post-Market Monitoring (Art. 72)
 
-- Drift monitoring (planned): model performance, QA trends.
+- Drift monitoring: QA trends and inference failures, see 15.4. Diagnostic performance is not measured.
 - Incident process (planned): severity classification, emergency patches, audit trail.
 
 ## 13. Change & Release Management
 
-- Model versioning (ENV + audit events).
-- Release notes + approval gate for production deployments.
-- Update process with hash verification (see internet usage policy).
+- Changes are listed in `CHANGELOG.md`.
+- A release process with an approval gate does not exist (planned).
 
 ## 14. Annexes / Evidence Artefacts
 
-- Audit log export (JSON)
-- QA reports (CSV/JSON)
-- Model version history
+- Audit log export, QA results and model names per job: from the database, see [Evidence Overview](evidence-overview.md)
 - Security concept (TLS, auth, RBAC)
-- Test reports (unit/integration, smoke tests)
+- Test reports: CI runs (unit, integration and end-to-end tests)
 
 ## 15. Conformity Assessment Status
 
-This section documents the current implementation status of all items required
-for a conformity assessment. Items marked **Deployer action required** must be
-completed by the deploying organisation before going live.
+No conformity assessment has been started. This section lists what exists in the
+repository and what is missing. Items marked **Deployer action required** are the
+job of the manufacturer or the deploying organisation.
 
 ### 15.1 Risk Analysis (FMEA / ISO 14971)
 
-**Status: ✅ Framework complete — deployer clinical sign-off required**
+**Status: Draft — no clinical review, no sign-off**
 
-A full FMEA covering 10 failure modes has been documented in
-[`risk-management.md`](risk-management.md). The table below summarises the
-top risks and their residual risk priority numbers (RPN):
-
-| ID | Failure Mode | Initial RPN | Mitigation | Residual RPN |
-|----|---|---|---|---|
-| R-01 | AI impression with incorrect laterality | 12 | QA laterality check; radiologist review | 4 |
-| R-02 | AI misses critical finding (e.g. pneumothorax) | 10 | AI advisory only; UI warning admonition | 5 |
-| R-03 | ASR wrong organ name | 9 | Editable transcript; radiologist review | 6 |
-| R-04 | Wrong prior study loaded | 6 | UI shows patient/DOB/date; radiologist confirms | 3 |
-| R-05 | Report saved to wrong patient | 5 | Persistent patient banner; sign-off dialog | 5 |
-| R-06 | PHI in application logs | 8 | Log sanitisation policy; security audit | 4 |
-| R-07 | Audit log gap | 6 | DB transaction writes; worker retry; backup | 3 |
-| R-08 | User accepts AI draft without review | 15 | Mandatory approval dialog; training requirement | 10 |
-| R-09 | System unavailable during urgent reporting | 6 | Health check monitoring; restart runbook | 3 |
-| R-10 | Model update changes output characteristics | 6 | Model version pinned in ENV; staged rollout | 3 |
-
-Highest residual RPN: **10** (R-08). Accepted under ALARP — see
-[`risk-management.md`](risk-management.md#residual-risk) for rationale.
+A draft FMEA with 10 failure modes is in [`risk-management.md`](risk-management.md).
+Its values are estimates of the project. The highest residual risk priority
+number among the assessed ones is **10** (R-08: AI draft accepted without review);
+R-01 (wrong side) has to be assessed again.
 
 !!! warning "Deployer action required"
-    The FMEA values above are indicative estimates for the reference
-    implementation. The deploying organisation must conduct a formal FMEA
-    review with clinical and risk management experts, obtain sign-off, and
-    record the residual risk acceptance decision before a conformity assessment.
+    Conduct a formal FMEA review with clinical and risk management experts,
+    obtain sign-off, and record the residual risk acceptance decision.
 
 ### 15.2 Data Governance
 
-**Status: ✅ Policy framework complete — organisation-specific entries required**
+**Status: Draft — organisation-specific entries missing**
 
-Data protection and governance is documented in [`datenschutz.md`](datenschutz.md),
-covering:
+[`datenschutz.md`](datenschutz.md) describes which data is processed where, and
+contains a template for the record of processing activities.
 
-- **Data categories:** DICOM images, patient demographics, radiology reports,
-  audit event metadata, ASR audio (RAM only, not persisted), application logs
-  (pseudonymised).
-- **Legal basis:** GDPR Art. 9(2)(h) (healthcare management) or Art. 9(2)(j)
-  (research); deployer must confirm with DPO.
-- **DICOM anonymisation:** Policy and tooling guidance (Orthanc, pydicom, CTP)
-  documented; deployer must implement for export/training workflows.
-- **Training data provenance:** Radiolyze performs no pretraining. MedGemma
-  upstream training data is documented in [`model-card-medgemma.md`](model-card-medgemma.md).
-- **Retention policy:** Audit events retained for the AI system lifecycle
-  (EU AI Act Art. 12); clinical records per institution policy.
-- **PHI exclusion from logs:** Policy enforced; no patient name, DOB, or raw
-  study data written to application logs.
+- **Legal basis:** to be confirmed by the deployer with their DPO.
+- **Training data provenance:** Radiolyze performs no pretraining. What Google
+  publishes about MedGemma is summarised in [`model-card-medgemma.md`](model-card-medgemma.md).
+- **Retention:** nothing is deleted automatically; the deployer sets the periods.
+- **PHI in logs:** a rule of the project. Nothing filters the logs, and request
+  paths can contain study and patient IDs.
 
 !!! warning "Deployer action required"
     Complete the GDPR Art. 30 Record of Processing Activities template in
-    [`datenschutz.md`](datenschutz.md#gdpr-art-30--record-of-processing-activities-template)
+    [`datenschutz.md`](datenschutz.md#gdpr-art-30-record-of-processing-activities-template)
     with organisation-specific controller details, DPO contact, and legal basis
     confirmation. Establish Data Processing Agreements with sub-processors.
 
 ### 15.3 Model Cards
 
-**Status: ✅ Complete**
+**Status: Available for MedGemma — no card for MedASR, Whisper and TotalSegmentator**
 
-A full model card for MedGemma (the primary inference model) is available at
-[`model-card-medgemma.md`](model-card-medgemma.md). It includes:
-
-- Model identification (family, variants, serving framework)
-- Intended and out-of-scope use cases
-- Upstream training data (MIMIC-CXR, MedQA, upstream Gemma 2 pretraining)
-- Evaluation metrics (CheXpert AUC, MIMIC-CXR RadGraph F1, VQA-RAD accuracy)
-- Known limitations and biases (language, population, modality, hallucinations)
-- Inference configuration (temperature, max tokens, guided JSON)
-- Audit trail integration (model version, input hash per inference job)
-- Versioning and update process
+[`model-card-medgemma.md`](model-card-medgemma.md) covers use, upstream training
+data and benchmarks, known limitations, and the configuration in Radiolyze.
+There are no measurements of the quality of Radiolyze itself.
 
 ### 15.4 KPI / Drift Dashboards
 
-**Status: ⚠️ Backend infrastructure complete — visualisation is a deployer task**
+**Status: Available — alerting is a deployer task**
 
-The following monitoring infrastructure is implemented and operational:
+| Component | Implementation |
+|---|---|
+| `DriftSnapshot` DB model | `backend/app/models.py` |
+| Drift scheduler | `backend/app/main.py` (APScheduler, default: 24 h interval) |
+| Drift API endpoint | `GET /api/v1/monitoring/drift` |
+| Drift page | `/monitoring` in the web app |
+| Counters for reports, QA and AI jobs | `GET /api/v1/metrics` |
+| Health check endpoint | `GET /api/v1/health/detailed` (authenticated) |
 
-| Component | Implementation | Status |
-|---|---|---|
-| `DriftSnapshot` DB model | `backend/app/models.py` | ✅ Active |
-| Drift scheduler | `backend/app/main.py` (APScheduler) | ✅ Active (default: 24 h interval) |
-| Drift API endpoint | `GET /api/v1/monitoring/drift` | ✅ Active |
-| QA metrics endpoint | `GET /api/v1/monitoring/qa-stats` | ✅ Active |
-| Health check endpoint | `GET /api/v1/health/detailed` (authenticated) | ✅ Active |
-
-Drift snapshots capture QA pass/warn/fail rates and inference confidence
-distributions. Deployers can consume these endpoints via any observability
-tool (e.g. Grafana, Prometheus exporter, custom dashboard).
+Drift snapshots contain the QA pass rate and score, the inference failure rate
+and the average confidence. The confidence is of little use at present: the
+model returns none, and the configured default (`VLLM_DEFAULT_CONFIDENCE`) is
+stored instead.
 
 !!! warning "Deployer action required"
-    Configure a monitoring dashboard consuming `/api/v1/monitoring/drift` and
-    `/api/v1/monitoring/qa-stats`. Set alert thresholds for drift detection.
-    Enable `DRIFT_SCHEDULE_HOURS` (default: 24) via environment variable.
+    Drift alerts are stored in the audit log and shown on the page. Nobody is
+    notified. Connect the endpoints to your monitoring and set the thresholds
+    (`DRIFT_*_DELTA`).
 
 ### 15.5 RBAC Implementation
 
-**Status: ✅ Infrastructure complete and enforced on critical endpoints**
+**Status: Implemented for the roles `radiologist` and `admin`**
 
-Authentication and authorisation is implemented as follows:
+| Component | Details |
+|---|---|
+| Auth provider | JWT (HS256) via `PyJWT`, in an HttpOnly cookie |
+| Password hashing | bcrypt; new passwords need at least 12 characters |
+| Default | Every route needs a session except health check, login and logout (`backend/app/main.py`) |
+| Role check | `require_role()` in `backend/app/deps.py` |
+| Radiologist or admin | Reports, inference, annotations, own view of the audit log, drift |
+| Admin only | Accounts, QA rules, guidelines, prompts, training export, full audit log and its verification |
 
-| Component | Details | Status |
-|---|---|---|
-| Auth provider | JWT (HS256) via `PyJWT` | ✅ Active |
-| Password hashing | bcrypt ≥ 4.1.2 | ✅ Active |
-| Roles defined | `radiologist`, `admin` (extensible) | ✅ Active |
-| Role enforcement | `require_role()` dependency in `backend/app/deps.py` | ✅ Active |
-| Inference endpoints | `POST /inference/queue`, `/localize`, `/volume`, `/comparison` | ✅ Protected |
-| Report endpoints | `GET`, `PATCH /reports/*`, `POST /reports/create`, `POST /reports/*/finalize`, `POST /reports/*/addenda` | ✅ Protected |
-| Annotation endpoints | All CRUD operations | ✅ Protected |
-| Audit log write | `POST /audit-log` | ✅ Protected |
-| Segmentation jobs | `POST /segmentation/jobs` | ✅ Protected |
-| Admin-only endpoints | Guidelines CRUD, Prompt updates, QA rules CRUD, Training export | ✅ Protected |
+There is no user interface for accounts and no QA role.
 
 !!! warning "Deployer action required"
-    - Change the default admin password before production deployment (enforced
-      at startup in production mode).
-    - Set `JWT_SECRET_KEY` to a cryptographically random value of ≥ 32 characters.
-    - Set `AUTH_REQUIRED=true` in production (this is the default).
+    - Set your own credentials. `ENVIRONMENT=production` refuses the default
+      admin password and a weak `JWT_SECRET_KEY`, but does not check the
+      passwords of Postgres and Orthanc.
+    - Keep `AUTH_REQUIRED=true` (the default).
     - Conduct a penetration test to verify auth enforcement end-to-end.

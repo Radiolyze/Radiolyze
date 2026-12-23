@@ -1,6 +1,8 @@
 # Tastenkürzel
 
-Drücken Sie jederzeit in der Anwendung **`?`**, um die In-App-Kürzel-Übersicht zu öffnen.
+Die App hat eine eigene Übersicht: Benutzermenü (oben rechts) → **Tastaturkürzel**.
+
+Außer den Kombinationen mit `Ctrl` (`Strg`) wirken die Kürzel nicht, solange der Cursor in einem Textfeld steht. Auf dem Mac gilt `Cmd` wie `Ctrl`.
 
 ---
 
@@ -8,9 +10,8 @@ Drücken Sie jederzeit in der Anwendung **`?`**, um die In-App-Kürzel-Übersich
 
 | Tastenkürzel | Aktion |
 |---|---|
-| `Ctrl + S` | Berichtsentwurf speichern |
-| `Ctrl + Enter` | Bericht freigeben (öffnet Freigabe-Dialog) |
-| `?` | Tastenkürzel-Hilfe anzeigen |
+| `Ctrl + S` | Befund und Beurteilung speichern |
+| `Ctrl + Enter` | Bericht freigeben (öffnet den Freigabe-Dialog, falls der Bericht freigegeben werden kann) |
 
 ## Sprachdiktat
 
@@ -29,29 +30,30 @@ Drücken Sie jederzeit in der Anwendung **`?`**, um die In-App-Kürzel-Übersich
 | `Z` | Zoom-Modus aktivieren |
 | `P` | Pan-Modus aktivieren |
 | `M` | Messwerkzeug (Lineal) aktivieren |
-| `R` | Ansicht zurücksetzen |
+| `R` | Zoom, Position und Fensterung zurücksetzen, zum ersten Bild gehen, Werkzeug „Fenster/Level“ aktivieren |
 
 ### Navigation
 
 | Tastenkürzel | Aktion |
 |---|---|
-| `↑` oder `W` | Vorherige Schicht |
-| `↓` oder `S` | Nächste Schicht |
-| Mausrad | Durch Schichten scrollen |
+| `↑` oder `W` | Vorheriges Bild |
+| `↓` oder `S` | Nächstes Bild |
+| Mausrad | Durch Bilder scrollen |
 
 ### Maussteuerung (Stack)
 
 | Steuerung | Aktion |
 |---|---|
-| Linksklick + Ziehen | Aktives Werkzeug (Zoom, Pan, Messen) |
-| Rechtsklick + Ziehen | Fensterung / Helligkeit anpassen |
-| Mausrad | Durch Schichten navigieren |
+| Linksklick + Ziehen | Aktives Werkzeug (Zoom, Pan, Messen, Fensterung) |
+| Mausrad | Durch Bilder scrollen |
+
+Das Werkzeug „Fenster/Level“ gibt es nur in der Toolbar. Der Tooltip dort nennt `W`, diese Taste geht aber zum vorherigen Bild.
 
 ---
 
 ## MPR-Viewer (Multiplanare Rekonstruktion)
 
-Verfügbar für CT- und MR-Studien mit axialen/koronaren/sagittalen Rekonstruktionen.
+Verfügbar für CT-, MR- und PET-Serien mit mindestens 10 Bildern.
 
 ### Layout
 
@@ -60,7 +62,9 @@ Verfügbar für CT- und MR-Studien mit axialen/koronaren/sagittalen Rekonstrukti
 | `1` | Axiale Ansicht maximieren |
 | `2` | Sagittale Ansicht maximieren |
 | `3` | Koronare Ansicht maximieren |
-| `Esc` | Maximierung beenden (alle drei Ebenen anzeigen) |
+| `Esc` | Zurücksetzen: alle drei Ebenen anzeigen, MIP aus |
+
+Dieselbe Zahl noch einmal zeigt ebenfalls alle drei Ebenen.
 
 ### Projektion
 
@@ -74,16 +78,17 @@ Verfügbar für CT- und MR-Studien mit axialen/koronaren/sagittalen Rekonstrukti
 |---|---|
 | Linksklick | Fadenkreuz verschieben |
 | Rechtsklick + Ziehen | Pan |
-| Mausrad | Zoom |
 | `Shift` + Linksklick + Ziehen | Fensterung / Helligkeit |
 
 ---
 
 ## 3D-Viewer (Volume Rendering / VRT)
 
-Verfügbar für CT-Studien mit volumetrischer Akquisition.
+Verfügbar für CT-, MR- und PET-Serien mit mindestens 10 Bildern.
 
 ### Presets
+
+Die Presets sind für CT gemacht.
 
 | Tastenkürzel | Aktion |
 |---|---|
@@ -110,10 +115,9 @@ Verfügbar für CT-Studien mit volumetrischer Akquisition.
 |---|---|
 | Linksklick + Ziehen | 3D-Modell rotieren |
 | Rechtsklick + Ziehen | Pan |
-| Mausrad | Zoom |
-| `Esc` | Kamera auf Standardposition zurücksetzen |
+| `Esc` | Kamera, Preset und Einstellungen zurücksetzen |
 
 ---
 
 !!! note "Tastenkürzel je nach Viewer-Modus"
-    Einige Tasten (`M`, `P`, `R`, `S`) haben je nach aktivem Viewer-Modus (Stack, MPR oder 3D) unterschiedliche Funktionen. Der aktive Modus ist in der Viewer-Kopfzeile angezeigt.
+    Einige Tasten (`M`, `P`, `R`, `S`) haben je nach aktivem Viewer-Modus (Stack, MPR oder 3D) unterschiedliche Funktionen. Den aktiven Modus zeigen die Schaltflächen über dem Bild.

@@ -7,12 +7,17 @@ No technical background is required.
 
 ## What the AI Does
 
-Radiolyze uses an AI model called **MedGemma** — a system trained on millions of medical images and reports. When you request an AI impression, two things happen:
+Radiolyze uses an AI model called **MedGemma** — a language model by Google that was trained on medical images and texts, among other data. It runs only when you start it:
 
-1. **Image analysis** — a sample of the DICOM images is converted to photographs and sent to the AI.
-2. **Text generation** — the AI reads your dictated findings and the images, then writes a draft impression in natural language.
+| Button | What the AI gets | What it returns |
+|---|---|---|
+| **Generate** (Impression panel) | Your findings text and a sample of images from the open series | One or two sentences for the impression |
+| **AI Analysis** (Findings panel) | Only the images | The same text for findings and impression |
+| **Analyze frame** (viewer toolbar) | The current image | Boxes around conspicuous regions. Chest X-rays (CR/DX) only |
 
-The AI does **not** access the hospital information system, the patient's history, previous laboratory results, or clinical notes. It sees only what you have written in the Findings field and the image sample.
+By default the sample has up to 16 images. If the comparison with a prior study is open, up to 8 of its images are added. The switch **Use all frames** sends all of them.
+
+The AI does **not** access the hospital information system, the patient's history, previous laboratory results, or clinical notes.
 
 ---
 
@@ -20,33 +25,25 @@ The AI does **not** access the hospital information system, the patient's histor
 
 | Output | What it is | Where it appears |
 |---|---|---|
-| **Draft impression** | One or more paragraphs summarising the study findings | Impression panel (right column) |
-| **Confidence level** | How certain the AI is (displayed as percentage or label) | Below the impression text |
-| **Model version** | Which AI model generated the output | Hover over the confidence indicator |
+| **Text** | One or two sentences | In the empty field as unsaved text, and in the **AI Analysis** section above the impression. Existing text is not replaced |
+| **Evidence** | The images the AI refers to, or all images sent | AI Analysis; click an entry to go to the image |
+| **Model and prompts** | The configured name of the model, name and version of the prompts | AI Analysis |
+| **Confidence** | Not usable, see below | AI Analysis |
 
 ---
 
 ## Understanding Confidence Levels
 
-The confidence indicator reflects the AI's own uncertainty estimate — **not** clinical accuracy.
+The model does not return a percentage. The figure next to **Confidence** is a default set by the administrator, 0% if nothing was changed. The percentage shown with demo text is random.
 
-| Level | Meaning | What to do |
-|---|---|---|
-| High (>80%) | AI is internally consistent in its output | Still review carefully — high confidence does not mean correct |
-| Medium (50–80%) | AI found the task moderately clear | Review with extra attention |
-| Low (<50%) | AI was uncertain — output may be incomplete | Treat draft as a starting point only; rewrite as needed |
-
-!!! warning "Confidence does not equal correctness"
-    The AI can be 95% confident and still wrong. The confidence score reflects internal model certainty, not diagnostic accuracy for your specific patient.
+!!! warning "Ignore the confidence"
+    The figure says nothing about the result. Review every text with the same care.
 
 ---
 
 ## What the AI Can Do Well
 
-- Draft routine findings for common presentations (pneumonia, effusion, cardiomegaly, normal CXR)
-- Structure an impression in standard radiological language
-- Suggest measurement comparisons when prior studies are referenced in findings
-- Produce a grammatically correct, readable report draft quickly
+Nobody has measured how good the suggestions in Radiolyze are. Google's own test results are in the [Model Card](../compliance/model-card-medgemma.md); according to them the model has mainly been evaluated with single images.
 
 ---
 
@@ -57,8 +54,8 @@ The confidence indicator reflects the AI's own uncertainty estimate — **not** 
 | **No access to patient history** | AI does not know about prior diagnoses, allergies, or clinical question |
 | **No correlation with lab values** | AI cannot interpret imaging in the context of elevated troponin, tumour markers, etc. |
 | **Limited rare-finding performance** | Uncommon pathologies may be missed or misnamed |
-| **No true 3D understanding** | AI receives flat image samples, not the full volumetric dataset |
-| **Language is English by default** | Multilingual output quality is reduced |
+| **No true 3D understanding** | AI receives a sample of single images, not the full volumetric dataset |
+| **Mainly evaluated in English** | It is asked to answer in the language of your findings; this does not always work |
 | **Population bias** | Model was trained on specific datasets; performance varies by patient demographics |
 
 ---
@@ -91,23 +88,23 @@ Add information the AI cannot know: "In the context of new fever and raised CRP�
 
 When you correct or reject an AI suggestion:
 
-- Simply edit or clear the impression field.
-- Your changes are automatically logged in the audit trail.
-- No additional action is required — the audit trail records both the AI draft and your final approved text.
+- Click **Edit** and change or clear the text, then save.
+- No additional action is required. The text the AI returned is kept with the job, earlier saved versions of the report are kept, and the audit trail records who saved and who signed.
 
-This documentation supports compliance with EU AI Act Article 14 (human oversight).
+The report itself does not show which parts came from the AI.
 
 ---
 
 ## Who Is Responsible for the Report?
 
-**You are.** The radiologist who clicks "Approve" is responsible for the entire content of the signed report. The AI is a tool that assists with drafting; it cannot carry clinical or legal responsibility.
+**You are.** The radiologist who clicks "Approve & Finalize" is responsible for the entire content of the signed report. The AI is a tool that assists with drafting; it cannot carry clinical or legal responsibility.
 
 This principle is reflected in Radiolyze's design:
 
 - Approval is always manual and requires your explicit action.
-- The AI output is labelled as a draft.
-- The audit trail records your identity, the timestamp, and the AI model version.
+- AI text is unsaved until you save it.
+- You can only sign a report whose current version you have opened.
+- The audit trail records your identity and the time of the signature, and for each AI job the name of the model.
 
 ---
 
@@ -131,6 +128,6 @@ Systematic issues are addressed by prompt adjustments or model updates — not b
 | AI draft has one error | Correct the specific error, then approve |
 | AI draft is completely wrong | Clear the field, write impression manually |
 | AI gives no output | Check with administrator; report manually |
-| Confidence is low | Treat as starting point; verify every finding |
+| "Demo text, not an AI result" | No AI is configured. Delete the text from the fields |
 | Finding not visible in images | Remove from impression |
 | Laterality seems wrong | Verify carefully in images before keeping |

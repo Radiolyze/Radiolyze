@@ -10,7 +10,7 @@ den Austausch des KI-Backends und die Validierung von Outputs.
 Radiolyze verwendet eine **multimodale KI-Pipeline**, um radiologische Befundsentwürfe aus DICOM-Bildern zu generieren:
 
 ```
-DICOM-Frames (JPEG)
+Gerenderte Frames oder Schichten
         │
         ▼
   Inference-Client          backend/app/inference_clients/
@@ -18,18 +18,17 @@ DICOM-Frames (JPEG)
         │
         ▼
     vLLM-Server             GPU-Docker-Container
-  + MedGemma-Modell         google/medgemma-4b-it (Standard)
+  + MedGemma-Modell         google/medgemma-1.5-4b-it
         │
         ▼
-  Findings + Impression     Strukturierter Text zurück an die UI
-  Textentwurf
+  Vorgeschlagener Text      JSON-Antwort mit Verweisen auf die Bilder
 ```
 
 **Wichtige Eigenschaften:**
 - Der Inferenz-Endpoint ist **OpenAI-API-kompatibel** (`/v1/chat/completions`)
-- Bilder werden als Base64-kodierte JPEG-Frames gesendet (aus DICOM-Stacks gesampelt)
+- Bilder werden als Links auf von Orthanc gerenderte Frames gesendet oder als Base64 eingebettet
 - Anzahl der Frames konfigurierbar: `VITE_INFERENCE_MAX_FRAMES_CURRENT` (Standard: 16)
-- Alle Prompts anpassbar in `backend/app/prompts.py`
+- Admins können die Prompts auf der Einstellungsseite ändern
 
 ---
 
@@ -43,9 +42,9 @@ und erzeugt strukturierten medizinischen Text.
 
 ### Fähigkeiten
 
-- Findings-Beschreibungen aus Röntgen-Thorax, CT und MR generieren
-- Radiologische Impressions aus strukturierten Findings entwerfen
-- Strukturierte Ausgabeformate gemäß Prompt-Templates einhalten
+- Befunde aus Röntgen-Thorax, CT und MR beschreiben
+- Eine Beurteilung aus Befundtext und Bildern entwerfen
+- Das im Prompt festgelegte Ausgabeformat einhalten
 
 ### Einschränkungen und bekannte Probleme
 
@@ -59,7 +58,7 @@ und erzeugt strukturierten medizinischen Text.
 | Halluzinationen | Das Modell kann plausibel klingende, aber falsche Findings generieren |
 | Bildqualitäts-Sensitivität | Schlechte oder nicht-standardisierte Aufnahmen reduzieren die Genauigkeit |
 | Modalitäts-Abdeckung | Beste Performance bei Röntgen-Thorax; CT/MR variiert je nach Sequenz |
-| Sprache | Standard-Outputs auf Englisch; mehrsprachiges Prompting reduziert Qualität |
+| Sprache | Die Prompts sind englisch und verlangen die Sprache des Befundtexts; ohne Befundtext ist die Sprache nicht festgelegt |
 | Seltene Befunde | Ungewöhnliche Pathologien können übersehen oder falsch charakterisiert werden |
 | Keine Anamnese | Das Modell hat keinen Zugang zu klinischem Kontext außer Bildern und Prompt |
 
@@ -75,45 +74,26 @@ Vollständige Model Card: [MedGemma Model Card](../compliance/model-card-medgemm
 
 ## Inferenz-Backend wechseln
 
-Der Inference-Client verwendet eine **OpenAI-kompatible REST-API**. Für ein anderes Modell:
-
-### 1. Umgebungsvariablen ändern
+Der Inference-Client verwendet eine **OpenAI-kompatible REST-API**. Welches Modell läuft und wo das Backend es findet, steht in den Compose-Dateien, nicht in `.env`. So wird es geändert: [Modell-Wechsel](model-switching.md).
 
 ```bash
-# In .env
-INFERENCE_BASE_URL=http://localhost:8001/v1   # Ihr vLLM / Ollama Endpoint
-INFERENCE_MODEL=ihr-modell-name               # Modell-Bezeichner
+curl http://localhost:8002/v1/models
 ```
 
-### 2. Unterstützte Backends
-
-| Backend | Hinweise |
-|---|---|
-| **vLLM** (Standard) | Beste Performance für große Modelle, NVIDIA GPU |
-| **Ollama** | Einfaches Setup, breitere Hardware-Unterstützung, geringerer Durchsatz |
-| **OpenAI API** | Cloud-Fallback; sendet Bilder extern — PHI-Implikationen beachten |
-| **Jeder OpenAI-kompatibler Server** | LM Studio, llama.cpp server etc. |
-
-### 3. Verbindung prüfen
-
-```bash
-curl http://localhost:8001/v1/models
-```
+zeigt das laufende Modell. Auch der authentifizierte Health-Check `GET /api/v1/health/detailed` und die Seite `/dashboard` melden den Zustand des Inferenzdienstes.
 
 ---
 
 ## Prompts anpassen
 
-Alle Prompt-Templates befinden sich in `backend/app/prompts.py`:
-
-| Template | Zweck |
+| Prompt | Zweck |
 |---|---|
-| `FINDINGS_SYSTEM_PROMPT` | System-Rolle für Findings-Generierung |
-| `FINDINGS_USER_TEMPLATE` | Per-Request Findings-Prompt mit Bild-Injection |
-| `IMPRESSION_SYSTEM_PROMPT` | System-Rolle für Impression-Entwurf |
-| `IMPRESSION_USER_TEMPLATE` | Impression-Generierung aus Findings-Text |
+| `system` | Rolle und allgemeine Regeln, bei jedem Aufruf |
+| `summary` | Beide KI-Buttons der App |
+| `impression` | `POST /api/v1/reports/generate-impression` |
+| `comparison` | `POST /api/v1/inference/comparison` |
 
-Änderungen wirken sofort beim nächsten Inferenz-Aufruf — kein Neustart erforderlich.
+Admins ändern sie auf der Einstellungsseite; die Änderung gilt innerhalb von 30 Sekunden und wird versioniert. Die Defaults stehen in `backend/app/prompts.py`. Details: [Prompting](../development/prompting.md).
 
 ---
 
@@ -121,28 +101,28 @@ Alle Prompt-Templates befinden sich in `backend/app/prompts.py`:
 
 ```
 Browser (React)
-  │  JPEG-Frames (Base64, aus DICOM gesampelt)
-  │  HTTP POST /api/v1/inference/findings
+  │  HTTP POST /api/v1/inference/queue
+  │  Befundtext, Links auf die Frames, Angaben zu Studie und Serie
   ▼
 FastAPI Backend
-  │  Job in Redis (RQ) einreihen
-  │  Keine PHI im Queue-Payload (DICOM-Tags entfernt)
+  │  Job mit diesen Daten in Redis (RQ) einreihen
   ▼
 RQ Worker
-  │  Frames + Prompt an vLLM senden (internes Docker-Netzwerk)
-  │  Aufzeichnen: job_id, model_version, duration, image_hash → audit_events
+  │  Prompt + Links an vLLM senden (internes Docker-Netzwerk)
+  │  Ergebnis in inference_jobs und audit_events festhalten
   ▼
 vLLM / MedGemma
-  │  Bilder lokal verarbeiten (keine externen Aufrufe)
+  │  Gerenderte Frames bei Orthanc abrufen, lokal antworten
   ▼
-Backend → Browser: Inferenz-Ergebnis (nur Text)
+Backend → Browser: vorgeschlagener Text
 ```
 
 **PHI-Behandlung:**
-- DICOM-Pixeldaten werden als JPEG nur an den lokalen vLLM-Dienst gesendet
-- Patienten-Metadaten (Name, Geburtsdatum, ID) werden nie in Inferenz-Payloads eingeschlossen
-- Audit-Logs speichern Hashes, keine Rohdaten
-- Keine Daten verlassen das Docker-Netzwerk während der Inferenz
+- Die Pixel gehen nur an vLLM und bei Volumen an den Segmenter. In Bilder eingebrannter Text geht mit
+- Name, Geburtsdatum und Patienten-ID gehören nicht zur Anfrage. Der Befundtext schon, mit allem, was darin steht; ebenso Study- und Series-UIDs, Studiendaten und Serienbeschreibungen
+- Redis hält wartende Jobs mit diesem Inhalt, `inference_jobs` das Ergebnis
+- Das Audit-Log enthält die UIDs, einen Hash der Eingabe und die ersten 240 Zeichen des Ergebnisses, keine Bilder
+- Keine Daten verlassen das Docker-Netzwerk während der Inferenz, solange `VLLM_BASE_URL` auf den Dienst darin zeigt
 
 ---
 
@@ -151,9 +131,9 @@ Backend → Browser: Inferenz-Ergebnis (nur Text)
 Zur Validierung der Modell-Performance für Ihren Anwendungsfall:
 
 1. **Referenz-Datensatz erstellen** — Studien mit bekannten Ground-Truth-Befunden (anonymisiert).
-2. **Inferenz ausführen** — `POST /api/v1/inference/findings` für jede Studie.
+2. **Inferenz ausführen** — über die API, siehe [Validierungsleitfaden](validation.md).
 3. **Outputs vergleichen** — NLP-Metriken (BLEU, ROUGE, BERTScore) oder klinische Bewertung.
-4. **Ergebnisse protokollieren** — Findings und Audit-Events sind in PostgreSQL für die Analyse gespeichert.
+4. **Ergebnisse protokollieren** — Ergebnisse und Audit-Events sind in PostgreSQL für die Analyse gespeichert.
 
 Audit-Daten exportieren:
 
@@ -172,8 +152,4 @@ Um Prompt-Verbesserungen, Modell-Evaluierungen oder neue Inferenz-Backends beizu
 1. [Contributing-Richtlinien](../development/contributing.md) lesen.
 2. GitHub-Issue eröffnen mit Beschreibung der vorgeschlagenen Änderung.
 3. Für Prompt-Änderungen: `backend/app/prompts.py` bearbeiten und Vorher/Nachher-Beispiele im PR einschließen.
-4. Für neue Inferenz-Backends: Client-Interface in `backend/app/inference_clients/` implementieren.
-
----
-
-*Detaillierte Leitfäden für neue Inferenz-Backends, Benchmarking-Methodik und RAG-Integration sind für Phase 3 der Dokumentation geplant.*
+4. Für einen Server mit einer anderen API als der von OpenAI: Alle Aufrufe laufen durch `backend/app/vllm_client.py`.

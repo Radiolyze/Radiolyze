@@ -1,6 +1,7 @@
 # Roadmap
 
-> **Zuletzt gegen den Code abgeglichen:** 2026-09-02, `main` @ `0081341`.
+> **Zuletzt gegen den Code abgeglichen:** 2026-09-02, `main` @ `0081341`;
+> Phase 4 und die nächsten Schritte erneut am 2026-12-23, `main` @ `bcf4bd2`.
 > Haken im selben PR setzen, der den Punkt umsetzt. Beim letzten Abgleich war
 > diese Datei um acht bereits erledigte Einträge veraltet — und veraltete
 > Einträge sind nicht kostenlos: sie haben zwei doppelte PRs verursacht
@@ -52,18 +53,18 @@
 
 ## Phase 4: Compliance Ready (10-14 Wochen)
 
-- [~] Human Oversight Dialog + Audit Trail (Dialog vorhanden; Pflichtfelder fuer Inference/Impression/QA/ASR, Report-Events noch nicht durchgaengig)
-- [~] EU AI Act Dokumentation (Annex IV Entwurf vorhanden, offene TODOs)
+- [x] Human Oversight Dialog + Audit Trail (der angemeldete Benutzer unterschreibt eine Fassung, die er geoeffnet hat; unterschriebene Berichte sind unveraenderlich, Korrekturen sind Nachtraege; kritische Befunde muessen bestaetigt werden; Berichts-, KI- und Konto-Events werden protokolliert; nicht protokolliert: Aenderungen an Templates und Guidelines)
+- [~] EU AI Act Dokumentation (Entwuerfe; keine Konformitaetsbewertung, keine klinische Pruefung der FMEA)
 - [x] Drift Monitoring (API-Report + Snapshot-Persistenz, APScheduler-Job via `DRIFT_SCHEDULE_HOURS`, Monitoring-UI)
-- [~] Security Hardening (AuthN, TLS und Rate Limits erledigt; AuthZ/RBAC offen — `User.role` existiert, wird aber nicht durchgesetzt)
+- [~] Security Hardening (AuthN, HTTPS mit `prod.yml`, Rate Limits und RBAC fuer `radiologist`/`admin` erledigt; keine Oberflaeche fuer Konten, kein Penetrationstest)
 
 ## Phase 5: Production (14-22 Wochen)
 
-- [x] DICOM SR Export (JSON + Binary Export + UI, STOW-RS-Archivierung als `dicom_sr_orthanc_url` persistiert)
-- [x] Templates + Guidelines RAG (pgvector-Cosine-Suche, Embedding-Worker, ILIKE-Fallback)
+- [x] DICOM SR Export (JSON + Binary Export + UI; unterschriebene Berichte werden beim Export via STOW-RS archiviert)
+- [~] Templates + Guidelines (Suche mit Embeddings oder ILIKE erledigt; das Image `postgres:16` in der Compose-Datei hat kein pgvector; das Template-Panel zeigt eingebaute Listen, nicht die gespeicherten Templates; an das Modell wird nichts uebergeben)
 - [x] vLLM GPU Worker (Compose + API Integration, Multimodal)
 - [x] DICOM -> Image Pipeline fuer Multimodal Inference (`retrieve_rendered_frame` + Redis-gecachtes `retrieve_and_cache_frame`)
-- [x] Batch Reporting Dashboard (Multi-Select, Bulk Actions, Analytics + API Anbindung)
+- [x] Batch Reporting Dashboard (Multi-Select, Massenfreigabe und -export, Zaehler)
 - [x] Report History / Audit Log UI
 - [x] Observability (Metrics-Endpoint + Drift-Report + OpenTelemetry-Tracing, `backend/app/tracing.py`)
 
@@ -76,7 +77,7 @@
 - [x] "Frame analysieren"-Button in der DicomViewer-Toolbar (aktuellen Frame an Lokalisierungs-Endpoint senden)
 - [x] 3D-Readiness: Slice-Order (IPP-z -> SliceLocation -> InstanceNumber), Spacing, VOI/WL-Persistenz
 - [x] Longitudinal Context: Current/Prior Paare + Time-Delta (`ReportComparison`-Modell + API)
-- [x] Strukturierte Outputs (JSON Schema via `guided_json`, strikte Validierung hinter `SCHEMA_STRICT`)
+- [x] Strukturierte Outputs (JSON Schema via `guided_json`, strikte Validierung hinter `VLLM_SCHEMA_STRICT`)
 - [x] Evidence-Indices verpflichtend bei Bild-Inputs (`model_validator` in `ai_schemas.py`)
 - [ ] Optional: WSI/Patch Manifest + Tile Inputs
 - [ ] Data Capture Modus (Rendered PNG + Manifest)
@@ -98,22 +99,14 @@
 
 ## Naechste Schritte (naechster Sprint)
 
-Saemtliche Punkte der vorherigen Liste (MedGemma-Overlay, Annex IV,
-Drift-Scheduling, Tracing, RAG, DICOM-Image-Pipeline, 3D-Readiness,
-Longitudinal Context, strukturierte Outputs) sind umgesetzt. Uebrig bleibt
-daraus nur RBAC, als Punkt 7 unten.
+Die aktuellen Prioritaeten sind Wartung, nicht Features. Begruendung vom
+September: `docs-internal/status-and-next-themes.md`.
 
-Die aktuellen Prioritaeten sind damit Wartung, nicht Features. Vollstaendige
-Begruendung und Aufwaende: `docs-internal/status-and-next-themes.md`.
-
-1. Issue-Tracker mit dem Code abgleichen — neun von elf offenen Issues sind umgesetzt.
-2. mypy-Backlog abbauen (107 Fehler in 29 Dateien) und das Gate blockierend schalten.
-3. Dependabot-Rueckstau abarbeiten (20 offene PRs; nur `eslint <10` ist bewusst gehalten).
-4. i18n abschliessen (#117) und den Coverage-Boden von 11 % nachziehen.
-5. Backend-Monolithen aufteilen (#293) — `inference_clients.py` (774), `api/training.py` (752) und `api/inference.py` (615) sind erledigt, die letzten beiden jetzt `app/services/training_export/` und `app/services/inference_queue/` hinter reinen Routen-Modulen; `tasks.py` (991) steht noch aus, hinter #296.
-6. E2E-Abdeckung fuer die Viewer-Interaktion (#116) — blockiert durch die Entscheidung zu DICOM-Fixtures.
-7. AuthZ/RBAC: `User.role` existiert am Modell, wird aber nirgends durchgesetzt.
-8. Phase 6, nach einer eigenen Aufnahme — ihre Punkte sind gelistet, nicht analysiert.
+1. Liste der von mypy ausgenommenen Module kuerzen (16 in `backend/pyproject.toml`). Die Pruefung selbst blockiert die CI.
+2. i18n abschliessen (#117): Die Lint-Regel warnt noch, und einige Texte im Viewer sind in beiden Sprachen deutsch.
+3. Coverage-Boden des Frontends anheben (34 % der Zeilen, `vitest.config.ts`).
+4. `tasks.py` aufteilen (1052 Zeilen), den letzten der Backend-Monolithen (#293).
+5. Phase 6, nach einer eigenen Aufnahme — ihre Punkte sind gelistet, nicht analysiert.
 
 ## Risiken und Abhaengigkeiten
 

@@ -4,10 +4,9 @@ Radiolyze can turn a CT volume into navigable 3D models with selectable
 tissue layers. The pipeline runs as a separate microservice (`segmenter`),
 analogous to vLLM and medasr, so segmentation never blocks the main API.
 
-!!! warning "Research / Demo phase"
-    The current pipeline carries a `Not for diagnostic use` banner. Full
-    MDR Class IIa validation is deferred until the milestone-4 DICOM SEG
-    export and risk-management work are complete.
+!!! danger "Research and education only — not for diagnosis"
+    The viewer carries a "Not for diagnostic use" banner. The pipeline is not
+    validated. See [Disclaimer](../legal/disclaimer.md).
 
 ## Architecture
 
@@ -39,7 +38,7 @@ FastAPI orchestrator   ──RQ enqueue──▶  worker-segmentation
 | Milestone | Status | Capability |
 |---|---|---|
 | **M1** | done | CT bone via HU thresholding (no ML, no GPU) |
-| **M2** | done | TotalSegmentator multi-organ (~104 classes) |
+| **M2** | done | TotalSegmentator multi-organ (~104 classes), always with the fast 3 mm model |
 | **M3** | done | Polish, lazy loading, ROCm overlay, audit detail |
 | **M4** | done | DICOM SEG export back into Orthanc |
 
@@ -61,7 +60,7 @@ FastAPI orchestrator   ──RQ enqueue──▶  worker-segmentation
 - The segmenter runs each one in **its own process**, one after the other. It keeps answering status requests meanwhile, and a job that runs out of memory does not take the service down.
 - The state is in `<job_id>/status.json`. A job that is sent again, for example after a lost connection, picks up the running calculation.
 - **Retries:** if the PACS or the segmenter was unreachable, the job is tried again after 10, 30 and 60 seconds. An unsuitable series, too little memory and a timeout fail at once, because another attempt would end the same way.
-- After `SEGMENTATION_JOB_TIMEOUT` the calculation is stopped. On a CPU, the full `total` model may need more than the default of 30 minutes.
+- After `SEGMENTATION_JOB_TIMEOUT` (30 minutes) the calculation is stopped. Without a GPU, `total` takes much longer than `bone`.
 - If the worker dies, the queue hands the job to a worker again within about ten minutes. After 20 minutes without a sign of life it counts as failed.
 
 ## Which series can be segmented
@@ -131,13 +130,14 @@ half a voxel of the analytically expected LPS point.
 
 ## Audit events
 
-Segmentation jobs emit four audit-event types via the existing
+Segmentation jobs emit these audit events via the existing
 `add_audit_event` helper:
 
 | Event | Source | Where |
 |---|---|---|
 | `segmentation_queued` | api | `POST /jobs` |
 | `segmentation_started` | worker | RQ task picked up |
+| `segmentation_retry_scheduled` | worker | failed, will be tried again |
 | `segmentation_completed` | worker | manifest written |
 | `segmentation_failed` | worker | timeout or segmenter error |
 | `segmentation_mesh_accessed` (optional) | api | every mesh / mask GET when `SEGMENTATION_AUDIT_MESH_DOWNLOADS=true` |
@@ -169,17 +169,8 @@ The mapping is `target = ceiling × √(volume_ml / 100)` clamped to
   artefacts on the liver edge.
 - Drop to `5000` if you target tablets / low-end browsers.
 
-Empirical bundle sizes (single chest CT, fast=True):
-
-| Preset | Labels | Total GLB on disk |
-|---|---|---|
-| `bone` | 1 | ~80 KB |
-| `total` | ~95 (chest CT) | ~3 MB |
-| `total` (with `MESH_MAX_FACES=40000`) | same | ~6 MB |
-
-The browser fetches GLBs lazily via `MeshViewer`'s top-N preload + on-toggle
-loading, so the *initial* bundle download is roughly 10 × `(ceiling × 0.5)`
-bytes in glTF-encoded form ≈ 1 MB for the default settings.
+The browser loads the VTP files: the ten largest labels at first, the others
+when they are switched on.
 
 ## DICOM SEG export (M4)
 
@@ -194,8 +185,7 @@ overlap, the smaller structure wins (`app/dicom_seg.py:_order_masks`). Each
 segment carries its SNOMED CT type code and a recommended display colour
 derived from the label palette.
 
-The export is **opt-in at the user level**: the viewer's "An PACS senden" /
-"Send to PACS" button (visible only after a successful run with a manifest
+The export is **opt-in at the user level**: the viewer's "Send to PACS" button (visible only after a successful run with a manifest
 that carries `dicom_seg`) calls `POST /api/v1/segmentation/jobs/{id}/push-to-pacs`,
 which:
 
@@ -218,8 +208,8 @@ section and the push button stays hidden.
 ### SCT codes
 
 The writer maps a small curated subset of label names to SNOMED CT type
-codes (`spleen` → T-C3000, `liver` → T-62000, `aorta` → T-42000, etc.) and
-falls back to `T-D000A "Anatomical structure"` for the long tail. This is
+codes (`spleen` → 78961009, `liver` → 10200004, `aorta` → 15825003, etc.) and
+falls back to `91723000 "Anatomical structure"` for the long tail. This is
 sufficient for viewer rendering and round-tripping; full ICD-10 / RadLex
 mapping is out of scope for this milestone.
 
@@ -228,7 +218,7 @@ mapping is out of scope for this milestone.
 | Variable | Default | Purpose |
 |---|---|---|
 | `SEGMENTER_URL` | `http://segmenter:8200` | Orchestrator → segmenter base URL |
-| `SEGMENTER_API_KEY` | *(unset)* | Shared secret required on every segmenter route but `/health`; set the same value on the backend/worker and the segmenter service |
+| `SEGMENTER_API_KEY` | *(unset)* | Shared secret required on every segmenter route but `/health`. `docker-compose.yml` requires it and passes it to all three services |
 | `SEGMENTATION_DATA_DIR` | `/data/segmentations` | Shared volume mount |
 | `SEGMENTATION_JOB_TIMEOUT` | `1800` | How long one segmentation may take (s); set it for `backend` and `worker-segmentation` |
 | `SEGMENTATION_QUEUE_NAME` | `segmentation` | Queue; the worker has to be started with the same name |
@@ -239,6 +229,10 @@ mapping is out of scope for this milestone.
 | `MESH_MAX_FACES` | `20000` | Per-label decimation ceiling (M3) |
 | `SEGMENTATION_AUDIT_MESH_DOWNLOADS` | `false` | Audit every mesh/mask GET (M3) |
 | `SEGMENTATION_GENERATE_DICOM_SEG` | `true` | Write `segmentation.dcm` after meshing (M4) |
+| `MEDGEMMA_VOLUME_MAX_SLICES` | `64` | Slices per volume for the AI (at most 85) |
+| `MEDGEMMA_VOLUME_WINDOW_PRESET` | `auto` | Window for these slices |
+| `MEDGEMMA_VOLUME_STRATEGY` | `uniform` | Selection of the slices: `uniform` or `central` |
+| `MEDGEMMA_VOLUME_RESIZE` | `896` | Side length of the images in pixels |
 
 ## Local validation
 
@@ -252,7 +246,7 @@ pytest backend/tests/test_segmentation_api.py backend/tests/test_segmentation_jo
 # Segmenter microservice, with real processes and a small fake PACS
 pytest services/segmenter/tests/
 
-# Frontend MeshViewer (3 tests)
+# Frontend MeshViewer
 npm test -- src/components/Viewer/__tests__/MeshViewer.test.tsx
 ```
 
@@ -262,11 +256,10 @@ With Docker, the manual smoke is:
 docker compose up -d --build
 # wait for healthchecks (segmenter, backend, orthanc) to be green
 # open http://localhost:5173 → log in → open a CT study →
-# switch to "3D Modell" → "Generieren" with preset Bone
+# "3D Model" → "Generate 3D model" with the preset Bone
 ```
 
-The mesh appears in roughly 30 s on a synthetic chest CT. The audit log
-records the four events:
+The audit log records the events:
 
 ```sql
 SELECT event_type, metadata
@@ -279,7 +272,6 @@ LIMIT 10;
 ## License
 
 The bone preset is pure HU thresholding and ships no third-party model
-weights. The (deferred) TotalSegmentator integration is Apache 2.0; the
-underlying nnU-Net weights are also Apache 2.0. Attribution renders inside
-the viewer alongside the disclaimer banner once M2 lands.
+weights. The `total` preset uses TotalSegmentator and nnU-Net (both
+Apache 2.0). The viewer names them next to the disclaimer banner.
 

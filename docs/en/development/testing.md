@@ -11,6 +11,8 @@ How to run, write, and extend tests for Radiolyze — frontend unit tests, backe
 | Frontend unit | Vitest | `src/**/*.test.ts` | `npm run test` |
 | Backend unit/integration | pytest | `backend/tests/` | `cd backend && python -m pytest` |
 | Backend smoke | bash | `scripts/smoke-backend.sh` | `./scripts/smoke-backend.sh` |
+| Production setup | bash, Playwright | `scripts/tests/production.sh` | `./scripts/tests/production.sh` |
+| Backup and restore | bash | `scripts/tests/backup-restore.sh` | `./scripts/tests/backup-restore.sh` |
 | Documentation build | mkdocs | `docs/` | `python3 -m mkdocs build --strict` |
 | E2E | Playwright | `e2e/` | `npm run e2e` |
 
@@ -19,7 +21,6 @@ Run all checks before committing:
 ```bash
 npm run build
 cd backend && python -m pytest tests/ -v
-./scripts/smoke-backend.sh
 python3 -m mkdocs build --strict
 ```
 
@@ -82,12 +83,9 @@ python -m pytest tests/test_qa_engine.py -v
 
 # Run with coverage
 python -m pytest tests/ --cov=app --cov-report=term-missing
-
-# Run only fast tests (exclude integration)
-python -m pytest tests/ -v -m "not integration"
 ```
 
-Existing test files:
+Examples:
 
 | File | What it covers |
 |---|---|
@@ -95,6 +93,18 @@ Existing test files:
 | `tests/test_audit.py` | Audit event creation, field validation |
 | `tests/test_auth.py` | JWT creation, validation, role checks |
 | `tests/test_peer_review.py` | Peer review workflow |
+
+The tests run on an in-memory SQLite. CI runs them on Postgres, the database of
+production, and so can you. `tests/test_postgres.py` only runs there: it checks
+what happens when several writers act at once.
+
+```bash
+docker run -d --rm --name test-db -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test postgres:16
+TEST_DATABASE_URL=postgresql+psycopg://test:test@127.0.0.1:55432/test python -m pytest tests/
+```
+
+Use an empty database: every table of the application is dropped after each test.
 
 **Writing a backend test:**
 
@@ -132,23 +142,19 @@ def test_min_length_fail():
 
 ## Smoke Tests
 
-The smoke test script verifies the backend API is running correctly and all critical endpoints respond as expected.
+Logs in to a running backend, creates a report, runs the QA checks and queues an AI job.
 
 ```bash
 # Default: points at http://localhost:8000
-./scripts/smoke-backend.sh
+ADMIN_PASSWORD=admin ./scripts/smoke-backend.sh
 
 # Custom URL
-API_BASE_URL=http://staging.example.com:8000 ./scripts/smoke-backend.sh
+API_BASE_URL=http://staging.example.com:8000 ADMIN_PASSWORD=... ./scripts/smoke-backend.sh
 ```
 
-The script checks:
-- `/api/v1/health` returns 200
-- Authentication endpoints respond correctly
-- QA and report endpoints are reachable
-- Audit log endpoint returns data
-
-Run the smoke test after every deployment and after any backend change.
+It leaves a report behind, so do not run it on a system with real patients.
+`scripts/tests/production.sh` and `scripts/tests/backup-restore.sh` start a stack
+of their own and remove it again.
 
 ---
 
@@ -157,7 +163,7 @@ Run the smoke test after every deployment and after any backend change.
 The MkDocs strict build catches broken internal links, missing files referenced in `nav`, and syntax errors in admonitions.
 
 ```bash
-pip install -r requirements-docs.txt
+pip install -r docs/requirements.txt
 python3 -m mkdocs build --strict
 ```
 
@@ -177,8 +183,8 @@ Always run this before merging documentation changes.
 
 End-to-end tests drive a real browser. Two styles live side by side in `e2e/`:
 
-- **Mocked-network flows** (`e2e/auth.spec.ts`, `e2e/workflow.spec.ts`, `e2e/dictation.spec.ts`, `e2e/measurement.spec.ts`) stub backend responses with `page.route(...)` instead of requiring a live stack. These are fast, deterministic, and run as a blocking CI job (`e2e-frontend`) on every push/PR.
-- **Full-stack flows** (planned — see the scenarios below) drive the real backend/DB/Orthanc via `docker compose`, for the workflows that need real pixel data (DICOM viewer scrolling and windowing).
+- **Mocked-network flows** stub backend responses with `page.route(...)` instead of requiring a live stack. These are fast, deterministic, and run as a blocking CI job (`e2e-frontend`) on every push/PR.
+- **`e2e/production.spec.ts`** runs in `scripts/tests/production.sh` against the real production stack: login, worklist, a decoded image. Everywhere else it is skipped.
 
 ### Mocked-network specs
 
@@ -193,7 +199,7 @@ The report wire format is declared in `fixtures.ts` rather than imported from `s
 Four behaviours are worth knowing when reading the specs:
 
 - **Inference takes a few seconds.** No WebSocket is connected under `page.route`, so `awaitInferenceResult` falls through to its HTTP polling fallback after ~4s — the same path a real deployment takes when the socket is down. That fallback is why `playwright.config.ts` raises the per-test timeout above Playwright's 30s default.
-- **Pixel data is not served.** WADO-RS frame requests return 404. The instance *list* is what the workflow needs (it builds the image references sent to inference), and Cornerstone tolerates the missing pixels.
+- **Pixel data is only served where a spec provides it** (`measurement`, `viewer-images`). Otherwise WADO-RS frame requests return 404. The instance *list* is what the workflow needs (it builds the image references sent to inference), and Cornerstone tolerates the missing pixels.
 - **Audio is real, transcription is not.** `playwright.config.ts` launches Chromium with `--use-fake-device-for-media-stream`, so `useAudioInput`'s own `getUserMedia`/`MediaRecorder` path runs and produces a genuine WebM blob; only `POST /api/v1/reports/asr-transcript` is stubbed. That upload is `multipart/form-data`, so `mockBackend` records its fields and byte count rather than a parsed JSON body.
 - **`VITE_ALLOW_MOCK_FALLBACK` must stay off.** With it set, `useASR` and `useQaChecks` substitute canned results whenever the service fails — which would let the suite pass while the real path is broken. `e2e/dictation.spec.ts` asserts the stubbed transcript specifically, so the flag turns that spec red instead of hiding behind it.
 
@@ -210,10 +216,6 @@ npx playwright install chromium
 # Mocked-network specs: just need the dev server, which playwright.config.ts
 # starts automatically
 npm run e2e
-
-# Full-stack specs: start the stack first, then point Playwright at it
-docker compose up --build -d
-E2E_BASE_URL=http://localhost:5173 npm run e2e
 
 # Run with UI (headed mode for debugging)
 npx playwright test --headed
@@ -237,16 +239,15 @@ npx playwright test e2e/workflow.spec.ts
 | Dictation transcribes the recording into the findings | `e2e/dictation.spec.ts` |
 | A failed transcription leaves the findings untouched | `e2e/dictation.spec.ts` |
 | Lengths use the pixel spacing from the DICOM header | `e2e/measurement.spec.ts` |
+| Scrolling, windowing, linked comparison, AI boxes on the right image | `e2e/viewer-images.spec.ts` |
+| Signing, addenda, conflicts, AI suggestions, critical findings | `e2e/report-safety.spec.ts` |
+| Several reports are only signed after they were opened | `e2e/batch-approval.spec.ts` |
 
 ### Still to Cover
 
-These need real pixel data or services the mocked harness deliberately doesn't stand in for:
-
-| Test scenario | Why | What it needs |
-|---|---|---|
-| DICOM viewer: scroll a stack, window/level | Core viewing UX | Seeded Orthanc with real DICOM |
-| Keyboard shortcut `Ctrl+Enter` opens approval dialog | Core UX | — |
-| Batch queue: approve → auto-advance to next study | Batch workflow | — |
+- Keyboard shortcut `Ctrl+Enter`
+- MPR and 3D views, segmentation overlay
+- Drawing training annotations
 
 ### Writing a New Mocked Spec
 
@@ -289,35 +290,20 @@ See `playwright.config.ts` at the repo root. Notes:
 
 ## CI Integration
 
-Add to your CI pipeline (GitHub Actions example):
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request:
 
-```yaml
-jobs:
-  test:
-    steps:
-      - name: Frontend build & unit tests
-        run: |
-          npm ci
-          npm run build
-          npm run test:coverage
+| Job | What it runs |
+|---|---|
+| `backend-lint-test` | ruff, mypy, migrations and tests on Postgres, `pip-audit` |
+| `frontend-lint-test` | ESLint, Prettier, type check, Vitest with coverage, `npm audit` |
+| `e2e-frontend` | Playwright with mocked network |
+| `segmenter-test` | ruff and the segmenter's tests |
+| `backup-restore` | `scripts/tests/backup-restore.sh` |
+| `production` | `scripts/tests/production.sh` |
+| `docs-mkdocs` | `mkdocs build --strict` |
+| `docker-build` | builds the images |
 
-      - name: Backend unit tests
-        run: |
-          cd backend
-          pip install -e ".[dev]"
-          python -m pytest tests/ -v
-
-      - name: Documentation build
-        run: |
-          pip install -r requirements-docs.txt
-          python3 -m mkdocs build --strict
-
-      - name: Smoke test (integration)
-        run: |
-          docker compose up --build -d
-          sleep 10
-          ./scripts/smoke-backend.sh
-```
+All of them block, `pip-audit` and `npm audit` included.
 
 ---
 

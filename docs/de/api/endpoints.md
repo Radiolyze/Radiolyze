@@ -1,6 +1,8 @@
 # API Endpunkte (Ist)
 
-Alle Routen liegen unter dem FastAPI-Orchestrator mit Praefix `/api/v1` (Ausnahme: App-Level Health). Die interaktive OpenAPI-Spezifikation steht am laufenden Backend unter `/docs` (Swagger UI).
+Alle Routen liegen unter dem FastAPI-Orchestrator mit Praefix `/api/v1`. Die maschinenlesbare OpenAPI-Spezifikation steht unter `/openapi.json` am Backend-Port (8000, mit `prod.yml` nicht veroeffentlicht).
+
+Ohne Hinweis braucht eine Route die Rolle `radiologist` oder `admin`; "jede Sitzung" heisst jeder angemeldete Benutzer, "Admin" nur Admins.
 
 ## Health
 
@@ -17,14 +19,19 @@ Alle Routen liegen unter dem FastAPI-Orchestrator mit Praefix `/api/v1` (Ausnahm
 `POST /api/v1/auth/login`
 
 - Login, setzt das Session-Token als HttpOnly-Cookie
+- `401` bei falschen Zugangsdaten, `403` bei deaktiviertem Konto, `429` nach 5 Versuchen pro Minute fuer ein Konto von einer Adresse
+
+`POST /api/v1/auth/logout`
+
+- Loescht das Cookie
 
 `GET /api/v1/auth/me`
 
-- Aktueller Benutzer (JWT)
+- Aktueller Benutzer (jede Sitzung)
 
 `POST /api/v1/auth/users`
 
-- Benutzer anlegen (Admin); Passwoerter brauchen 12 Zeichen und hoechstens 72 Bytes
+- Benutzer anlegen (Admin): `username`, `password`, `role` (`radiologist` oder `admin`, Standard `radiologist`); Passwoerter brauchen 12 Zeichen und hoechstens 72 Bytes. `409`, wenn der Name vergeben ist
 
 `GET /api/v1/auth/users`
 
@@ -32,11 +39,11 @@ Alle Routen liegen unter dem FastAPI-Orchestrator mit Praefix `/api/v1` (Ausnahm
 
 `PATCH /api/v1/auth/users/{user_id}`
 
-- Passwort zuruecksetzen und/oder `is_active` setzen (Admin); beendet offene Sitzungen des Benutzers
+- Passwort zuruecksetzen und/oder `is_active` setzen (Admin); beendet offene Sitzungen des Benutzers. `409`, wenn man sich selbst deaktivieren will
 
 `POST /api/v1/auth/me/password`
 
-- Eigenes Passwort aendern; beendet alle anderen eigenen Sitzungen
+- Eigenes Passwort aendern: `current_password`, `new_password` (jede Sitzung); beendet alle anderen eigenen Sitzungen
 
 `GET /api/v1/auth/session`
 
@@ -48,7 +55,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/create`
 
-- Erstellt Report in der DB, optional mit `report_id`
+- Erstellt einen Report zu `study_id` und `patient_id`, optional mit `report_id`
 
 `GET /api/v1/reports?status=...&limit=...&offset=...`
 
@@ -56,11 +63,11 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `GET /api/v1/reports/by-patient/{patient_id}`
 
-- Reports eines Patienten
+- Reports eines Patienten, neueste zuerst
 
 `GET /api/v1/reports/{report_id}`
 
-- Report inkl. Status und Inhalte
+- Report inkl. Status und Inhalte; die Version steht auch im `ETag`
 
 `PATCH /api/v1/reports/{report_id}`
 
@@ -91,15 +98,17 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/asr-transcript`
 
-- Audio-Upload (multipart: `file`, optional `report_id`, optional `language` als BCP-47/ISO-Hint z.B. `de-DE`); MedASR, konfigurierbarer OpenAI-Audio-kompatibler Dienst, oder Mock
+- Audio-Upload (multipart: `file`, optional `report_id`, optional `language` als BCP-47/ISO-Hint z.B. `de-DE`); MedASR oder konfigurierbarer OpenAI-Audio-kompatibler Dienst, Mock bei abgeschaltetem ASR
+- `413` ueber `ASR_MAX_FILE_SIZE` (25 MB), `502`, wenn der ASR-Dienst scheitert. Das Transkript wird zurueckgegeben, nicht in den Report geschrieben
 
 `POST /api/v1/reports/generate-impression`
 
-- KI-Impression; vLLM wenn aktiviert, sonst Mock. `400` bei einem Eintrag in `image_paths` ausserhalb von `IMAGE_STORAGE_DIR` und `/tmp/dicom`
+- KI-Impression; vLLM wenn aktiviert, sonst Mock. Der Text ist ein Vorschlag und wird nicht in den Report geschrieben
+- `400` bei einem Eintrag in `image_paths` ausserhalb von `IMAGE_STORAGE_DIR` und `/tmp/dicom`, `502`, wenn das Modell scheitert
 
 `POST /api/v1/reports/stream-impression`
 
-- Streaming-Variante der Impression
+- Dasselbe als Server-Sent Events: eine `data:`-Zeile pro Token, am Ende `data: [DONE]`. Scheitert das Modell, endet der Stream nur; `image_paths` und `report_id` werden ignoriert
 
 `POST /api/v1/reports/qa-check`
 
@@ -107,7 +116,15 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `GET /api/v1/reports/{report_id}/revisions`
 
-- Versionshistorie (Report-Revisions)
+- Versionshistorie: der Text vor jeder Aenderung, neueste zuerst
+
+`POST /api/v1/reports/{report_id}/comparisons`
+
+- Haelt fest, mit welcher Voruntersuchung der Report verglichen wird: `priorStudyUid`, optional `priorSeriesUid`, `timeDeltaDays`
+
+`GET /api/v1/reports/{report_id}/comparisons`
+
+- Die zu einem Report festgehaltenen Voruntersuchungen
 
 `GET /api/v1/reports/{report_id}/export-pdf`
 
@@ -137,57 +154,97 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/{report_id}/reviews/{review_id}/submit`
 
-- Peer Review einreichen
+- Peer Review einreichen: `reviewComment`, `decision` (`agree`, `disagree`, `revise`). `409`, wenn er schon abgeschlossen ist
 
 ## Inference
 
 `GET /api/v1/inference/schemas`
 
-- JSON-Schemas fuer Inference-Requests
+- JSON-Schemas der KI-Ausgaben und deren Version (jede Sitzung)
 
 `POST /api/v1/inference/queue`
 
-- Job in RQ-Queue; optional multimodale Bilder (`image_urls` / `image_paths`)
+- Job in RQ-Queue: `findings_text` und/oder Bilder (`image_urls`, `image_paths`, `image_refs`); ohne beides `422`
 
 `POST /api/v1/inference/localize`
 
-- Lokalisierungs-Inferenz (Queue)
+- Befundrahmen auf einem Bild (`image_ref`). `422`, wenn dessen Modalitaet angegeben und nicht CR/DX ist
+
+`POST /api/v1/inference/volume`
+
+- Analyse einer CT/MR-Serie: `study_uid`, `series_uid`, optional `max_slices` (1–85), `window_preset`, `strategy`. Der Segmenter rendert die Schichten
+
+`POST /api/v1/inference/comparison`
+
+- Aktuelle Serie gegen eine fruehere: `study_uid`, `series_uid`, `prior_study_uid`, `prior_series_uid`
 
 `GET /api/v1/inference/status/{job_id}`
 
-- Status und Ergebnis (DB, Fallback RQ-Job)
+- Status (`queued`, `started`, `finished`, `failed`) und Ergebnis (jede Sitzung)
+
+Die vier Queue-Routen antworten mit `404` bei unbekannter `report_id` und mit `409`, wenn die Bilder zu einer anderen Studie gehoeren als der Report.
+
+## Segmentierung
+
+`POST /api/v1/segmentation/jobs`
+
+- Segmentierung starten: `study_uid`, `series_uid`, `preset` (`bone` oder `total`); antwortet mit `202` und der `job_id`
+
+`GET /api/v1/segmentation/jobs/{job_id}`
+
+- Status, Fortschritt und nach Abschluss das Manifest (jede Sitzung)
+
+`GET /api/v1/segmentation/jobs/{job_id}/manifest`
+
+- Labels mit Volumina und Download-URLs (jede Sitzung); `409`, bis der Job fertig ist
+
+`GET /api/v1/segmentation/jobs/{job_id}/mesh/{label_id}?format=glb|vtp`
+
+- Oberflaechennetz eines Labels (jede Sitzung)
+
+`GET /api/v1/segmentation/jobs/{job_id}/mask/{label_id}`
+
+- NIfTI-Maske eines Labels (jede Sitzung)
+
+`POST /api/v1/segmentation/jobs/{job_id}/push-to-pacs`
+
+- DICOM SEG in Orthanc ablegen. `409`, wenn der Job nicht fertig ist oder kein DICOM SEG hat
+
+`DELETE /api/v1/segmentation/jobs/{job_id}`
+
+- Job samt Dateien loeschen; eine laufende Berechnung wird gestoppt
 
 ## Prompts
 
 `GET /api/v1/prompts`
 
-- Aktive Prompt-Templates inkl. Metadaten (`editable`, `maxLength`, `allowedVariables`)
+- Aktive Prompt-Templates inkl. Metadaten (`editable`, `maxLength`, `allowedVariables`); jede Sitzung
 
 `GET /api/v1/prompts/{prompt_type}`
 
-- Aktiver Prompt fuer `system|summary|impression`
+- Aktiver Prompt fuer `system|summary|impression|comparison` (jede Sitzung)
 
 `PUT /api/v1/prompts/{prompt_type}`
 
-- Prompt aktualisieren (Versionierung + Aktivierung)
+- Prompt aktualisieren (Admin; Versionierung + Aktivierung). `403`, wenn `PROMPT_CONFIG_ENABLED` aus ist, `400` bei unbekannter Variable
 
 ## QA-Regeln
 
 `GET /api/v1/qa-rules`
 
-- Liste der QA-Regeln
+- Liste der QA-Regeln (jede Sitzung); `activeOnly=true` laesst inaktive weg
 
 `POST /api/v1/qa-rules`
 
-- Regel anlegen. Regeln werden zusaetzlich zu den eingebauten geprueft
+- Regel anlegen (Admin). Regeln werden zusaetzlich zu den eingebauten geprueft
 
 `PATCH /api/v1/qa-rules/{rule_id}`
 
-- Regel aktualisieren
+- Regel aktualisieren (Admin)
 
 `DELETE /api/v1/qa-rules/{rule_id}`
 
-- Regel loeschen
+- Regel loeschen (Admin)
 
 ## Report-Templates
 
@@ -211,23 +268,27 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `GET /api/v1/guidelines/search`
 
-- Guidelines durchsuchen
+- Textsuche in Titel, Text und Schlagworten (`q`, `category`, `limit`); jede Sitzung
+
+`GET /api/v1/guidelines/semantic-search`
+
+- Dasselbe nach Bedeutung, wenn `EMBEDDING_BASE_URL` gesetzt ist; sonst Textsuche (jede Sitzung)
 
 `GET /api/v1/guidelines`
 
-- Guidelines auflisten
+- Aktive Guidelines auflisten (jede Sitzung)
 
 `POST /api/v1/guidelines`
 
-- Guideline anlegen
+- Guideline anlegen (Admin)
 
 `PATCH /api/v1/guidelines/{guideline_id}`
 
-- Guideline aktualisieren
+- Guideline aktualisieren (Admin)
 
 `DELETE /api/v1/guidelines/{guideline_id}`
 
-- Guideline loeschen
+- Guideline loeschen (Admin)
 
 ## Annotationen
 
@@ -237,7 +298,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `GET /api/v1/annotations`
 
-- Annotationen auflisten (Filter je nach Query-Parametern)
+- Annotationen auflisten; Filter `study_id`, `series_id`, `category`, `verified_only`, dazu `limit` und `offset`
 
 `GET /api/v1/annotations/{annotation_id}`
 
@@ -259,29 +320,29 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `GET /api/v1/training/stats`
 
-- Export-Statistiken
+- Export-Statistiken (jede Sitzung)
 
 `POST /api/v1/training/export`
 
-- Datenexport
+- Datenexport als ZIP (Admin). Alle Bilder eines Patienten liegen auf einer Seite des Splits. Mit `anonymize` (Standard) werden IDs zu Pseudonymen und Notizen weggelassen, siehe [Datenschutz](../compliance/datenschutz.md#dicom-anonymisierung)
 
 `POST /api/v1/training/manifest`
 
-- Manifest erzeugen
+- Manifest erzeugen (Admin)
 
 `GET /api/v1/training/categories`
 
-- Kategorien fuer Training/Export
+- Annotationskategorien mit Anzahl (jede Sitzung)
 
 ## Monitoring
 
 `GET /api/v1/metrics`
 
-- Metriken (Prometheus-kompatibel je nach Implementierung)
+- Zaehler als JSON: Reports nach Status, QA-Status, KI-Jobs nach Status, Audit-Events, gescheiterte Jobs pro Queue. Kein Prometheus-Format
 
 `GET /api/v1/monitoring/drift`
 
-- Drift-Monitoring
+- Drift-Bericht (`window_days`, `baseline_days`); `persist=true` speichert ihn als Snapshot
 
 `GET /api/v1/monitoring/drift/snapshots`
 
@@ -298,6 +359,10 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 - Audit-Log lesen mit Filter und Pagination. `actor_name` ist der Benutzername zu `actor_id`
 - Radiologen sehen Events zu Berichten und Studien; den Rest, etwa Logins und Konten, sehen nur Admins
+
+`GET /api/v1/audit-log/verify`
+
+- Rechnet die Hash-Kette nach (Admin): `valid`, `brokenSeqs`, `eventsChecked`
 
 ## WebSocket
 

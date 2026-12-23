@@ -1,7 +1,8 @@
 # Security-Hardening
 
 Erforderliche Schritte zur Absicherung einer Radiolyze-Installation für den Produktionsbetrieb.
-Das Standard-Docker-Compose-Setup ist **nicht sicher** für klinische Umgebungen.
+`docker-compose.yml` allein ist ein Entwicklungs-Setup und **nicht sicher** für klinische
+Umgebungen; Ausgangspunkt ist [`prod.yml`](deployment.md#produktion).
 
 ---
 
@@ -9,8 +10,8 @@ Das Standard-Docker-Compose-Setup ist **nicht sicher** für klinische Umgebungen
 
 | Bedrohung | Auswirkung |
 |---|---|
-| Nicht authentifizierter UI-Zugriff | Beliebiger Benutzer kann Berichte lesen und freigeben |
-| Standard-Zugangsdaten in Verwendung | Triviale Übernahme von Orthanc, Datenbank |
+| Geteilte oder vergessene Konten | Berichte werden unter fremdem Namen gelesen oder freigegeben |
+| Werte aus `env.dev` in Verwendung | Triviale Übernahme von Orthanc, Datenbank und Konten |
 | Unverschlüsselter HTTP-Verkehr | Patientendaten und Zugangsdaten im Klartext übertragen |
 | PHI in Logs | Datenschutzverletzung, Compliance-Verstoß |
 | Uneingeschränkter Netzwerkzugriff | Laterale Bewegung im Krankenhausnetz |
@@ -32,11 +33,13 @@ Installation gelangen.)
 
 ```bash
 ORTHANC_USERNAME=radiologie_benutzer
-ORTHANC_PASSWORD=<generieren: openssl rand -base64 24>
+ORTHANC_PASSWORD=<generieren: openssl rand -hex 24>
 ORTHANC_CORS_ORIGIN=https://ihr-frontend-host
 ```
 
-`orthanc/orthanc.json` wird beim Container-Start aus `orthanc/orthanc.json.template`
+Nur Buchstaben und Ziffern verwenden, denn das Passwort steht auch in URLs.
+
+`/etc/orthanc/orthanc.json` wird beim Container-Start aus `orthanc/orthanc.json.template`
 generiert (siehe `orthanc/entrypoint.sh`) — diese drei Variablen genügen, `RegisteredUsers`
 und der CORS-Origin werden automatisch befüllt und bleiben mit `.env` synchron. Keine
 statische `orthanc.json` über den Container mounten; sie wird bei jedem Start neu erzeugt,
@@ -54,8 +57,11 @@ Starkes Datenbank-Passwort in `.env` setzen; `docker-compose.yml` baut daraus
 die `DATABASE_URL` für Backend, Worker und Migrationen:
 
 ```bash
-POSTGRES_PASSWORD=<generieren: openssl rand -base64 32>
+POSTGRES_PASSWORD=<generieren: openssl rand -hex 32>
 ```
+
+Es zählt nur beim Anlegen der Datenbank. Für eine bestehende siehe
+[Secret-Rotationsplan](#schritt-7-secret-rotationsplan).
 
 ### JWT-Signing-Secret
 
@@ -67,6 +73,15 @@ ENVIRONMENT=production
 Mit `ENVIRONMENT=production` weist das Backend ein zu kurzes oder das
 Default-`JWT_SECRET_KEY` beim Start zurück, statt nur zu warnen (siehe
 `backend/app/auth.py`).
+
+### Erster Admin
+
+```bash
+ADMIN_PASSWORD=<mindestens 12 Zeichen>
+```
+
+Damit entsteht das erste Konto. Danach jeder Person ein eigenes geben, siehe
+[Benutzerkonten verwalten](deployment.md#benutzerkonten-verwalten).
 
 ### Segmenter
 
@@ -82,19 +97,20 @@ SEGMENTER_API_KEY=<generieren: openssl rand -hex 32>
 ## Schritt 2: TLS aktivieren
 
 Alle Verbindungen zur Radiolyze-UI und -API müssen in Produktion verschlüsselt sein.
-Siehe [Deployment-Leitfaden — HTTPS hinzufügen](deployment.md#https-hinzufugen-nginx-reverse-proxy).
+Das erledigt `prod.yml`, sobald ein Zertifikat in `certs/` liegt, samt HSTS und Umleitung
+von HTTP. Siehe [Deployment-Leitfaden — Produktion](deployment.md#produktion).
 
 ---
 
 ## Schritt 3: Netzwerk-Isolierung
 
-Interne Dienste (PostgreSQL, Redis, Orthanc) dürfen nicht von außerhalb des Docker-Netzwerks erreichbar sein.
-
-In `docker-compose.yml` prüfen, dass diese Dienste **keine** `ports:`-Einträge haben, die nach außen exponieren.
+Interne Dienste (PostgreSQL, Redis, Orthanc) dürfen nicht von außerhalb des Servers erreichbar sein.
 
 Alle Ports in `docker-compose.yml` sind an `127.0.0.1` gebunden, solange sie nicht
 über `FRONTEND_BIND`, `ORTHANC_HTTP_BIND` oder `ORTHANC_DICOM_BIND` freigegeben
-werden. Besser die Adresse des passenden Netzes angeben als `0.0.0.0`.
+werden. Besser die Adresse des passenden Netzes angeben als `0.0.0.0`. Mit `prod.yml`
+haben Backend, Datenbank und Redis gar keinen Port auf dem Host. Was offen ist, zeigt
+`docker compose ps`.
 
 !!! warning "ufw filtert veröffentlichte Docker-Ports nicht"
     Dockers eigene iptables-Regeln greifen vor denen von ufw. Ein auf `0.0.0.0`
@@ -116,6 +132,12 @@ sudo ufw enable
 
 ## Schritt 4: PHI in Logs deaktivieren
 
+Namen und Berichtstexte gehören nicht in Logs, und nginx aus `prod.yml` lässt Query-Strings
+weg, in denen Patienten-IDs stehen. Ein eigener Proxy braucht dafür ebenfalls ein passendes
+Log-Format. Pfade werden protokolliert, und einer enthält die Patienten-ID
+(`/api/v1/reports/by-patient/…`); die Logs von `frontend` und `backend` sind daher
+vertraulich. Auf Weiteres prüfen:
+
 ```bash
 # Backend-Logs auf Patientendaten prüfen:
 docker compose logs backend | grep -i "patient\|name\|geburt" | head -20
@@ -125,29 +147,30 @@ docker compose logs backend | grep -i "patient\|name\|geburt" | head -20
 
 ## Schritt 5: Rate-Limiting
 
-```nginx
-http {
-    limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;
-    limit_req_zone $binary_remote_addr zone=api:10m rate=30r/s;
+Eingebaut, gezählt pro Benutzer oder ohne Anmeldung pro Adresse:
 
-    server {
-        location /api/v1/auth/ {
-            limit_req zone=login burst=3 nodelay;
-        }
-        location /api/ {
-            limit_req zone=api burst=50 nodelay;
-        }
-    }
-}
-```
+| Was | Pro Minute |
+|---|---|
+| Login-Versuche für ein Konto von einer Adresse | 5 |
+| Login-Versuche von einer Adresse | 30 |
+| KI-Jobs starten | 10 |
+| Segmentierungen starten | 5 |
+| Diktate | 20 |
+| Jeder andere Pfad | 100 (`RATE_LIMIT_DEFAULT`) |
+
+Ohne `prod.yml` sehen hinter einem Proxy alle Clients wie einer aus. Dann
+`RATE_LIMIT_TRUST_PROXY_HEADERS=true` setzen, aber nur, wenn dieser Proxy
+`X-Forwarded-For` überschreibt und niemand das Backend an ihm vorbei erreicht.
 
 ---
 
 ## Schritt 6: Upload-Größenlimits
 
-```nginx
-client_max_body_size 500M;   # An größte erwartete Studiengröße anpassen
-```
+Der Webserver nimmt Anfragen bis 30 MB an, genug für Diktate (25 MB, `ASR_MAX_FILE_SIZE`).
+DICOM-Uploads laufen nicht über ihn, sondern direkt an Orthanc. Das Archiv wächst, bis die
+Platte voll ist, also überwachen. `MaximumStorageSize` in einem eigenen Template setzt eine
+Grenze, aber Orthanc löscht dann die ältesten Patienten, um Platz zu schaffen, außer
+`MaximumStorageMode` ist `Reject`.
 
 ---
 
@@ -160,11 +183,22 @@ client_max_body_size 500M;   # An größte erwartete Studiengröße anpassen
 | PostgreSQL-Passwort | 180 Tage |
 | Backup-Verschlüsselungsschlüssel | 180 Tage |
 
+So geht es:
+
+- **JWT-Key, Orthanc, Segmenter:** `.env` ändern, dann `docker compose up -d`. Ein neuer JWT-Key beendet alle Sitzungen; alle müssen sich neu anmelden.
+- **PostgreSQL:** Ein neuer Wert in `.env` ändert das Passwort einer bestehenden Datenbank nicht. Beides ändern, dann neu starten:
+
+```bash
+docker compose exec db psql -U app app -c "ALTER USER app PASSWORD '<neu>'"
+# POSTGRES_PASSWORD=<neu> in .env setzen
+docker compose up -d
+```
+
 ---
 
 ## Schritt 8: Audit-Log-Zugriff beschränken
 
-Radiologen sehen Events zu Berichten und Studien; Logins, Konten und Exporte sehen nur Admins. Zusätzlich lässt sich das Lesen auf bestimmte IP-Adressen beschränken. Die Verlaufsseite bleibt dann überall sonst leer:
+Radiologen sehen Events zu Berichten und Studien; Logins, Konten und Exporte sehen nur Admins. Ein [eigener Proxy](deployment.md#hinter-einem-eigenen-proxy) kann das Lesen zusätzlich auf bestimmte IP-Adressen beschränken. Verlaufsseite und Benachrichtigungen bleiben dann überall sonst leer:
 
 ```nginx
 location /api/v1/audit-log {
@@ -173,7 +207,8 @@ location /api/v1/audit-log {
         allow <compliance_office_ip>;
         deny all;
     }
-    proxy_pass http://localhost:8000;
+    proxy_pass http://127.0.0.1:8080;
+    # dazu die proxy_set_header-Zeilen aus "location /"
 }
 ```
 
@@ -181,31 +216,34 @@ location /api/v1/audit-log {
 
 ## Schritt 9: Dependency- und Image-Scanning
 
+Die CI dieses Repositories prüft bei jeder Änderung die Python- und Node.js-Abhängigkeiten
+(`pip-audit`, `npm audit`), den Code (CodeQL) und die Images (Trivy). Die Images auf dem
+eigenen Server sind so alt wie der letzte Build, daher selbst scannen, zum Beispiel mit Trivy:
+
 ```bash
-docker scout cves radiolyze-backend
-docker scout cves radiolyze-frontend
+trivy image radiolyze-backend
+trivy image radiolyze-frontend
+trivy image radiolyze-segmenter
 
-pip install safety
-safety check -r backend/requirements.txt
-
+pip install pip-audit && pip-audit -r backend/requirements.txt
 npm audit
 ```
+
+`docker compose images` zeigt die Namen der Images.
 
 ---
 
 ## Produktions-Security-Checkliste
 
-- [ ] Alle Standard-Zugangsdaten geändert (Orthanc, PostgreSQL, JWT)
-- [ ] TLS mit gültigem Zertifikat aktiviert
-- [ ] HSTS-Header aktiv
-- [ ] HTTP → HTTPS-Redirect aktiv
-- [ ] Interne Dienste nicht auf Host-Ports exponiert
+- [ ] Überall eigene Secrets, nichts aus `env.dev`
+- [ ] Ein Konto pro Person, unbenutzte deaktiviert
+- [ ] `prod.yml` im Einsatz, HTTPS mit gültigem Zertifikat
+- [ ] Nur die nötigen Ports für andere Rechner offen
 - [ ] Firewall-Regeln angewendet und getestet
 - [ ] PHI erscheint nicht in Anwendungs-Logs
-- [ ] Rate-Limiting in NGINX konfiguriert
-- [ ] Upload-Größenlimits gesetzt
+- [ ] Speicherplatz des DICOM-Archivs überwacht
 - [ ] Secret-Rotationsplan dokumentiert
 - [ ] Audit-Log-Endpoint-Zugriff beschränkt
-- [ ] Dependency-Scan in CI integriert
+- [ ] Image- und Dependency-Scans eingeplant
 - [ ] Penetrationstest abgeschlossen (vor Go-Live)
 - [ ] Backup-Verschlüsselung aktiviert

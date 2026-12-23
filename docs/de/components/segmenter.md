@@ -37,8 +37,8 @@ FastAPI Orchestrator  ──RQ enqueue──▶  worker-segmentation
 
 Der MeshViewer ist ein eigener Viewer-Modus:
 
-- Umschaltung über den **Mesh**-Button (aktuell **nur CT**, typischerweise **≥30 Frames**).
-- Job-Start via Preset (`bone` / `total`) und **Generate**.
+- Umschaltung über den **3D Modell**-Button (**nur CT**, **≥30 Frames**).
+- Job-Start via Preset (`bone` / `total`) und **3D-Modell generieren**.
 - Labels werden **lazy** nachgeladen (Top-N zuerst, Rest beim Aktivieren).
 - Pro Label: Sichtbarkeit, Opacity, Farbe (mit Reset); Suche/Sortierung/Minimum-Volumen.
 - **Clip-Plane**: globales Clipping entlang X/Y/Z, Position in mm.
@@ -48,19 +48,19 @@ Der MeshViewer ist ein eigener Viewer-Modus:
 
 | Milestone | Status | Capability |
 |---|---|---|
-| **M1** | done | CT bone via HU thresholding (no ML, no GPU) |
-| **M2** | done | TotalSegmentator multi-organ (~104 classes) |
-| **M3** | done | Polish, lazy loading, ROCm overlay, audit detail |
-| **M4** | done | DICOM SEG export back into Orthanc |
+| **M1** | fertig | CT-Knochen über HU-Schwellwert (ohne ML, ohne GPU) |
+| **M2** | fertig | TotalSegmentator, viele Organe (~104 Klassen), immer mit dem schnellen 3-mm-Modell |
+| **M3** | fertig | Feinschliff, Lazy Loading, ROCm-Overlay, Audit-Details |
+| **M4** | fertig | DICOM-SEG-Export zurück nach Orthanc |
 
 ## Endpoints (Backend API)
 
 | Route | Methode | Zweck |
 |---|---|---|
-| `/api/v1/segmentation/jobs` | POST | Job starten (`preset = bone | total`) |
+| `/api/v1/segmentation/jobs` | POST | Job starten (`preset = bone \| total`) |
 | `/api/v1/segmentation/jobs/{id}` | GET | Status + Manifest (falls verfügbar) |
 | `/api/v1/segmentation/jobs/{id}/manifest` | GET | Nur Manifest |
-| `/api/v1/segmentation/jobs/{id}/mesh/{label_id}?format=glb|vtp` | GET | Mesh streamen (GLB/VTP) |
+| `/api/v1/segmentation/jobs/{id}/mesh/{label_id}?format=glb\|vtp` | GET | Mesh streamen (GLB/VTP) |
 | `/api/v1/segmentation/jobs/{id}/mask/{label_id}` | GET | NIfTI Maske streamen |
 | `/api/v1/segmentation/jobs/{id}/push-to-pacs` | POST | DICOM SEG in Orthanc hochladen (opt-in) |
 | `/api/v1/segmentation/jobs/{id}` | DELETE | Laufenden Job stoppen, Job-Row + Artefakte löschen |
@@ -71,7 +71,7 @@ Der MeshViewer ist ein eigener Viewer-Modus:
 - Der Segmenter führt jede in **einem eigenen Prozess** aus, eine nach der anderen. Statusabfragen beantwortet er währenddessen weiter, und ein Job, dem der Speicher ausgeht, reißt den Dienst nicht mit.
 - Der Zustand steht in `<job_id>/status.json`. Ein erneut gesendeter Job, etwa nach einem Verbindungsabbruch, übernimmt die laufende Berechnung.
 - **Wiederholungen:** Waren PACS oder Segmenter nicht erreichbar, läuft der Job nach 10, 30 und 60 Sekunden erneut. Eine ungeeignete Serie, zu wenig Speicher und ein Timeout schlagen sofort fehl, weil ein weiterer Versuch genauso enden würde.
-- Nach `SEGMENTATION_JOB_TIMEOUT` wird die Berechnung abgebrochen. Auf einer CPU kann das volle `total`-Modell länger brauchen als die voreingestellten 30 Minuten.
+- Nach `SEGMENTATION_JOB_TIMEOUT` (30 Minuten) wird die Berechnung abgebrochen. Ohne GPU dauert `total` sehr viel länger als `bone`.
 - Stirbt der Worker, gibt die Queue den Job innerhalb von etwa zehn Minuten erneut an einen Worker. Nach 20 Minuten ohne Lebenszeichen gilt er als fehlgeschlagen.
 
 ## Welche Serien segmentiert werden können
@@ -91,7 +91,7 @@ Die 2D-Schichten für MedGemma brauchen das Gitter nicht und funktionieren weite
 
 ## Manifest (Artefakt-Index)
 
-Der Worker schreibt `manifest.json` pro Job. Beispiel:
+Der Segmenter schreibt `manifest.json` pro Job. Beispiel:
 
 ```json
 {
@@ -142,6 +142,7 @@ Segmentierungsjobs emittieren Audit-Events über den bestehenden `add_audit_even
 |---|---|---|
 | `segmentation_queued` | api | `POST /jobs` |
 | `segmentation_started` | worker | RQ task started |
+| `segmentation_retry_scheduled` | worker | fehlgeschlagen, wird erneut versucht |
 | `segmentation_completed` | worker | manifest written |
 | `segmentation_failed` | worker | timeout / error |
 | `segmentation_mesh_accessed` (optional) | api | mesh/mask GET (wenn aktiviert) |
@@ -153,7 +154,8 @@ Segmentierungsjobs emittieren Audit-Events über den bestehenden `add_audit_even
 ## Performance-Budget (Meshes)
 
 Standard-Parameter reduzieren die Mesh-Größe für den Browser. Das Ziel ist ein schnelles initiales
-Laden plus Lazy Loading beim Umschalten von Labels.
+Laden plus Lazy Loading beim Umschalten von Labels: Der Browser lädt zuerst die VTP-Dateien der
+zehn größten Labels, die übrigen beim Einschalten.
 
 Tuning über `MESH_MAX_FACES` (Default `20000`) möglich.
 
@@ -179,7 +181,7 @@ Um die SEG-Erzeugung komplett zu deaktivieren (z.B. in reinen Research-Setups oh
 | Variable | Default | Zweck |
 |---|---|---|
 | `SEGMENTER_URL` | `http://segmenter:8200` | Orchestrator → Segmenter Base URL |
-| `SEGMENTER_API_KEY` | *(nicht gesetzt)* | Shared Secret, erforderlich auf jeder Segmenter-Route außer `/health`; denselben Wert bei Backend/Worker und Segmenter setzen |
+| `SEGMENTER_API_KEY` | *(nicht gesetzt)* | Shared Secret, erforderlich auf jeder Segmenter-Route außer `/health`. `docker-compose.yml` verlangt es und reicht es an alle drei Dienste weiter |
 | `SEGMENTATION_DATA_DIR` | `/data/segmentations` | Shared Volume Mount |
 | `SEGMENTATION_JOB_TIMEOUT` | `1800` | Wie lange eine Segmentierung dauern darf (s); für `backend` und `worker-segmentation` setzen |
 | `SEGMENTATION_QUEUE_NAME` | `segmentation` | Queue; der Worker muss mit demselben Namen gestartet werden |
@@ -190,6 +192,10 @@ Um die SEG-Erzeugung komplett zu deaktivieren (z.B. in reinen Research-Setups oh
 | `MESH_MAX_FACES` | `20000` | Decimation Ceiling pro Label |
 | `SEGMENTATION_AUDIT_MESH_DOWNLOADS` | `false` | Audit jede Mesh/Mask GET |
 | `SEGMENTATION_GENERATE_DICOM_SEG` | `true` | `segmentation.dcm` schreiben |
+| `MEDGEMMA_VOLUME_MAX_SLICES` | `64` | Schichten pro Volumen für die KI (höchstens 85) |
+| `MEDGEMMA_VOLUME_WINDOW_PRESET` | `auto` | Fensterung dieser Schichten |
+| `MEDGEMMA_VOLUME_STRATEGY` | `uniform` | Auswahl der Schichten: `uniform` oder `central` |
+| `MEDGEMMA_VOLUME_RESIZE` | `896` | Seitenlänge der Bilder in Pixeln |
 
 ## Lokale Validierung (Entwicklung)
 

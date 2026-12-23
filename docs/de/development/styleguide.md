@@ -14,5 +14,5 @@
 
 ## Sprache
 
-- UI-Texte auf Deutsch
+- UI-Texte kommen aus den Uebersetzungsdateien, auf Deutsch und Englisch, siehe [i18n](i18n.md)
 - Technische Begriffe in Englisch wenn Standard

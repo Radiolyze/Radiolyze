@@ -4,9 +4,10 @@
 
 Der WebSocket liefert Live-Events fuer:
 
-- ASR Status (idle/listening/processing)
-- Inference Status (queued/processing/error)
-- QA Status (pending/checking/pass/warn/fail)
+- ASR Status (idle/processing)
+- Inference Status (queued/processing/idle/error)
+- QA Status (pending/pass/warn/fail)
+- Status des Reports, kritische Befunde und Peer Reviews
 
 ## Endpoint
 
@@ -20,7 +21,9 @@ protokolliert; ein Deployment, dessen Clients migriert sind, kann ihn mit
 `WS_ALLOW_QUERY_TOKEN=false` ganz ablehnen.
 
 Abgesehen vom unten beschriebenen Heartbeat ignoriert der Server eingehende
-Nachrichten.
+Nachrichten. Jeder verbundene Benutzer bekommt die Events aller Reports; sie
+enthalten Ids und Status, bei kritischen Befunden die gefundenen Wörter, sonst
+aber keinen Berichtstext.
 
 ## Heartbeat
 
@@ -64,24 +67,27 @@ Status-Update für einen einzelnen Report:
   "type": "report_status",
   "reportId": "r-123",
   "payload": {
-    "asrStatus": "processing",
+    "asrStatus": "idle",
     "aiStatus": "processing",
-    "qaStatus": "checking",
+    "qaStatus": "pending",
     "status": "draft"
   },
-  "timestamp": "2026-01-20T10:40:12Z"
+  "timestamp": "2026-01-20T10:40:12+00:00"
 }
 ```
 
-Alle Felder sind optional; ein Payload trägt nur, was sich geändert hat.
+Alle Felder sind optional. Außer den gezeigten gibt es `asrConfidence`,
+`criticalAlerts` (neue kritische Befunde), `peerReviewStatus` und
+`peerReviewDecision`.
 
 `status` ist der Lebenszyklus-Status des Reports selbst (`pending`,
 `in_progress`, `draft`, `finalized`) — im Unterschied zum Status einer einzelnen
-Teilaufgabe. Gesendet wird er von `POST /api/v1/reports/{id}/finalize` und von
-`PATCH /api/v1/reports/{id}`. Ein KI-Ergebnis ändert ihn nicht: Es ist ein
-Vorschlag, bis jemand es speichert. Clients, die einen Report-Status darstellen — Queue-Badge,
-Freigabe-Button —, brauchen ihn, um einer Änderung aus einer anderen Sitzung zu
-folgen; ohne ihn zeigen sie weiter den Stand ihres letzten Fetches.
+Teilaufgabe. Gesendet wird er von `POST /api/v1/reports/{id}/finalize`, von
+`PATCH /api/v1/reports/{id}` und unverändert am Ende eines KI-Jobs: Ein
+KI-Ergebnis ist ein Vorschlag, bis jemand es speichert. Clients, die einen
+Report-Status darstellen — Queue-Badge, Freigabe-Button —, brauchen ihn, um
+einer Änderung aus einer anderen Sitzung zu folgen; ohne ihn zeigen sie weiter
+den Stand ihres letzten Fetches.
 
 ## Client-Integration
 
@@ -96,7 +102,7 @@ const { isConnected, lastEvent } = useWebSocket({
 ```
 
 Features:
-- Automatische Reconnects (Fixed Interval)
+- Automatische Reconnects mit wachsendem Abstand
 - Connection-Status fuer UI-Feedback
 - Typisierte Event-Handler
 
@@ -121,5 +127,5 @@ Features:
 Der Client implementiert automatische Reconnects:
 
 1. Initial: Sofortige Verbindung
-2. Bei Disconnect: 1s, 2s, 4s, 8s, 16s, 32s (max)
-3. Bei Fokus: Sofortige Reconnect-Prüfung
+2. Bei Disconnect: nach 1s, 2s, 4s, 8s, 16s, dann alle 30s; jeder Abstand wird zufällig um bis zur Hälfte verkürzt
+3. Bei Code 1008 oder 4401 (Sitzung abgelehnt): kein Reconnect, die App geht zur Login-Seite

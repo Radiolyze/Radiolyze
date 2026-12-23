@@ -1,8 +1,8 @@
 # Erste Schritte mit Radiolyze
 
 !!! tip "Ihre ersten 5 Minuten"
-    Docker installieren, `docker compose up --build` ausführen und `http://localhost:5173` öffnen.
-    Keine GPU oder Konfiguration nötig — Demo-Daten sind automatisch enthalten.
+    Docker installieren, `cp env.dev .env` und `docker compose up --build` ausführen und `http://localhost:5173` öffnen.
+    Keine GPU nötig — Demo-Daten werden automatisch geladen.
     Vollständige Anleitung: [Schnellstart-Leitfaden](quickstart.md)
 
 ## Was ist Radiolyze?
@@ -13,7 +13,7 @@ Radiolyze ist ein Open-Source-Radiologie-Workflow-System, das Folgendes kombinie
 - **KI-gestützte Befundung** (MedGemma), die aus Bildern Findings und Impressions entwirft
 - **Sprachdiktat** (MedASR oder Whisper), damit Radiologen Findings freihändig diktieren können
 - **strukturierte Qualitätsprüfungen**, die unvollständige oder inkonsistente Berichte markieren
-- **Audit-Logging**, das jede KI-Interaktion für die EU-AI-Act-Konformität protokolliert
+- **Audit-Logging**, das jede KI-Interaktion protokolliert, wie es der EU AI Act verlangt
 
 Das System läuft vollständig On-Premises — Patientendaten verlassen Ihre Infrastruktur nicht.
 
@@ -40,6 +40,7 @@ Das System läuft vollständig On-Premises — Patientendaten verlassen Ihre Inf
 - **Kein Ersatz für die ärztliche Beurteilung.** KI-Outputs sind Entwürfe, die von einem qualifizierten Arzt geprüft und freigegeben werden müssen.
 
 Siehe: [Disclaimer](../legal/disclaimer.md)
+
 ---
 
 ## Ihre ersten 10 Minuten (ohne KI)
@@ -47,9 +48,9 @@ Siehe: [Disclaimer](../legal/disclaimer.md)
 Wenn Sie den Workflow schnell verstehen möchten, machen Sie zuerst Folgendes:
 
 1. Stack mit Demo-Daten starten: dem [Schnellstart-Leitfaden](quickstart.md) folgen.
-2. UI unter `http://localhost:5173` öffnen und eine Studie aus der Arbeitsliste auswählen.
+2. UI unter `http://localhost:5173` öffnen, als `admin` / `admin` anmelden und eine Studie aus der Arbeitsliste auswählen.
 3. Durch Frames scrollen, ein Fensterungs-Preset testen und rechts ein kurzes Finding eingeben.
-4. Bericht freigeben (Radiolyze ist auch ohne GPU/KI-Inferenz vollständig nutzbar).
+4. Eine Beurteilung schreiben, speichern und den Bericht freigeben. Nur die KI braucht eine GPU.
 
 Wenn das sitzt, können Sie GPU-Inferenz und/oder Sprachdiktat-Overlays nach Bedarf aktivieren.
 

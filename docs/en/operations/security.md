@@ -8,26 +8,25 @@
 
 ## Transport
 
-- TLS for all endpoints (termination via reverse proxy, e.g. NGINX/Ingress)
-- Enable HSTS for UI domains (prod)
-- Optional mTLS within the internal network (API <-> Worker)
+- HTTPS with HSTS from `docker/compose/prod.yml`, see the [Deployment Guide](../admin/deployment.md#production)
+- Between the containers traffic is not encrypted; it stays in the Docker network of one host
 - Do not expose internal traffic (DB/Redis/Orthanc) publicly
 
 ## AuthN/AuthZ
 
-- JWT for UI <-> API (OIDC/OAuth2 recommended)
-- RBAC for roles (Radiologist, QA, Admin)
-- Service-to-service access: internal tokens or mTLS
-- Orthanc DICOMweb uses Basic Auth (local: `orthanc/orthanc`)
-- Rotate credentials for production without exception
+- Login with name and password. The session token (JWT, 8 hours, `JWT_EXPIRE_MINUTES`) is an HttpOnly cookie with `SameSite=Strict`. There is no connection to a directory (OIDC, LDAP) and no second factor
+- Changing a password or disabling an account ends the open sessions
+- Backend and workers talk to the segmenter with `SEGMENTER_API_KEY`; Redis and vLLM have no login of their own and are only protected by the network
+- Orthanc uses Basic Auth. Browsers never see it: the `/dicom-web` proxy adds it for logged-in users and only forwards reads
 
-### RBAC Baseline (Proposal)
+### Roles
 
-| Role | Read | Edit | Approve | Admin/Config |
-| --- | --- | --- | --- | --- |
-| Radiologist | Yes | Yes | Yes | No |
-| QA | Yes | No | No | No |
-| Admin | Yes | Yes | Yes | Yes |
+| Role | Studies, reports, sign-off | Accounts, QA rules, prompts, guidelines, training export, whole audit log |
+| --- | --- | --- |
+| `radiologist` | Yes | No |
+| `admin` | Yes | Yes |
+
+There is no restriction to certain patients or studies, and no read-only role.
 
 ## Secrets & Keys
 
@@ -39,14 +38,13 @@
 
 - No PHI in client-side logs
 - Anonymize DICOM where possible
-- Keep audit logs minimal (hashes instead of raw data)
-- Restrict access to audit logs to Admin/Compliance roles only
+- The audit log contains hashes of the input, but also the beginning of AI texts (240 characters) and the comment of a peer review. Treat it as patient data
+- Radiologists read the audit events of reports and studies, admins everything
 
 ## Rate Limiting
 
-- API rate limits for uploads
-- DoS protection via NGINX/Ingress
-- Configure Slowloris/body size limits for uploads
+- Built in, per user, or per address without a login; see [Security Hardening](../admin/security-hardening.md#step-5-rate-limiting)
+- The web server accepts requests of up to 30 MB
 
 ## Network & Isolation
 
@@ -61,7 +59,7 @@
 
 ## Security Testing
 
-- Regular SAST/dependency scans
+- Dependency, code and image scans run in the CI of this repository
 - Pen test/threat model before production rollout
 
 ## Internet Usage

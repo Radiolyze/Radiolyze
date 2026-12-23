@@ -27,6 +27,13 @@ for the full history.
   passwords need at least 12 characters.
 - `image_paths` is limited to the allowed directories. A neighbour such as
   `/data/images-secret` passed the check, and "generate impression" had none (#332).
+- **Changed:** pseudonyms in training exports are keyed. The formula was public, so
+  anybody who knew an id could find that patient in a dataset. By default each
+  export has a random key and stands alone; set `PSEUDONYM_KEY` if exports must
+  match each other. Notes, in which a name may stand, are left out. Treat datasets
+  exported before as identifiable.
+- No open high or critical advisories in the npm packages, and CI now fails on new
+  ones. `zod` and `@hookform/resolvers`, which nothing used, are gone.
 - `python-jose` replaced by `PyJWT`; OpenTelemetry updated past its advisory.
 
 ### Clinical safety
@@ -133,6 +140,10 @@ for the full history.
 - The batch list shows "—" for a study that the PACS does not have, not an
   invented record number, modality and date. It says when older reports are
   missing.
+- **Changed:** the training export puts all images of a patient on one side. Images
+  of the same study were in both the training and the validation data, which made
+  a model look better than it is. Datasets exported before should not be used to
+  judge a model.
 
 ### Audit and operations
 
@@ -176,6 +187,11 @@ for the full history.
   and address. Behind a proxy all users shared five login attempts a minute.
 - Settings from `env.example` reach the containers. About 25 of them had no effect
   in Docker, among them `JWT_EXPIRE_MINUTES` and `RATE_LIMIT_DEFAULT`.
+- With the GPU overlay, MedASR is asked for under the name it is served as.
+- The GPU images of the segmenter can be built again, and the ROCm overlay no longer
+  asks for the NVIDIA driver.
+- `scripts/smoke-backend.sh` logs in. It had failed since the API needs a session.
+- CI runs the backend tests on Postgres instead of SQLite.
 - `.env` and `certs/` are kept out of the images, and `certs/` out of git.
 
 ### Added

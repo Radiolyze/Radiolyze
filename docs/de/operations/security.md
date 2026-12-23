@@ -8,26 +8,25 @@
 
 ## Transport
 
-- TLS fuer alle Endpunkte (Terminierung via Reverse Proxy, z.B. NGINX/Ingress)
-- HSTS fuer UI Domains aktivieren (Prod)
-- Optional mTLS im internen Netzwerk (API <-> Worker)
+- HTTPS mit HSTS ueber `docker/compose/prod.yml`, siehe [Deployment-Leitfaden](../admin/deployment.md#produktion)
+- Zwischen den Containern ist der Verkehr nicht verschluesselt; er bleibt im Docker-Netzwerk eines Hosts
 - Interner Traffic (DB/Redis/Orthanc) nicht oeffentlich exponieren
 
 ## AuthN/AuthZ
 
-- JWT fuer UI <-> API (OIDC/OAuth2 empfohlen)
-- RBAC fuer Rollen (Radiologe, QA, Admin)
-- Service-to-Service Access: interne Tokens oder mTLS
-- Orthanc DICOMweb nutzt Basic Auth (lokal: `orthanc/orthanc`)
-- Zugangsdaten fuer Prod unbedingt rotieren
+- Anmeldung mit Name und Passwort. Das Session-Token (JWT, 8 Stunden, `JWT_EXPIRE_MINUTES`) ist ein HttpOnly-Cookie mit `SameSite=Strict`. Es gibt keine Anbindung an ein Verzeichnis (OIDC, LDAP) und keinen zweiten Faktor
+- Ein Passwortwechsel oder das Deaktivieren eines Kontos beendet die offenen Sitzungen
+- Backend und Worker sprechen mit dem Segmenter ueber `SEGMENTER_API_KEY`; Redis und vLLM haben keinen eigenen Login und sind nur durch das Netzwerk geschuetzt
+- Orthanc nutzt Basic Auth. Browser sehen sie nie: Der `/dicom-web`-Proxy ergaenzt sie fuer angemeldete Benutzer und leitet nur Lesezugriffe weiter
 
-### RBAC Baseline (Vorschlag)
+### Rollen
 
-| Rolle | Lesen | Editieren | Freigeben | Admin/Config |
-| --- | --- | --- | --- | --- |
-| Radiologe | Ja | Ja | Ja | Nein |
-| QA | Ja | Nein | Nein | Nein |
-| Admin | Ja | Ja | Ja | Ja |
+| Rolle | Studien, Berichte, Freigabe | Konten, QA-Regeln, Prompts, Leitlinien, Trainings-Export, ganzes Audit-Log |
+| --- | --- | --- |
+| `radiologist` | Ja | Nein |
+| `admin` | Ja | Ja |
+
+Eine Beschraenkung auf bestimmte Patienten oder Studien gibt es nicht, ebenso keine Rolle nur zum Lesen.
 
 ## Secrets & Keys
 
@@ -39,14 +38,13 @@
 
 - Keine PHI in Client-Logs
 - Anonymisierung von DICOM, wenn moeglich
-- Audit Logs minimal halten (Hashes statt Rohdaten)
-- Zugriff auf Audit Logs nur fuer Admin/Compliance Rollen
+- Das Audit-Log enthaelt Hashes der Eingaben, aber auch den Anfang von KI-Texten (240 Zeichen) und den Kommentar eines Peer Reviews. Wie Patientendaten behandeln
+- Radiologen lesen die Audit-Events zu Berichten und Studien, Admins alles
 
 ## Rate Limiting
 
-- API Rate Limits fuer Uploads
-- DoS Schutz via NGINX/Ingress
-- Slowloris/Body Size Limits fuer Uploads konfigurieren
+- Eingebaut, pro Benutzer oder ohne Anmeldung pro Adresse; siehe [Security-Hardening](../admin/security-hardening.md#schritt-5-rate-limiting)
+- Der Webserver nimmt Anfragen bis 30 MB an
 
 ## Netzwerk & Isolation
 
@@ -61,7 +59,7 @@
 
 ## Security Testing
 
-- SAST/Dependency Scans regelmaessig
+- Dependency-, Code- und Image-Scans laufen in der CI dieses Repositories
 - Pen-Test/Threat Model vor Prod Rollout
 
 ## Internetnutzung
