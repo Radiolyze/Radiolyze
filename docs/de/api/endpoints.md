@@ -86,7 +86,8 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `GET /api/v1/reports/{report_id}/export-sr?format=json|dicom`
 
-- DICOM SR Export (JSON oder binaerer Entwurf); Audit `report_exported`
+- DICOM SR Export (JSON oder Basic Text SR); Audit `report_exported`
+- `dicom` legt einen freigegebenen Report auch im PACS ab. Der Header `X-Archived` sagt, ob er dort ist (`true`/`false`); Entwuerfe sind es nie. Derselbe Text wird kein zweites Mal abgelegt; ein Nachtrag ergibt ein neues Objekt in derselben Serie
 
 `POST /api/v1/reports/asr-transcript`
 
@@ -94,7 +95,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/generate-impression`
 
-- KI-Impression; vLLM wenn aktiviert, sonst Mock
+- KI-Impression; vLLM wenn aktiviert, sonst Mock. `400` bei einem Eintrag in `image_paths` ausserhalb von `IMAGE_STORAGE_DIR` und `/tmp/dicom`
 
 `POST /api/v1/reports/stream-impression`
 
@@ -102,7 +103,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/reports/qa-check`
 
-- QA-Pruefungen; Update von `qa_status` / `qa_warnings` bei gesetztem `report_id`, sofern der Report nicht freigegeben ist
+- QA-Pruefungen. Aktualisiert `qa_status` / `qa_warnings`, wenn `report_id` gesetzt, der Report nicht freigegeben und der Text der gespeicherte ist
 
 `GET /api/v1/reports/{report_id}/revisions`
 
@@ -178,7 +179,7 @@ Jede Route ausser Health-Check, Login und Logout braucht eine Sitzung. Auth-Verh
 
 `POST /api/v1/qa-rules`
 
-- Regel anlegen
+- Regel anlegen. Regeln werden zusaetzlich zu den eingebauten geprueft
 
 `PATCH /api/v1/qa-rules/{rule_id}`
 

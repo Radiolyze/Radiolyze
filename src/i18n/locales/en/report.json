@@ -76,7 +76,10 @@
     "json": "JSON",
     "pdf": "PDF",
     "success": "Export successful",
-    "error": "Export failed"
+    "error": "Export failed",
+    "archived": "Report exported and stored in the PACS",
+    "notArchived": "Report exported but not stored in the PACS. Please export it again later.",
+    "draft": "Draft exported. Only signed reports are stored in the PACS."
   },
   "status": {
     "pending": "Pending",

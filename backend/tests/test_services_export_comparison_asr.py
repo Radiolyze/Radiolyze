@@ -12,11 +12,15 @@ async test plugin, which the backend does not use.
 from __future__ import annotations
 
 import asyncio
+import io
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pydicom
 import pytest
 
-from app.models import AuditEvent, Report, ReportComparison
+from app.models import AuditEvent, Report, ReportAddendum, ReportComparison
 from app.schemas import ReportComparisonCreateRequest
 from app.services import ASRService, ComparisonService, ExportService
 from app.services.exceptions import (
@@ -135,39 +139,121 @@ def test_export_sr_on_a_missing_report_is_not_found(db):
         )
 
 
-def test_dicom_export_records_the_orthanc_url_it_archived_to(db, sample_report):
-    with patch("app.services.export_service.store_sr", return_value="http://orthanc/sr/1"):
-        ExportService(db).export_structured_report(
-            sample_report["id"],
-            export_format="dicom",
-            current_user_id="user-7",
-            actor_id=None,
-        )
+STUDY = {
+    "00080005": {"vr": "CS", "Value": ["ISO_IR 192"]},
+    "00080020": {"vr": "DA", "Value": ["20260301"]},
+    "00080080": {"vr": "LO", "Value": ["Klinik Süd"]},
+    "00100010": {"vr": "PN", "Value": [{"Alphabetic": "Müller^Anna"}]},
+    "00100020": {"vr": "LO", "Value": ["PACS-ID"]},
+    "0020000D": {"vr": "UI", "Value": ["1.2.3"]},
+}
 
+
+@pytest.fixture
+def pacs():
+    with (
+        patch("app.services.export_service.find_study", return_value=STUDY) as find,
+        patch("app.services.export_service.store_sr", return_value="http://orthanc/sr/1") as store,
+    ):
+        yield SimpleNamespace(find=find, store=store)
+
+
+@pytest.fixture
+def signed_report(db, sample_report) -> Report:
+    report = db.get(Report, sample_report["id"])
+    report.study_id = "1.2.3"
+    report.status = "finalized"
+    report.approved_by = "alice"
+    report.approved_at = datetime(2026, 3, 2, 9, 30, tzinfo=UTC)
+    report.findings_text = "Größe <5 mm"
+    report.impression_text = "Unauffällig"
+    db.commit()
+    return report
+
+
+def _export_dicom(db, report_id: str):
+    result = ExportService(db).export_structured_report(
+        report_id, export_format="dicom", current_user_id="user-7", actor_id=None
+    )
+    return result, pydicom.dcmread(io.BytesIO(result.content))
+
+
+def test_a_signed_report_is_archived(db, signed_report, pacs):
+    result, _ = _export_dicom(db, signed_report.id)
+
+    assert result.archived
+    pacs.store.assert_called_once_with("1.2.3", result.content)
     assert _export_events(db)[0].metadata_json["orthanc_url"] == "http://orthanc/sr/1"
-    assert db.get(Report, sample_report["id"]).dicom_sr_orthanc_url == "http://orthanc/sr/1"
+    assert db.get(Report, signed_report.id).dicom_sr_orthanc_url == "http://orthanc/sr/1"
 
 
-def test_a_failed_archival_still_returns_the_export(db, sample_report):
+def test_the_sr_belongs_to_the_study_and_has_its_text_at_the_root(db, signed_report, pacs):
+    _, sr = _export_dicom(db, signed_report.id)
+
+    assert (sr.StudyDate, sr.PatientID, str(sr.PatientName)) == (
+        "20260301",
+        "PACS-ID",
+        "Müller^Anna",
+    )
+    assert (sr.ContentDate, sr.ContentTime) == ("20260302", "093000")
+    assert (sr.CompletionFlag, sr.VerificationFlag) == ("COMPLETE", "VERIFIED")
+    verifier = sr.VerifyingObserverSequence[0]
+    assert str(verifier.VerifyingObserverName) == "alice"
+    assert verifier.VerifyingOrganization == "Klinik Süd"
+
+    assert sr.ValueType == "CONTAINER"
+    assert [
+        (item.ValueType, item.ConceptNameCodeSequence[0].CodeMeaning, item.TextValue)
+        for item in sr.ContentSequence
+    ] == [("TEXT", "Finding", "Größe <5 mm"), ("TEXT", "Impression", "Unauffällig")]
+
+
+def test_a_repeated_export_is_the_same_object_until_an_addendum(db, signed_report, pacs):
+    first, first_sr = _export_dicom(db, signed_report.id)
+    again, _ = _export_dicom(db, signed_report.id)
+    assert again.content == first.content
+
+    db.add(
+        ReportAddendum(
+            report_id=signed_report.id,
+            text="Seite korrigiert",
+            author_name="bob",
+            created_at=datetime(2026, 3, 3, tzinfo=UTC),
+        )
+    )
+    db.commit()
+    _, supplemented = _export_dicom(db, signed_report.id)
+    assert supplemented.SOPInstanceUID != first_sr.SOPInstanceUID
+    assert supplemented.SeriesInstanceUID == first_sr.SeriesInstanceUID
+    assert (supplemented.InstanceNumber, supplemented.ContentDate) == (2, "20260303")
+
+
+def test_a_draft_is_exported_but_not_archived(db, sample_report, pacs):
+    result, sr = _export_dicom(db, sample_report["id"])
+
+    assert not result.archived
+    pacs.store.assert_not_called()
+    assert (sr.CompletionFlag, sr.VerificationFlag) == ("PARTIAL", "UNVERIFIED")
+    assert _export_events(db)[0].metadata_json["orthanc_url"] is None
+
+
+@pytest.mark.parametrize("failing", ["find", "store", "unknown study"])
+def test_a_failed_archival_still_returns_the_export(db, signed_report, pacs, failing):
     # The radiologist asked for a file. An unreachable PACS is no reason to
     # withhold one that was built successfully — the export succeeds and the
     # null orthanc_url is what marks it as unarchived after the fact.
-    with patch(
-        "app.services.export_service.store_sr",
-        side_effect=RuntimeError("orthanc unreachable"),
-    ):
-        result = ExportService(db).export_structured_report(
-            sample_report["id"],
-            export_format="dicom",
-            current_user_id="user-7",
-            actor_id=None,
-        )
+    if failing == "unknown study":
+        pacs.find.return_value = None
+    else:
+        getattr(pacs, failing).side_effect = RuntimeError("orthanc unreachable")
 
-    assert result.content
+    result, _ = _export_dicom(db, signed_report.id)
+
+    assert not result.archived
     events = _export_events(db)
     assert len(events) == 1
     assert events[0].metadata_json["orthanc_url"] is None
-    assert db.get(Report, sample_report["id"]).dicom_sr_orthanc_url is None
+    assert db.get(Report, signed_report.id).dicom_sr_orthanc_url is None
 
 
 # ---------------------------------------------------------------------------

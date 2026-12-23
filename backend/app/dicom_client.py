@@ -73,6 +73,35 @@ def store_dicom_object(study_instance_uid: str, dicom_bytes: bytes) -> str:
     return instance_url
 
 
+def find_study(study_instance_uid: str) -> dict | None:
+    """The patient and study attributes the PACS has, as DICOM JSON.
+
+    Raises ``RuntimeError`` if the PACS does not answer.
+    """
+    try:
+        with httpx.Client(timeout=_request_timeout()) as client:
+            response = client.get(
+                f"{_dicom_web_base_url()}/studies",
+                params={
+                    "StudyInstanceUID": study_instance_uid,
+                    # Orthanc leaves these two out even with "all".
+                    "includefield": "00081030,00080080",
+                },
+                headers={"Accept": "application/dicom+json"},
+                auth=_orthanc_auth(),
+            )
+            response.raise_for_status()
+            studies = response.json() if response.content else []
+    except (httpx.HTTPError, ValueError) as exc:
+        raise RuntimeError(f"QIDO-RS study lookup failed: {exc}") from exc
+
+    for study in studies:
+        # The UID may contain a wildcard, or the server may ignore the filter.
+        if study.get("0020000D", {}).get("Value") == [study_instance_uid]:
+            return study
+    return None
+
+
 def store_sr(study_instance_uid: str, sr_bytes: bytes) -> str:
     """Backwards-compatible alias. Prefer :func:`store_dicom_object`."""
     return store_dicom_object(study_instance_uid, sr_bytes)

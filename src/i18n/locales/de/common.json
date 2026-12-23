@@ -112,7 +112,10 @@
   "queue": {
     "title": "Warteschlange",
     "pending": "Ausstehend",
-    "empty": "Keine Einträge in der Warteschlange"
+    "empty": "Keine Einträge in der Warteschlange",
+    "shown": "{{shown}} von {{total}} Studien",
+    "loadMore": "Ältere laden",
+    "loadingMore": "Lädt …"
   },
   "priorStudies": {
     "title": "Voruntersuchungen",

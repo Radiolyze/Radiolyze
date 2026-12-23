@@ -43,7 +43,8 @@
     "errorHint": "Please try again or contact support.",
     "noResultsFiltered": "Adjust the filters to see more results.",
     "noReportsYet": "There are no reports yet.",
-    "accession": "Accession"
+    "accession": "Accession",
+    "truncated": "Only the newest {{count}} reports are listed. Older ones are missing from the list and the figures above."
   },
   "actions": {
     "open": "Open",
@@ -69,7 +70,9 @@
     "completed": "{{count}} reports processed successfully",
     "failed": "{{count}} reports failed",
     "refused_one": "{{count}} report was not signed. Open it: a check failed or a critical finding is not acknowledged.",
-    "refused_other": "{{count}} reports were not signed. Open them: a check failed or a critical finding is not acknowledged."
+    "refused_other": "{{count}} reports were not signed. Open them: a check failed or a critical finding is not acknowledged.",
+    "exported_one": "{{count}} report exported, {{archived}} stored in the PACS",
+    "exported_other": "{{count}} reports exported, {{archived}} stored in the PACS"
   },
   "empty": {
     "title": "No Reports",

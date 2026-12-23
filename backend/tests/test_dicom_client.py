@@ -108,3 +108,19 @@ def test_frame_index_is_the_dicomweb_frame_number(mock_retrieve):
 
     _, _, _, frame_arg = mock_retrieve.call_args[0]
     assert frame_arg == 3
+
+
+@patch("app.dicom_client.httpx.Client")
+def test_find_study_only_returns_the_study_asked_for(mock_client_cls):
+    from app.dicom_client import find_study
+
+    get = mock_client_cls.return_value.__enter__.return_value.get
+    study = {"0020000D": {"vr": "UI", "Value": ["1.2.3"]}}
+    get.return_value.json.return_value = [{"0020000D": {"vr": "UI", "Value": ["1.2.4"]}}, study]
+
+    assert find_study("1.2.3") == study
+    assert find_study("1.2.*") is None
+
+    get.side_effect = httpx.ConnectError("down")
+    with pytest.raises(RuntimeError):
+        find_study("1.2.3")

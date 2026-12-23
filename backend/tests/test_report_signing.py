@@ -351,6 +351,6 @@ def test_exports_carry_the_addendum(client, signed, alice):
     assert sections[-1]["text"].startswith("Seite korrigiert: links.\n\nalice, ")
 
     binary = client.get(f"{url}/export-sr?format=dicom").content
-    items = pydicom.dcmread(io.BytesIO(binary)).ContentSequence[0].ContentSequence
-    assert items[-1].ConceptNameCodeSequence[0].CodeMeaning == "Addendum Document"
+    items = pydicom.dcmread(io.BytesIO(binary)).ContentSequence
+    assert items[-1].ConceptNameCodeSequence[0].CodeMeaning == "Addendum"
     assert items[-1].TextValue.startswith("Seite korrigiert: links.")

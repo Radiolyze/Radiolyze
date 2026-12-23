@@ -8,7 +8,7 @@ import { reportClient } from "@/services/reportClient";
 import { useReportActions } from "../useReportActions";
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
 vi.mock("@/services/auditLogger", () => ({
@@ -245,8 +245,24 @@ describe("useReportActions — export", () => {
     expect(exportStructuredReport).toHaveBeenCalledWith("report-1", "json");
     expect(createObjectURL).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:report");
-    expect(toast.success).toHaveBeenCalledWith("DICOM SR exportiert (JSON)");
+    expect(toast.success).toHaveBeenCalledWith("Export successful");
   });
+
+  it.each([
+    ["finalized", true, "success", "Report exported and stored in the PACS"],
+    ["finalized", false, "warning", "Report exported but not stored"],
+    ["draft", false, "success", "Only signed reports are stored in the PACS"],
+  ] as const)(
+    "says where a %s report went (archived: %s)",
+    async (status, isArchived, kind, text) => {
+      exportStructuredReport.mockResolvedValue({ blob: new Blob(), isArchived } as never);
+      const { result } = setup(report({ status }));
+
+      await act(async () => result.current.exportStructuredReport("dicom"));
+
+      expect(toast[kind]).toHaveBeenCalledWith(expect.stringContaining(text));
+    },
+  );
 
   it("does nothing when no report is open", async () => {
     const { result } = setup(null);

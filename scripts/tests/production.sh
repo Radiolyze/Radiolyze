@@ -103,6 +103,22 @@ expect "others can still log in" 200 "$(login chief a-long-password)"
 # --- In a browser -----------------------------------------------------------
 E2E_PRODUCTION=1 E2E_BASE_URL="$SITE" npx playwright test e2e/production.spec.ts --reporter=line --trace off
 
+# --- A report in the PACS ----------------------------------------------------
+study="$(grep -A1 '"0020000D"' <<< "$studies" | grep -o '[0-9.]\{20,\}' | head -1)"
+report() { # <path> [<curl option>...], for the report that the browser opened
+  web -b "$WORK/cookies" -H 'Content-Type: application/json' "$SITE/api/v1/reports/report-$study$1" "${@:2}"
+}
+is_archived() { report "/export-sr?format=dicom" -o /dev/null -D - | tr -d '\r' | sed -n 's/^x-archived: //ip'; }
+text='{"findings_text":"Herz normal gross, Lunge frei belueftet, kein Erguss, keine Stauung.","impression_text":"Unauffaellig."}'
+version="$(report "" -X PATCH -d "$text" | sed 's/.*"version":"\([^"]*\)".*/\1/')"
+expect "a draft stays out of the PACS" false "$(is_archived)"
+report /views -o /dev/null -d "{\"version\":\"$version\"}"
+expect "signing" 200 "$(report /finalize -o /dev/null -w '%{http_code}' -d '{}')"
+expect "a signed report is stored, exported once or twice" "true true" "$(is_archived) $(is_archived)"
+count() { pacs /tools/find -d "{\"Level\":\"Instance\",\"Query\":{\"Modality\":\"$1\"}}" | grep -c -- '-' || true; }
+expect "as one object of the same study" "1 image, 1 report, 1 study" \
+  "$(count CR) image, $(count SR) report, $(pacs /studies | grep -c -- '-') study"
+
 # --- Operation --------------------------------------------------------------
 without_restart=""
 for id in $(docker compose ps -q); do

@@ -170,7 +170,10 @@ export function useReportActions({
         link.href = blobUrl;
         link.download = result.fileName;
         link.click();
-        toast.success(`DICOM SR exportiert (${format.toUpperCase()})`);
+        if (format === "json") toast.success(i18n.t("report:export.success"));
+        else if (result.isArchived) toast.success(i18n.t("report:export.archived"));
+        else if (isFinal) toast.warning(i18n.t("report:export.notArchived"));
+        else toast.success(i18n.t("report:export.draft"));
       } catch (error) {
         logger.warn("DICOM SR export failed", error);
         toast.error(i18n.t("errors:report.exportFailed"));
@@ -178,7 +181,7 @@ export function useReportActions({
         if (blobUrl) URL.revokeObjectURL(blobUrl);
       }
     },
-    [reportId],
+    [isFinal, reportId],
   );
 
   return {

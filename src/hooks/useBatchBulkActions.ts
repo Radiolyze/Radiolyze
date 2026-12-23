@@ -21,7 +21,6 @@ export function useBatchBulkActions({
   setSelectedIds,
 }: UseBatchBulkActionsArgs) {
   const { t } = useTranslation("batch");
-  const { t: tReport } = useTranslation("report");
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [processProgress, setProcessProgress] = useState(0);
@@ -79,10 +78,12 @@ export function useBatchBulkActions({
     const total = ids.length;
     let processed = 0;
     let failed = 0;
+    let archived = 0;
 
     for (const id of ids) {
       try {
         const result = await reportClient.exportStructuredReport(id, "dicom");
+        if (result.isArchived) archived++;
         const url = URL.createObjectURL(result.blob);
         const link = document.createElement("a");
         link.href = url;
@@ -103,11 +104,11 @@ export function useBatchBulkActions({
     setSelectedIds(new Set());
 
     if (failed === 0) {
-      toast.success(tReport("export.success"));
+      toast.success(t("bulk.exported", { count: total, archived }));
     } else {
       toast.error(t("bulk.failed", { count: failed }));
     }
-  }, [selectedIds, setSelectedIds, t, tReport]);
+  }, [selectedIds, setSelectedIds, t]);
 
   return {
     isProcessing,

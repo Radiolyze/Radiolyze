@@ -23,6 +23,10 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
 
 
+# "approved" is no longer written, but older rows may carry it.
+FINAL_STATUSES = frozenset({"approved", "finalized"})
+
+
 class Report(Base):
     __tablename__ = "reports"
 

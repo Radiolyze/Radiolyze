@@ -76,7 +76,10 @@
     "json": "JSON",
     "pdf": "PDF",
     "success": "Export erfolgreich",
-    "error": "Export fehlgeschlagen"
+    "error": "Export fehlgeschlagen",
+    "archived": "Bericht exportiert und im PACS abgelegt",
+    "notArchived": "Bericht exportiert, aber nicht im PACS abgelegt. Bitte später erneut exportieren.",
+    "draft": "Entwurf exportiert. Ins PACS kommen nur freigegebene Berichte."
   },
   "status": {
     "pending": "Ausstehend",
