@@ -21,7 +21,7 @@ Audit logs document all AI-assisted decisions and human interventions.
 - Actor ID (user or "system")
 - Report ID + Study ID
 - Timestamp (UTC)
-- Model Version (for rule-based checks: `qa-rules-v1`)
+- Model Version (for rule-based checks: `qa-rules-v2`)
 - Input Hash (no PHI, e.g. findings/impression or audio blob)
 - Output Summary (truncated; must not contain PHI)
 - Source (api/worker/client)
