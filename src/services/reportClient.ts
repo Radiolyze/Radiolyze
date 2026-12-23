@@ -23,6 +23,8 @@ export interface SrExportResult {
   blob: Blob;
   fileName: string;
   contentType: string;
+  /** Whether the PACS has it, too. */
+  isArchived: boolean;
 }
 
 export interface ReportAddendumResponsePayload {
@@ -234,7 +236,8 @@ export const reportClient = {
       getFileNameFromDisposition(response.headers.get("content-disposition")) ??
       `report-${reportId}-sr.${format === "dicom" ? "dcm" : "json"}`;
 
-    return { blob, fileName, contentType };
+    const isArchived = response.headers.get("x-archived") === "true";
+    return { blob, fileName, contentType, isArchived };
   },
   async getRevisions(reportId: string): Promise<ReportRevisionPayload[]> {
     return apiClient.get<ReportRevisionPayload[]>(`${REPORTS_ENDPOINT}/${reportId}/revisions`);

@@ -1,4 +1,4 @@
-@import 'tailwindcss';
+@import "tailwindcss";
 
 @plugin 'tailwindcss-animate';
 
@@ -130,11 +130,8 @@
   --animate-bounce-in: bounce-in 0.35s ease-out;
 
   --font-sans:
-    -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial,
-    sans-serif;
-  --font-mono:
-    SF Mono, Monaco, Inconsolata, Fira Mono, Droid Sans Mono, Source Code Pro,
-    monospace;
+    -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif;
+  --font-mono: SF Mono, Monaco, Inconsolata, Fira Mono, Droid Sans Mono, Source Code Pro, monospace;
 
   @keyframes accordion-down {
     from {
@@ -264,7 +261,6 @@
     border-color: var(--color-gray-200, currentcolor);
   }
 }
-
 
 /* Radiolyze Design System
    Optimized for 12+ hour monitor sessions
@@ -405,7 +401,9 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    font-feature-settings:
+      "rlig" 1,
+      "calt" 1;
   }
 
   /* Micro-interactions: subtle press feedback on all interactive elements.
@@ -415,7 +413,12 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
-    transition: opacity 0.15s ease, transform 0.1s ease, background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    transition:
+      opacity 0.15s ease,
+      transform 0.1s ease,
+      background-color 0.15s ease,
+      color 0.15s ease,
+      box-shadow 0.15s ease;
   }
 
   button:not(:disabled):active,
@@ -426,7 +429,10 @@
   /* Smooth transitions for badges and status indicators */
   [class*="badge"],
   [class*="status-"] {
-    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease,
+      border-color 0.2s ease;
   }
 
   /* Input focus glow */
@@ -435,7 +441,9 @@
     outline: none;
     box-shadow: 0 0 0 2px hsl(var(--ring) / 0.4);
     border-color: hsl(var(--ring) / 0.8);
-    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+    transition:
+      box-shadow 0.15s ease,
+      border-color 0.15s ease;
   }
 
   /* Custom scrollbar for radiology UI */
@@ -458,13 +466,13 @@
   }
 }
 
-
 /* Component classes and the keyframes they drive.
    @utility rather than @layer components: v4 emits these only where the
    class is actually used, the same on-demand behaviour v3 gave the
    components layer. */
 @keyframes mic-pulse {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 0 hsl(var(--warning) / 0.7);
   }
   50% {

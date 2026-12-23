@@ -28,13 +28,24 @@ export const ReportWorkspace = () => {
   const { preferences } = useUserPreferences();
   const [useAllFrames, setUseAllFrames] = useState(false);
 
+  // `?report=` is a one-time request; left in the address, a reload would go
+  // back to that patient after the user has moved on.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialReportId] = useState(() => searchParams.get("report"));
+  useEffect(() => {
+    if (initialReportId) setSearchParams({}, { replace: true });
+  }, [initialReportId, setSearchParams]);
+
   const {
     queueItems,
     isLoading: isQueueLoading,
     wsConnected,
     getReportStatus,
     updateReport: updateQueueReport,
-  } = useWorkspaceQueue();
+    remainingCount,
+    loadMore,
+    isLoadingMore,
+  } = useWorkspaceQueue(initialReportId);
 
   const reporting = useReport(updateQueueReport);
   const { report, texts, openReport, syncReports, refreshReport, editText } = reporting;
@@ -60,14 +71,6 @@ export const ReportWorkspace = () => {
   useEffect(() => {
     syncReports(queueItems.map((item) => item.report));
   }, [queueItems, syncReports]);
-
-  // `?report=` is a one-time request; left in the address, a reload would go
-  // back to that patient after the user has moved on.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [initialReportId] = useState(() => searchParams.get("report"));
-  useEffect(() => {
-    if (initialReportId) setSearchParams({}, { replace: true });
-  }, [initialReportId, setSearchParams]);
 
   const { selectedQueueItem, selectedSeries, selectQueueItem, selectSeries } =
     useWorkspaceSelection({
@@ -184,6 +187,9 @@ export const ReportWorkspace = () => {
           onSelectSeries={selectSeries}
           priorStudies={priorStudies}
           wsConnected={wsConnected}
+          remainingCount={remainingCount}
+          onLoadMore={loadMore}
+          isLoadingMore={isLoadingMore}
         />
       }
       viewer={
@@ -195,7 +201,7 @@ export const ReportWorkspace = () => {
             asrStatus: liveStatus?.asrStatus || asr.status,
             asrConfidence: liveStatus?.asrConfidence ?? asr.confidence,
             aiStatus: inference.aiStatus,
-            qaStatus: liveStatus?.qaStatus || report.qaStatus,
+            qaStatus: report.qaStatus,
           }}
           onImageRefsChange={setImageRefs}
           onPriorImageRefsChange={setPriorImageRefs}

@@ -105,7 +105,7 @@ export const STUDY_CR: StudyFixture = {
   patientBirthDate: "19580912",
   patientSex: "M",
   accessionNumber: "ACC-20002",
-  studyDate: "20260721",
+  studyDate: "20260710",
   description: "Thorax PA",
   modality: "CR",
   series: [

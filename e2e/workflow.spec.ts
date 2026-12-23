@@ -50,6 +50,30 @@ test.describe("study selection", () => {
     await expect(viewer(page).getByText("Im: 1/1")).toBeVisible();
   });
 
+  test("shows the newest studies first and loads older ones on request", async ({ page }) => {
+    const older = Array.from({ length: 30 }, (_, index) => ({
+      ...STUDY_CR,
+      uid: `1.2.3.${index}`,
+      patientId: `PAT-1${index}`,
+      patientName: `Older^No${index}`,
+      studyDate: String(20250101 + index),
+    }));
+    // The PACS answers in no particular order, here the oldest first.
+    await mockWorkflowBackend(page, { studies: [...older, STUDY_CT] });
+    await page.goto("/");
+    await waitForWorkspace(page);
+
+    await expect(
+      sidebar(page).getByRole("heading", { name: STUDY_CT.patientDisplayName }),
+    ).toBeVisible();
+    await expect(sidebar(page).getByText("25 of 31 studies")).toBeVisible();
+    await expect(queueItem(page, "Older, No0")).toHaveCount(0);
+
+    await sidebar(page).getByRole("button", { name: "Load older" }).click();
+    await expect(queueItem(page, "Older, No0")).toHaveCount(1);
+    await expect(sidebar(page).getByText("of 31 studies")).toHaveCount(0);
+  });
+
   test("selecting a series loads that series into the viewer", async ({ page }) => {
     await mockWorkflowBackend(page);
     await page.goto("/");

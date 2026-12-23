@@ -286,7 +286,10 @@ def export_structured_report(
     return Response(
         content=result.content,
         media_type=result.media_type,
-        headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{result.filename}"',
+            "X-Archived": str(result.archived).lower(),
+        },
     )
 
 
@@ -343,6 +346,8 @@ async def generate_impression_endpoint(
 ) -> ImpressionResponse:
     try:
         result = await ImpressionService(db).generate(payload, actor_id=actor_id_of(current_user))
+    except ValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except UpstreamError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except NotFoundError as exc:

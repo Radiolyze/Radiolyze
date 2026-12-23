@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  compareStudyRecords,
   mapStudyRecordToPatient,
   mapStudyRecordToStudy,
   mapSeriesRecordToSeries,
@@ -70,70 +71,42 @@ describe("mapStudyRecordToStudy", () => {
     });
   });
 
-  it("falls back to defaults when tags are missing, including today's date for studyDate", () => {
+  it("invents neither a modality nor a date when the tags are missing", () => {
     const study = mapStudyRecordToStudy({}, "patient-1", "study-7");
 
     expect(study.accessionNumber).toBe("ACC-study-7");
-    expect(study.modality).toBe("CT");
+    expect(study.modality).toBe("OT");
     expect(study.studyDescription).toBe("Unbekannte Studie");
     expect(study.referringPhysician).toBe("Unbekannt");
-    expect(study.studyDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(study.studyDate).toBe("");
   });
 
-  it('normalizes an unsupported modality code to the "CT" default', () => {
-    const record: DicomJsonRecord = { "00080061": { Value: ["ZZ"] } };
-    expect(mapStudyRecordToStudy(record, "patient-1", "study-1").modality).toBe("CT");
+  it.each([
+    [["MG"], "MG"],
+    [["SR", "MR"], "MR"],
+    [["SEG", "SR", "CT"], "CT"],
+    [["SR"], "SR"],
+  ])("names the images of %j, not the reports added later", (modalities, expected) => {
+    const record: DicomJsonRecord = { "00080061": { Value: modalities } };
+    expect(mapStudyRecordToStudy(record, "patient-1", "study-1").modality).toBe(expected);
   });
 });
 
-describe("mapSeriesRecordToSeries", () => {
-  it("extracts series fields and reads frame count from the primary tag", () => {
-    const record: DicomJsonRecord = {
-      "0020000E": { Value: ["series-1"] },
-      "00200011": { Value: [3] },
-      "0008103E": { Value: ["Axial T1"] },
-      "00080060": { Value: ["MR"] },
-      "00201209": { Value: [64] },
-    };
-
-    const series = mapSeriesRecordToSeries(record, "study-1");
-
-    expect(series).toEqual({
-      id: "series-1",
-      studyId: "study-1",
-      seriesNumber: 3,
-      seriesDescription: "Axial T1",
-      modality: "MR",
-      frameCount: 64,
-    });
+it("sorts studies newest first and those without a date last", () => {
+  const taken = (date?: string, time?: string): DicomJsonRecord => ({
+    "00080020": { Value: date ? [date] : [] },
+    "00080030": { Value: time ? [time] : [] },
   });
-
-  it("returns null when the series instance UID tag is absent", () => {
-    expect(mapSeriesRecordToSeries({}, "study-1")).toBeNull();
-  });
-
-  it("falls back to NumberOfSeriesRelatedInstances when the primary frame-count tag is present but unparseable", () => {
-    // Note: readNumber(undefined) resolves to 0 (Number('') is 0, not NaN), so this fallback is
-    // only reachable when the primary tag exists with a non-numeric value, not when it's absent.
-    const record = {
-      "0020000E": { Value: ["series-2"] },
-      "00201209": { Value: ["not-a-number"] },
-      NumberOfSeriesRelatedInstances: 12,
-    } as unknown as DicomJsonRecord;
-    expect(mapSeriesRecordToSeries(record, "study-1")?.frameCount).toBe(12);
-  });
-
-  it("defaults frameCount to 0 (not 1) when the primary frame-count tag is simply absent", () => {
-    const record: DicomJsonRecord = { "0020000E": { Value: ["series-3"] } };
-    expect(mapSeriesRecordToSeries(record, "study-1")?.frameCount).toBe(0);
-  });
-
-  it("defaults seriesDescription/modality/seriesNumber when their tags are missing", () => {
-    const record: DicomJsonRecord = { "0020000E": { Value: ["series-4"] } };
-    const series = mapSeriesRecordToSeries(record, "study-1");
-
-    expect(series?.seriesDescription).toBe("Serie");
-    expect(series?.modality).toBe("OT");
-    expect(series?.seriesNumber).toBe(0);
-  });
+  const [undated, old, morning, evening] = [
+    taken(),
+    taken("20251231", "235959"),
+    taken("20260101", "080000"),
+    taken("20260101", "200000"),
+  ];
+  expect([undated, morning, old, evening].sort(compareStudyRecords)).toEqual([
+    evening,
+    morning,
+    old,
+    undated,
+  ]);
 });

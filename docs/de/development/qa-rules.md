@@ -6,7 +6,9 @@ Funktionsweise der QA-Rule-Engine, Verwaltung von Regeln über die Datenbank und
 
 ## Übersicht
 
-Die QA-Engine läuft automatisch bei jeder Berichtsspeicherung. Sie prüft Befundtext und Impressionstext gegen einen konfigurierbaren Regelsatz, der in der `qa_rules`-PostgreSQL-Tabelle gespeichert ist. Ergebnisse werden vor der Freigabe inline in der Befundungs-UI angezeigt.
+Die QA-Engine läuft automatisch bei jeder Berichtsspeicherung. Sie prüft Befundtext und Impressionstext. Ergebnisse werden vor der Freigabe inline in der Befundungs-UI angezeigt.
+
+Immer geprüft und nicht abschaltbar: Befund und Beurteilung sind vorhanden (`fail`), der Befund hat mindestens 50 Zeichen (`warn`), und ein „Rundherd“ erinnert an die Fleischner-Kriterien (`warn`). Die aktiven Regeln aus der PostgreSQL-Tabelle `qa_rules` kommen hinzu. Sie können das Ergebnis strenger machen, nie milder.
 
 **Engine-Quelle:** `backend/app/qa_engine.py`  
 **Datenbankmodell:** `backend/app/models.py` (`QARule`)
@@ -111,7 +113,7 @@ docker compose exec db psql -U app app \
   "severity": "fail",
   "config_json": {
     "target": "impression",
-    "pattern": "\\[Platzhalter\\]|TODO|FIXME",
+    "pattern": "^(?![\\s\\S]*(\\[Platzhalter\\]|TODO|FIXME))",
     "case_sensitive": false,
     "message": "Impression enthält Platzhaltertext. Vor Freigabe entfernen."
   }
@@ -159,6 +161,8 @@ Keine Frontend-Änderungen erforderlich — die UI rendert alle Regelergebnisse 
 ```
 Score = (bestandene_Prüfungen / gesamt_Prüfungen) × 100
 ```
+
+Hier zählen nur die eigenen Regeln. Die eingebauten Prüfungen haben eigene Werte: 92, mit Warnung 78, mit Fehler 60. Angezeigt wird der niedrigere von beiden.
 
 - ≥ 90: grün
 - 70–89: gelb

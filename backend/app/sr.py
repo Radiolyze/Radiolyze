@@ -4,13 +4,14 @@ import io
 import json
 import uuid
 from collections.abc import Sequence as SequenceABC
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
-from .models import Report, ReportAddendum
-from .utils.time import format_datetime
+from .models import FINAL_STATUSES, Report, ReportAddendum
+from .utils.time import ensure_utc, format_datetime
 
 SR_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.88.11"
+SR_SERIES_NUMBER = 9000  # Behind the images.
 SR_MEDIA_TYPE_JSON = "application/dicom+json"
 SR_MEDIA_TYPE_BINARY = "application/dicom"
 
@@ -29,13 +30,32 @@ except ImportError:  # pragma: no cover - handled at runtime
     PYDICOM_IMPLEMENTATION_UID = None
 
 
-def _new_uid() -> str:
-    return f"2.25.{uuid.uuid4().int}"
+def _uid(*parts: object) -> str:
+    """The same parts give the same UID, so a repeated export is no new object."""
+    return f"2.25.{uuid.uuid5(uuid.NAMESPACE_OID, json.dumps(parts, default=str)).int}"
 
 
-def _content_datetime() -> tuple[str, str]:
-    now = datetime.now(UTC)
-    return now.strftime("%Y%m%d"), now.strftime("%H%M%S")
+def _series_uid(report: Report) -> str:
+    return _uid("radiolyze-sr-series", report.id)
+
+
+def _instance_uid(report: Report, addenda: SequenceABC[ReportAddendum]) -> str:
+    return _uid(
+        "radiolyze-sr",
+        report.id,
+        report.status,
+        report.findings_text,
+        report.impression_text,
+        report.approved_by,
+        [addendum.id for addendum in addenda],
+    )
+
+
+def _content_time(report: Report, addenda: SequenceABC[ReportAddendum]) -> datetime:
+    """When the text got its present form, which is not when it is exported."""
+    if addenda:
+        return max(ensure_utc(addendum.created_at) for addendum in addenda)
+    return ensure_utc(report.approved_at or report.updated_at)
 
 
 def _code_item(code: str, scheme: str, meaning: str) -> Any:
@@ -46,18 +66,47 @@ def _code_item(code: str, scheme: str, meaning: str) -> Any:
     return item
 
 
+def _text_item(code: str, meaning: str, text: str) -> Any:
+    item = Dataset()
+    item.RelationshipType = "CONTAINS"
+    item.ValueType = "TEXT"
+    item.ConceptNameCodeSequence = Sequence([_code_item(code, "DCM", meaning)])
+    item.TextValue = text
+    return item
+
+
 def _addendum_text(addendum: ReportAddendum) -> str:
     """The text with its signature, which the SR's single verifier cannot name."""
     return f"{addendum.text}\n\n{addendum.author_name}, {format_datetime(addendum.created_at)}"
 
 
-def _build_sr_dataset(report: Report, addenda: SequenceABC[ReportAddendum] = ()) -> Any:
+# Has to be the same in every object of a study, and present even if empty.
+_STUDY_ATTRIBUTES = (
+    "PatientName",
+    "PatientID",
+    "PatientBirthDate",
+    "PatientSex",
+    "StudyDate",
+    "StudyTime",
+    "StudyID",
+    "AccessionNumber",
+    "ReferringPhysicianName",
+)
+
+
+def _build_sr_dataset(
+    report: Report,
+    addenda: SequenceABC[ReportAddendum] = (),
+    study: dict[str, Any] | None = None,
+) -> Any:
+    """A Basic Text SR. ``study`` is what the PACS knows about it (DICOM JSON)."""
     if pydicom is None:
         raise RuntimeError("pydicom is required for binary SR export")
 
-    content_date, content_time = _content_datetime()
-    sr_instance_uid = _new_uid()
-    sr_series_uid = _new_uid()
+    is_signed = report.status in FINAL_STATUSES
+    sr_instance_uid = _instance_uid(report, addenda)
+    content_time = _content_time(report, addenda)
+    known = Dataset.from_json(study) if study else Dataset()
 
     file_meta = FileMetaDataset()
     file_meta.MediaStorageSOPClassUID = SR_SOP_CLASS_UID
@@ -66,80 +115,71 @@ def _build_sr_dataset(report: Report, addenda: SequenceABC[ReportAddendum] = ())
     file_meta.ImplementationClassUID = PYDICOM_IMPLEMENTATION_UID
 
     dataset = FileDataset(None, {}, file_meta=file_meta, preamble=b"\0" * 128)
-    dataset.is_little_endian = True
-    dataset.is_implicit_VR = False
+    dataset.SpecificCharacterSet = "ISO_IR 192"
+    for name in _STUDY_ATTRIBUTES:
+        setattr(dataset, name, known.get(name) or "")
+    if not study:
+        dataset.PatientID = report.patient_id
+    if known.get("StudyDescription"):
+        dataset.StudyDescription = known.StudyDescription
+    dataset.StudyInstanceUID = report.study_id
+
     dataset.SOPClassUID = SR_SOP_CLASS_UID
     dataset.SOPInstanceUID = sr_instance_uid
     dataset.Modality = "SR"
-    dataset.SpecificCharacterSet = "ISO_IR 192"
-    dataset.StudyInstanceUID = report.study_id
-    dataset.SeriesInstanceUID = sr_series_uid
-    dataset.SeriesNumber = 1
-    dataset.InstanceNumber = 1
-    dataset.PatientID = report.patient_id
-    dataset.ContentDate = content_date
-    dataset.ContentTime = content_time
-    dataset.StudyDate = content_date
-    dataset.StudyTime = content_time
-    dataset.CompletionFlag = "COMPLETE" if report.status == "finalized" else "PARTIAL"
-    dataset.VerificationFlag = "VERIFIED" if report.approved_by else "UNVERIFIED"
+    dataset.SeriesInstanceUID = _series_uid(report)
+    dataset.SeriesNumber = SR_SERIES_NUMBER
+    dataset.SeriesDescription = "Radiolyze Report"
+    dataset.ReferencedPerformedProcedureStepSequence = Sequence()
+    dataset.PerformedProcedureCodeSequence = Sequence()
+    dataset.Manufacturer = "Radiolyze"
+    dataset.InstanceNumber = len(addenda) + 1
+    dataset.ContentDate = content_time.strftime("%Y%m%d")
+    dataset.ContentTime = content_time.strftime("%H%M%S")
+    dataset.CompletionFlag = "COMPLETE" if is_signed else "PARTIAL"
+    dataset.VerificationFlag = "UNVERIFIED"
 
-    root = Dataset()
-    root.ValueType = "CONTAINER"
-    root.ContinuityOfContent = "SEPARATE"
-    root.ConceptNameCodeSequence = Sequence(
-        [_code_item("18748-4", "LN", "Diagnostic imaging report")]
-    )
-    root.ContentSequence = Sequence()
-
-    if report.findings_text:
-        findings = Dataset()
-        findings.RelationshipType = "CONTAINS"
-        findings.ValueType = "TEXT"
-        findings.ConceptNameCodeSequence = Sequence([_code_item("121071", "DCM", "Findings")])
-        findings.TextValue = report.findings_text
-        root.ContentSequence.append(findings)
-
-    if report.impression_text:
-        impression = Dataset()
-        impression.RelationshipType = "CONTAINS"
-        impression.ValueType = "TEXT"
-        impression.ConceptNameCodeSequence = Sequence([_code_item("121073", "DCM", "Impression")])
-        impression.TextValue = report.impression_text
-        root.ContentSequence.append(impression)
-
-    for addendum in addenda:
-        item = Dataset()
-        item.RelationshipType = "CONTAINS"
-        item.ValueType = "TEXT"
-        item.ConceptNameCodeSequence = Sequence([_code_item("55107-7", "LN", "Addendum Document")])
-        item.TextValue = _addendum_text(addendum)
-        root.ContentSequence.append(item)
-
-    dataset.ContentSequence = Sequence([root])
-
-    if report.approved_by:
+    if is_signed and report.approved_by:
         verifier = Dataset()
         verifier.VerifyingObserverName = report.approved_by
+        verifier.VerifyingObserverIdentificationCodeSequence = Sequence()
+        # Must not be empty.
+        verifier.VerifyingOrganization = known.get("InstitutionName") or "Unknown"
+        verified_at = ensure_utc(report.approved_at or report.updated_at)
+        verifier.VerificationDateTime = verified_at.strftime("%Y%m%d%H%M%S+0000")
+        dataset.VerificationFlag = "VERIFIED"
         dataset.VerifyingObserverSequence = Sequence([verifier])
+
+    # The dataset itself is the root of the content tree.
+    dataset.ValueType = "CONTAINER"
+    dataset.ContinuityOfContent = "SEPARATE"
+    dataset.ConceptNameCodeSequence = Sequence(
+        [_code_item("18748-4", "LN", "Diagnostic Imaging Report")]
+    )
+    content = []
+    if report.findings_text:
+        content.append(_text_item("121071", "Finding", report.findings_text))
+    if report.impression_text:
+        content.append(_text_item("121073", "Impression", report.impression_text))
+    content += [_text_item("121078", "Addendum", _addendum_text(a)) for a in addenda]
+    if content:
+        dataset.ContentSequence = Sequence(content)
 
     return dataset
 
 
 def build_sr_payload(report: Report, addenda: SequenceABC[ReportAddendum] = ()) -> dict[str, Any]:
-    content_date, content_time = _content_datetime()
-    sr_instance_uid = _new_uid()
-    sr_series_uid = _new_uid()
+    content_time = _content_time(report, addenda)
 
     return {
         "format": "dicom-sr-json-draft",
         "sopClassUid": SR_SOP_CLASS_UID,
-        "sopInstanceUid": sr_instance_uid,
+        "sopInstanceUid": _instance_uid(report, addenda),
         "studyInstanceUid": report.study_id,
-        "seriesInstanceUid": sr_series_uid,
+        "seriesInstanceUid": _series_uid(report),
         "modality": "SR",
-        "contentDate": content_date,
-        "contentTime": content_time,
+        "contentDate": content_time.strftime("%Y%m%d"),
+        "contentTime": content_time.strftime("%H%M%S"),
         "patientId": report.patient_id,
         "reportId": report.id,
         "reportStatus": report.status,
@@ -158,13 +198,16 @@ def build_sr_payload(report: Report, addenda: SequenceABC[ReportAddendum] = ()) 
 
 
 def build_sr_export(
-    report: Report, export_format: str, addenda: SequenceABC[ReportAddendum] = ()
+    report: Report,
+    export_format: str,
+    addenda: SequenceABC[ReportAddendum] = (),
+    study: dict[str, Any] | None = None,
 ) -> tuple[bytes, str, str]:
     normalized = export_format.lower()
     if normalized == "dicom":
-        dataset = _build_sr_dataset(report, addenda)
+        dataset = _build_sr_dataset(report, addenda, study)
         buffer = io.BytesIO()
-        pydicom.dcmwrite(buffer, dataset, write_like_original=False)
+        dataset.save_as(buffer, enforce_file_format=True)
         filename = f"report-{report.id}-sr.dcm"
         return buffer.getvalue(), filename, SR_MEDIA_TYPE_BINARY
 

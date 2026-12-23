@@ -5,6 +5,8 @@ import type { Series, Study } from "@/types/radiology";
 import { orthancClient } from "@/services/orthancClient";
 import type { DicomJsonRecord } from "@/services/dicomWebMapping";
 import {
+  compareStudyRecords,
+  isImageSeries,
   mapSeriesRecordToSeries,
   mapStudyRecordToPatient,
   mapStudyRecordToStudy,
@@ -13,17 +15,6 @@ import { logger } from "@/lib/logger";
 
 export const priorStudiesQueryKey = (patientId: string | undefined, limit: number) =>
   ["priorStudies", patientId, limit] as const;
-
-const buildFallbackStudy = (studyId: string, patientId: string): Study => ({
-  id: studyId,
-  patientId,
-  accessionNumber: `ACC-${studyId.slice(0, 8)}`,
-  modality: "CT",
-  studyDate: new Date().toISOString().slice(0, 10),
-  studyDescription: "Unbekannte Studie",
-  referringPhysician: "Unbekannt",
-  series: [],
-});
 
 const resolveSeries = async (studyId: string): Promise<Series[]> => {
   const response = await orthancClient.listSeries(studyId);
@@ -35,49 +26,26 @@ const resolveSeries = async (studyId: string): Promise<Series[]> => {
 
   return rawSeries
     .map((entry) => mapSeriesRecordToSeries(entry as DicomJsonRecord, studyId))
-    .filter((series): series is Series => Boolean(series));
-};
-
-const getStudyDateValue = (study: Study) => {
-  const parsed = Date.parse(study.studyDate);
-  return Number.isNaN(parsed) ? 0 : parsed;
+    .filter((series): series is Series => series !== null && isImageSeries(series));
 };
 
 const loadPriorStudies = async (patientId: string, limit: number): Promise<Study[]> => {
-  const response = await orthancClient.listStudies({ limit, patientId });
-  const records = Array.isArray(response)
-    ? response
-    : Array.isArray((response as { Studies?: unknown[] }).Studies)
-      ? (response as { Studies: unknown[] }).Studies
-      : [];
+  const response = await orthancClient.listStudies({ patientId });
+  const records = Array.isArray(response) ? (response as DicomJsonRecord[]) : [];
 
-  const mapped = await Promise.all(
-    records.map(async (record) => {
-      if (typeof record === "string") {
-        const studyId = record;
-        return buildFallbackStudy(studyId, patientId);
-      }
+  // Sorted before the cut, so that the newest are the ones that are kept.
+  const studies = [...records].sort(compareStudyRecords).flatMap((record) => {
+    const studyId = record["0020000D"]?.Value?.[0] as string | undefined;
+    if (!studyId) return [];
+    const patient = mapStudyRecordToPatient(record, studyId);
+    return patient.id === patientId ? [mapStudyRecordToStudy(record, patient.id, studyId)] : [];
+  });
 
-      const dicomRecord = record as DicomJsonRecord;
-      const studyId =
-        (dicomRecord["0020000D"]?.Value?.[0] as string | undefined) ||
-        (dicomRecord.StudyInstanceUID as string | undefined);
-      if (!studyId) return null;
-
-      const patient = mapStudyRecordToPatient(dicomRecord, studyId);
-      if (patient.id !== patientId) {
-        return null;
-      }
-
-      const study = mapStudyRecordToStudy(dicomRecord, patient.id, studyId);
-      const series = await resolveSeries(study.id);
-      return { ...study, series };
-    }),
+  return Promise.all(
+    studies
+      .slice(0, limit)
+      .map(async (study) => ({ ...study, series: await resolveSeries(study.id) })),
   );
-
-  return mapped
-    .filter((study): study is Study => Boolean(study))
-    .sort((a, b) => getStudyDateValue(b) - getStudyDateValue(a));
 };
 
 interface PriorStudiesState {

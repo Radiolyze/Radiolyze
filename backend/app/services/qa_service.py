@@ -1,9 +1,9 @@
 """Quality-assurance checks on a report's findings and impression.
 
 Holds the business logic that previously lived inline in the
-``/api/v1/reports/qa-check`` route handler: choosing between the configured
-``QARule`` rows and the built-in fallback checks, deriving the pass/warn/fail
-verdict, and persisting the result onto the report plus its audit trail. HTTP
+``/api/v1/reports/qa-check`` route handler: running the built-in checks and the
+configured ``QARule`` rows, deriving the pass/warn/fail verdict, and persisting
+the result onto the report plus its audit trail. HTTP
 concerns (the response model, the WebSocket broadcast) stay in
 ``app.api.reports``.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy.orm import Session
 
@@ -26,7 +27,9 @@ from .report_lock import is_final, load_for_write
 
 # Identifies the rules engine in the audit trail, so a stored result can be
 # traced back to the logic that produced it.
-ENGINE_VERSION = "qa-rules-v1"
+ENGINE_VERSION = "qa-rules-v2"
+
+QAStatus = Literal["pass", "warn", "fail"]
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,7 @@ class QAResult:
     failures: list[str]
     quality_score: float
     status: str
+    # Whether this is now the verdict on the report.
     persisted: bool
 
     @property
@@ -53,19 +57,32 @@ class QAService:
     def evaluate(
         self, findings_text: str | None, impression_text: str | None
     ) -> tuple[list[QACheck], list[str], list[str], float]:
-        """Run the configured rules, falling back to the built-in checks.
+        """Run the built-in checks, and the configured rules on top of them.
 
-        Any active ``QARule`` rows replace the hardcoded logic wholesale rather
-        than adding to it — a deployment that configures its own rules gets
-        exactly those.
+        A rule can only make the verdict stricter, and the score is the lower of
+        the two. Rules of other kinds, such as critical findings, are not
+        checks and change nothing here.
         """
-        active_rules = self.db.query(QARule).filter(QARule.is_active).all()
-        if active_rules:
-            return evaluate_rules(active_rules, findings_text or "", impression_text or "")
-        return run_qa_checks(findings_text, impression_text)
+        checks, warnings, failures, score = run_qa_checks(findings_text, impression_text)
+        rules = self.db.query(QARule).filter(QARule.is_active).order_by(QARule.created_at).all()
+        own_checks, own_warnings, own_failures, own_score = evaluate_rules(
+            rules, findings_text or "", impression_text or ""
+        )
+        if len(own_checks) == 1:  # Only the overall status.
+            return checks, warnings, failures, score
+
+        warnings += own_warnings
+        failures += own_failures
+        overall = checks[-1].model_copy(update={"status": self.derive_status(warnings, failures)})
+        return (
+            [*checks[:-1], *own_checks[:-1], overall],
+            warnings,
+            failures,
+            min(score, own_score),
+        )
 
     @staticmethod
-    def derive_status(warnings: list[str], failures: list[str]) -> str:
+    def derive_status(warnings: list[str], failures: list[str]) -> QAStatus:
         if failures:
             return "fail"
         if warnings:
@@ -95,17 +112,23 @@ class QAService:
         A ``report_id`` naming a report that does not exist is not an error:
         the check still runs and is stored, matching the pre-existing route
         behaviour — the result row and audit event stand on their own, and the
-        caller may be checking text that has not been saved yet.
+        caller may be checking text that has not been saved yet. For the same
+        reason the verdict is only put on the report if it is about its text.
         """
+        report = load_for_write(self.db, payload.report_id) if payload.report_id else None
         result = self.check(
-            payload.findings_text, payload.impression_text, persisted=bool(payload.report_id)
+            payload.findings_text,
+            payload.impression_text,
+            persisted=report is not None
+            and not is_final(report)
+            and self._is_stored_text(report, payload),
         )
         if not payload.report_id:
             return result
 
         self.record(
             result,
-            report=load_for_write(self.db, payload.report_id),
+            report=report,
             report_id=payload.report_id,
             findings_text=payload.findings_text,
             impression_text=payload.impression_text,
@@ -114,6 +137,12 @@ class QAService:
         )
         self.db.commit()
         return result
+
+    @staticmethod
+    def _is_stored_text(report: Report, payload: QACheckRequest) -> bool:
+        return (report.findings_text or "").strip() == (payload.findings_text or "").strip() and (
+            report.impression_text or ""
+        ).strip() == (payload.impression_text or "").strip()
 
     def record(
         self,
@@ -130,7 +159,7 @@ class QAService:
 
         A finalized report keeps the verdict it was signed with.
         """
-        if report and not is_final(report):
+        if report and result.persisted and not is_final(report):
             report.qa_status = result.status
             report.qa_warnings = result.warnings
             report.updated_at = timestamp

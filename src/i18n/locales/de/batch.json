@@ -43,7 +43,8 @@
     "errorHint": "Bitte versuchen Sie es erneut oder kontaktieren Sie den Support.",
     "noResultsFiltered": "Passen Sie die Filter an, um mehr Ergebnisse zu sehen.",
     "noReportsYet": "Es sind noch keine Reports vorhanden.",
-    "accession": "Accession"
+    "accession": "Accession",
+    "truncated": "Hier stehen nur die neuesten {{count}} Berichte. Ältere fehlen in der Liste und in den Zahlen oben."
   },
   "actions": {
     "open": "Öffnen",
@@ -69,7 +70,9 @@
     "completed": "{{count}} Befunde erfolgreich verarbeitet",
     "failed": "{{count}} Befunde fehlgeschlagen",
     "refused_one": "{{count}} Bericht wurde nicht unterschrieben. Öffnen Sie ihn: Eine Prüfung ist fehlgeschlagen oder ein kritischer Befund ist nicht bestätigt.",
-    "refused_other": "{{count}} Berichte wurden nicht unterschrieben. Öffnen Sie sie: Eine Prüfung ist fehlgeschlagen oder ein kritischer Befund ist nicht bestätigt."
+    "refused_other": "{{count}} Berichte wurden nicht unterschrieben. Öffnen Sie sie: Eine Prüfung ist fehlgeschlagen oder ein kritischer Befund ist nicht bestätigt.",
+    "exported_one": "{{count}} Bericht exportiert, davon {{archived}} im PACS abgelegt",
+    "exported_other": "{{count}} Berichte exportiert, davon {{archived}} im PACS abgelegt"
   },
   "empty": {
     "title": "Keine Befunde",

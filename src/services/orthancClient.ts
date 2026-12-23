@@ -49,7 +49,9 @@ const fetchDicomWebJson = async (
   }
 
   if (query?.includefield) {
-    const fallbackResponse = await fetch(buildDicomWebUrl(path), {
+    // The filters stay: without them this would be another patient's study.
+    const { includefield: _, ...filters } = query;
+    const fallbackResponse = await fetch(buildDicomWebUrl(path, filters), {
       headers: buildAuthHeaders(),
     });
     if (fallbackResponse.ok) {
@@ -92,8 +94,10 @@ export const buildWadorsRenderedFrameUrl = (
     DICOM_WEB_INFERENCE_URL,
   );
 
+/** Orthanc leaves the study description out even when asked for "all". */
+const STUDY_FIELDS = "00081030";
+
 interface ListStudiesOptions {
-  limit?: number;
   patientId?: string;
   studyId?: string;
 }
@@ -128,11 +132,14 @@ export const orthancClient = {
     return response.arrayBuffer();
   },
 
+  /**
+   * All matching studies, in no particular order. A `limit` would return any
+   * few of them, not the newest.
+   */
   async listStudies(options: ListStudiesOptions = {}) {
-    const { limit = 25, patientId, studyId } = options;
+    const { patientId, studyId } = options;
     return fetchDicomWebJson("studies", {
-      includefield: "all",
-      limit,
+      includefield: STUDY_FIELDS,
       PatientID: patientId,
       StudyInstanceUID: studyId,
     });

@@ -16,7 +16,8 @@ export default function Batch() {
   const { t } = useTranslation("batch");
   const { t: tCommon } = useTranslation("common");
 
-  const { reports, updateReport, isLoading, errorMessage, wsConnected } = useBatchReports();
+  const { reports, isTruncated, updateReport, isLoading, errorMessage, wsConnected } =
+    useBatchReports();
 
   const {
     searchQuery,
@@ -111,6 +112,11 @@ export default function Batch() {
                 {t("table.entryCount", { count: filteredReports.length })}
               </Badge>
             </CardTitle>
+            {isTruncated && (
+              <p className="text-sm text-warning">
+                {t("table.truncated", { count: reports.length })}
+              </p>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             <BatchReportsTable

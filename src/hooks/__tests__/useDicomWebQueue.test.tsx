@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { orthancClient } from "@/services/orthancClient";
 import { reportClient } from "@/services/reportClient";
-import { useDicomWebQueue, DICOM_WEB_QUEUE_QUERY_KEY } from "../useDicomWebQueue";
+import { useDicomWebQueue, DICOM_WEB_QUEUE_QUERY_KEY, QUEUE_PAGE_SIZE } from "../useDicomWebQueue";
 
 vi.mock("@/services/orthancClient", () => ({
   orthancClient: { listStudies: vi.fn(), listSeries: vi.fn(), listInstances: vi.fn() },
@@ -22,10 +22,10 @@ const listStudies = vi.mocked(orthancClient.listStudies);
 const listSeries = vi.mocked(orthancClient.listSeries);
 const getReport = vi.mocked(reportClient.getReport);
 
-const studyRecord = (studyId: string, patientId = "pat-1") => ({
+const studyRecord = (studyId: string, patientId = "pat-1", date = "20260601") => ({
   "0020000D": { Value: [studyId] },
   "00100020": { Value: [patientId] },
-  "00080020": { Value: ["20260601"] },
+  "00080020": { Value: [date] },
 });
 
 const reportPayload = (studyId: string) => ({
@@ -52,8 +52,8 @@ function wrapper(client: QueryClient) {
 const testClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
 
-function setup(client = testClient()) {
-  const view = renderHook(() => useDicomWebQueue(), { wrapper: wrapper(client) });
+function setup(client = testClient(), wantedReportId?: string) {
+  const view = renderHook(() => useDicomWebQueue(wantedReportId), { wrapper: wrapper(client) });
   return { ...view, client };
 }
 
@@ -136,5 +136,58 @@ describe("useDicomWebQueue", () => {
 
     expect(listStudies).toHaveBeenCalledTimes(2);
     expect(result.current.items[0].report.findingsText).toBe("Gespeichert");
+  });
+
+  describe("with more studies than one page", () => {
+    // Orthanc answers in no particular order, here the oldest first.
+    const TOTAL = QUEUE_PAGE_SIZE + 3;
+    const day = (index: number) => String(20260101 + index);
+    const newestFirst = Array.from({ length: TOTAL }, (_, i) => `queue-${day(TOTAL - 1 - i)}`);
+
+    beforeEach(() => {
+      listStudies.mockResolvedValue(
+        Array.from({ length: TOTAL }, (_, i) => studyRecord(day(i), "pat-1", day(i))),
+      );
+    });
+
+    it("starts with the newest and says how many are missing", async () => {
+      const { result } = setup();
+      await waitFor(() => expect(result.current.items).toHaveLength(QUEUE_PAGE_SIZE));
+      expect(result.current.items.map((item) => item.id)).toEqual(
+        newestFirst.slice(0, QUEUE_PAGE_SIZE),
+      );
+      expect(result.current.remainingCount).toBe(3);
+      // Only what is shown costs further requests.
+      expect(listSeries).toHaveBeenCalledTimes(QUEUE_PAGE_SIZE);
+
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.items).toHaveLength(TOTAL));
+      expect(result.current.items.map((item) => item.id)).toEqual(newestFirst);
+      expect(result.current.remainingCount).toBe(0);
+      expect(listStudies).toHaveBeenCalledTimes(1);
+    });
+
+    it("loads the report asked for, however old, and only once", async () => {
+      const { result } = setup(testClient(), `report-${day(0)}`);
+      await waitFor(() => expect(result.current.items).toHaveLength(QUEUE_PAGE_SIZE + 1));
+      expect(result.current.items[QUEUE_PAGE_SIZE].id).toBe(`queue-${day(0)}`);
+
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.items).toHaveLength(TOTAL));
+      expect(new Set(result.current.items.map((item) => item.id)).size).toBe(TOTAL);
+    });
+  });
+
+  it("leaves out series without images", async () => {
+    listStudies.mockResolvedValue([studyRecord("study-a")]);
+    listSeries.mockResolvedValue([
+      { "0020000E": { Value: ["sr"] }, "00080060": { Value: ["SR"] } },
+      { "0020000E": { Value: ["mr"] }, "00080060": { Value: ["MR"] } },
+    ]);
+    vi.mocked(orthancClient.listInstances).mockResolvedValue([]);
+
+    const { result } = setup();
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(result.current.items[0].study.series.map((series) => series.id)).toEqual(["mr"]);
   });
 });

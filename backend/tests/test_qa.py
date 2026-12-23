@@ -78,7 +78,7 @@ def test_delete_qa_rule(client):
 
 
 def test_qa_check_with_custom_rules(client):
-    """When custom rules exist, QA check uses them instead of hardcoded logic."""
+    """Custom rules are checked in addition to the built-in ones."""
     # Create a rule requiring findings
     client.post(
         "/api/v1/qa-rules",

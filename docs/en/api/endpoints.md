@@ -86,7 +86,8 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `GET /api/v1/reports/{report_id}/export-sr?format=json|dicom`
 
-- DICOM SR export (JSON or binary draft); audit event `report_exported`
+- DICOM SR export (JSON or a Basic Text SR); audit event `report_exported`
+- `dicom` also stores a signed report in the PACS. The header `X-Archived` says whether it is there (`true`/`false`); drafts never are. Exporting the same text again adds nothing; an addendum makes a new object in the same series
 
 `POST /api/v1/reports/asr-transcript`
 
@@ -94,7 +95,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/generate-impression`
 
-- AI impression; uses vLLM when enabled, otherwise mock
+- AI impression; uses vLLM when enabled, otherwise mock. `400` for an `image_paths` entry outside `IMAGE_STORAGE_DIR` and `/tmp/dicom`
 
 `POST /api/v1/reports/stream-impression`
 
@@ -102,7 +103,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/reports/qa-check`
 
-- QA checks; updates `qa_status` / `qa_warnings` when `report_id` is provided and the report is not finalized
+- QA checks. Updates `qa_status` / `qa_warnings` if `report_id` is given, the report is not finalized and the text is the saved one
 
 `GET /api/v1/reports/{report_id}/revisions`
 
@@ -178,7 +179,7 @@ Every route except the health check, login and logout needs a session. Auth beha
 
 `POST /api/v1/qa-rules`
 
-- Create a rule
+- Create a rule. Rules are checked in addition to the built-in ones
 
 `PATCH /api/v1/qa-rules/{rule_id}`
 

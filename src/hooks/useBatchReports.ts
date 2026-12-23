@@ -41,6 +41,7 @@ const resolveTurnaroundMinutes = (createdAt: string, updatedAt: string) => {
 };
 
 const BATCH_REPORTS_QUERY_KEY = ["batchReports"];
+const BATCH_REPORTS_LIMIT = 200;
 
 export function useBatchReports() {
   const { t } = useTranslation("batch");
@@ -55,7 +56,7 @@ export function useBatchReports() {
     isError: hasReportsError,
   } = useQuery<ReportResponsePayload[]>({
     queryKey: BATCH_REPORTS_QUERY_KEY,
-    queryFn: () => reportClient.listReports({ limit: 200 }),
+    queryFn: () => reportClient.listReports({ limit: BATCH_REPORTS_LIMIT }),
     // Coming back from the workspace, the reports opened there have to show.
     refetchOnMount: "always",
   });
@@ -88,9 +89,9 @@ export function useBatchReports() {
         patientName: study?.patientName ?? `Report ${report.id.slice(0, 8)}...`,
         mrn: study?.mrn ?? report.patientId,
         accessionNumber: study?.accessionNumber ?? fallbackAccession,
-        modality: study?.modality ?? "CT",
+        modality: study?.modality ?? "—",
         studyDescription: study?.studyDescription ?? tCommon("study.study"),
-        studyDate: study?.studyDate ?? report.createdAt.slice(0, 10),
+        studyDate: study?.studyDate || "—",
         status: report.status,
         qaStatus: report.qaStatus,
         assignedTo: report.approvedBy ?? "-",
@@ -129,5 +130,13 @@ export function useBatchReports() {
     onReportStatus: handleReportStatus,
   });
 
-  return { reports, updateReport, isLoading, errorMessage, wsConnected };
+  return {
+    reports,
+    /** There may be older reports that are not listed. */
+    isTruncated: reports.length >= BATCH_REPORTS_LIMIT,
+    updateReport,
+    isLoading,
+    errorMessage,
+    wsConnected,
+  };
 }

@@ -6,7 +6,9 @@ How the QA rule engine works, how to manage rules via the database, and how to a
 
 ## Overview
 
-The QA engine runs automatically every time a report is saved. It checks findings and impression text against a configurable set of rules stored in the `qa_rules` PostgreSQL table. Results appear inline in the reporting UI before sign-off.
+The QA engine runs automatically every time a report is saved. It checks findings and impression text. Results appear inline in the reporting UI before sign-off.
+
+Always checked, and not configurable: findings and impression are present (`fail`), findings have at least 50 characters (`warn`), and a "Rundherd" is a reminder of the Fleischner criteria (`warn`). The active rules in the `qa_rules` PostgreSQL table are checked in addition. They can make the result stricter, never milder.
 
 **Engine source:** `backend/app/qa_engine.py`  
 **Database model:** `backend/app/models.py` (`QARule`)  
@@ -146,7 +148,7 @@ docker compose exec db psql -U app app \
   "severity": "fail",
   "config_json": {
     "target": "impression",
-    "pattern": "\\[placeholder\\]|\\[insert\\]|TODO|FIXME",
+    "pattern": "^(?![\\s\\S]*(\\[placeholder\\]|\\[insert\\]|TODO|FIXME))",
     "case_sensitive": false,
     "message": "Impression contains placeholder text. Remove before approving."
   }
@@ -237,7 +239,7 @@ The overall QA score is:
 score = (passed_checks / total_checks) × 100
 ```
 
-Where `total_checks` excludes the synthetic `qa-overall` summary check.
+Here only your own rules count. The built-in checks have a score of their own: 92, or 78 with a warning, or 60 with a failure. The lower of the two is shown.
 
 The score appears in:
 - The QA panel in the report workspace (colour-coded: ≥90 green, 70–89 yellow, <70 red)

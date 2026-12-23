@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from ..audit import add_audit_event
-from ..dicom_client import store_sr
+from ..dicom_client import find_study, store_sr
 from ..models import Report, ReportAddendum
 from ..sr import build_sr_export
 from .exceptions import NotFoundError, ValidationError
+from .report_lock import is_final
 from .report_service import ReportService
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,8 @@ class ExportResult:
     content: bytes | str
     filename: str
     media_type: str
+    # Whether the PACS has it, too.
+    archived: bool = False
 
 
 class ExportService:
@@ -116,8 +119,11 @@ class ExportService:
     ) -> ExportResult:
         """Render the report as a structured report and record the export.
 
-        A DICOM SR is additionally archived to Orthanc via STOW-RS. That
-        archival is deliberately non-fatal: the radiologist asked for a file,
+        A DICOM SR of a signed report is additionally archived to Orthanc via
+        STOW-RS. A draft is not: the next version would not replace it there.
+        Exporting the same text again stores nothing new, see ``app.sr``.
+
+        The archival is deliberately non-fatal: the radiologist asked for a file,
         and an unreachable PACS is no reason to withhold one that was built
         successfully. The failure is logged and the audit event records a null
         ``orthanc_url``, which is what distinguishes an unarchived export from
@@ -132,12 +138,22 @@ class ExportService:
         if normalized not in SR_FORMATS:
             raise ValidationError("Unsupported SR export format")
 
-        content, filename, media_type = build_sr_export(report, normalized, self._addenda(report))
+        study: dict | None = None
+        if normalized == "dicom":
+            try:
+                study = find_study(report.study_id)
+            except RuntimeError as exc:
+                logger.warning("Study lookup for the SR export failed: %s", exc)
+
+        content, filename, media_type = build_sr_export(
+            report, normalized, self._addenda(report), study
+        )
 
         orthanc_url: str | None = None
-        if normalized == "dicom" and isinstance(content, (bytes, bytearray)):
+        # Without the study there is no patient to file it under.
+        if study is not None and is_final(report):
             try:
-                orthanc_url = store_sr(report.study_id, bytes(content))
+                orthanc_url = store_sr(report.study_id, content)
                 report.dicom_sr_orthanc_url = orthanc_url
             except RuntimeError as exc:
                 logger.warning("STOW-RS archival failed (non-fatal): %s", exc)
@@ -152,7 +168,12 @@ class ExportService:
             },
         )
 
-        return ExportResult(content=content, filename=filename, media_type=media_type)
+        return ExportResult(
+            content=content,
+            filename=filename,
+            media_type=media_type,
+            archived=orthanc_url is not None,
+        )
 
     # ------------------------------------------------------------------
     # PDF

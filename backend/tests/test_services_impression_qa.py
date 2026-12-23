@@ -165,13 +165,38 @@ def test_evaluate_falls_back_to_the_builtin_checks(db):
     assert 0.0 <= score <= 100.0
 
 
-def test_configured_rules_replace_the_builtin_checks(db):
-    _add_rule(db, name="Findings required")
+def test_configured_rules_add_to_the_builtin_checks(db):
+    _add_rule(db, name="Findings required", severity="warn")
 
-    checks, _warnings, failures, _score = QAService(db).evaluate("", "Beurteilung")
-    # The engine appends its own overall check; everything before it is the rules.
-    assert [c.name for c in checks[:-1]] == ["Findings required"]
-    assert failures == ["Befund fehlt"]
+    checks, warnings, failures, score = QAService(db).evaluate("", "Beurteilung")
+    assert [c.name for c in checks] == [
+        "Findings vorhanden",
+        "Impression vorhanden",
+        "Findings required",
+        "QA Gesamtstatus",
+    ]
+    assert (warnings, failures) == (["Befund fehlt"], ["Findings fehlen"])
+    assert checks[-1].status == "fail"
+    assert score == 0.0
+
+
+def test_a_failing_rule_fails_a_text_that_passes_the_builtin_checks(db):
+    rule = _add_rule(db, name="Comparison")
+    rule.rule_type = "required_keyword"
+    rule.config_json = {"keyword": "Vergleich", "message": "Vergleich fehlt"}
+    db.commit()
+
+    checks, _warnings, failures, _score = QAService(db).evaluate("Herz normal groß. " * 5, "o.B.")
+    assert failures == ["Vergleich fehlt"]
+    assert checks[-1].status == "fail"
+
+
+def test_a_critical_finding_rule_does_not_switch_the_checks_off(db):
+    _add_rule(db, name="Myelonkompression").rule_type = "critical_finding"
+    db.commit()
+
+    assert QAService(db).evaluate("", "") == QAService(db).evaluate(None, None)
+    assert QAService(db).evaluate("", "")[2] == ["Findings fehlen", "Impression fehlt"]
 
 
 def test_inactive_rules_do_not_count_as_configuration(db):
@@ -209,6 +234,9 @@ def test_run_without_report_id_stores_nothing(db):
 def test_run_writes_the_verdict_onto_the_report(db, sample_report):
     report_id = sample_report["id"]
     _add_rule(db, name="Findings required")
+    db.get(Report, report_id).findings_text = ""
+    db.get(Report, report_id).impression_text = ""
+    db.commit()
 
     result = QAService(db).run(QACheckRequest(report_id=report_id, findings_text=""))
 
@@ -231,11 +259,34 @@ def test_run_writes_the_verdict_onto_the_report(db, sample_report):
     assert metadata["checks_count"] == len(result.checks)
 
 
+def test_the_verdict_on_another_text_does_not_reach_the_report(client, db, sample_report):
+    report_id = sample_report["id"]
+    body = {
+        "report_id": report_id,
+        "findings_text": "Herz normal groß, Lunge frei belüftet, kein Erguss.",
+        "impression_text": "Unauffällig",
+    }
+    with patch("app.api.reports.broadcast_status") as broadcast:
+        assert client.post("/api/v1/reports/qa-check", json=body).json()["passes"] is True
+        broadcast.assert_not_called()
+
+        assert db.get(Report, report_id).qa_status == "pending"
+        # The run itself stays on record.
+        assert db.query(QACheckResult).filter_by(report_id=report_id).count() == 1
+
+        client.patch(f"/api/v1/reports/{report_id}", json=body)
+        broadcast.reset_mock()
+        client.post("/api/v1/reports/qa-check", json=body)
+        broadcast.assert_called_once()
+    db.expire_all()
+    assert db.get(Report, report_id).qa_status == "pass"
+
+
 def test_run_stores_a_check_for_a_report_that_does_not_exist(db):
     """Unsaved text is still worth checking, so a missing report is not an error."""
     result = QAService(db).run(QACheckRequest(report_id="not-saved-yet", findings_text="Befund"))
 
-    assert result.persisted is True
+    assert result.persisted is False
     stored = db.query(QACheckResult).filter(QACheckResult.report_id == "not-saved-yet").one()
     assert stored.status == result.status
     assert _audit_events(db, "qa_check_run")[0].study_id is None

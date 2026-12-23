@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from ..models import Report
-
-# "approved" is no longer written, but older rows may carry it.
-FINAL_STATUSES = frozenset({"approved", "finalized"})
+from ..models import FINAL_STATUSES, Report
 
 
 def is_final(report: Report) -> bool:

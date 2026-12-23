@@ -137,7 +137,7 @@ export const mapAuditEventsToEntries = (events: AuditEventResponse[]): AuditLogE
  */
 export const enrichEntriesWithStudyDetails = (
   entries: AuditLogEntry[],
-  studyMap: Record<string, StudyLookupEntry>,
+  studyMap: Record<string, StudyLookupEntry | null>,
 ): AuditLogEntry[] => {
   if (entries.length === 0) return entries;
 

@@ -32,7 +32,7 @@ const buildPlaceholderStudy = (isLoading: boolean): Study => ({
   id: "unknown",
   patientId: "unknown",
   accessionNumber: "-",
-  modality: "CT",
+  modality: "—",
   studyDate: "",
   studyDescription: isLoading ? "Lade Studien..." : "Keine Studien",
   referringPhysician: "-",

@@ -112,7 +112,10 @@
   "queue": {
     "title": "Queue",
     "pending": "Pending",
-    "empty": "No items in queue"
+    "empty": "No items in queue",
+    "shown": "{{shown}} of {{total}} studies",
+    "loadMore": "Load older",
+    "loadingMore": "Loading …"
   },
   "priorStudies": {
     "title": "Prior Studies",

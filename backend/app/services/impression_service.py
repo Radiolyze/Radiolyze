@@ -29,6 +29,7 @@ from ..utils.hashing import compute_input_hash
 from ..utils.inference import build_image_metadata, build_output_summary
 from ..utils.time import utc_now
 from .exceptions import NotFoundError, UpstreamError
+from .image_paths import validate_image_paths
 
 logger = logging.getLogger(__name__)
 
@@ -112,8 +113,12 @@ class ImpressionService:
 
         Raises ``NotFoundError`` if the named report does not exist — the text
         has already been generated at that point and is deliberately not
-        returned, matching the pre-existing behaviour of the route.
+        returned, matching the pre-existing behaviour of the route. Raises
+        ``ValidationError`` for an image path the client may not name.
         """
+        payload = payload.model_copy(
+            update={"image_paths": validate_image_paths(payload.image_paths)}
+        )
         text, confidence, model_name, metadata = await self._call_model(payload)
         generated_at = utc_now()
 

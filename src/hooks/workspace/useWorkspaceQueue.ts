@@ -5,7 +5,10 @@ import { useDicomWebQueue } from "@/hooks/useDicomWebQueue";
 import { useReportStatusSync } from "@/hooks/useReportStatusSync";
 import type { ReportStatusPayload } from "@/hooks/useWebSocket";
 
-export interface UseWorkspaceQueueResult {
+export interface UseWorkspaceQueueResult extends Pick<
+  ReturnType<typeof useDicomWebQueue>,
+  "remainingCount" | "loadMore" | "isLoadingMore"
+> {
   /** The worklist, with live WebSocket status folded into each report. */
   queueItems: QueueItem[];
   isLoading: boolean;
@@ -24,8 +27,8 @@ export interface UseWorkspaceQueueResult {
  * alone here: the DICOMweb query supplies the items and the WebSocket supplies
  * the QA/AI status they are drawn with, so the page only ever wants the merge.
  */
-export function useWorkspaceQueue(): UseWorkspaceQueueResult {
-  const { items, isLoading, error, updateReport } = useDicomWebQueue();
+export function useWorkspaceQueue(initialReportId?: string | null): UseWorkspaceQueueResult {
+  const { items, isLoading, error, updateReport, ...older } = useDicomWebQueue(initialReportId);
 
   // Defensive: when DICOMweb requests fail, ensure we never call .map on non-arrays.
   const queueItems = useMemo(() => (Array.isArray(items) ? items : []), [items]);
@@ -44,6 +47,7 @@ export function useWorkspaceQueue(): UseWorkspaceQueueResult {
   }, [error]);
 
   return {
+    ...older,
     queueItems: enhancedQueueItems,
     isLoading,
     wsConnected: isConnected,
