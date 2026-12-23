@@ -143,6 +143,19 @@ for the full history.
 - The browser waits for an AI job as long as the backend works on it. It gave up
   after two minutes, or as soon as the report was saved meanwhile.
 - Deleting a running segmentation stops the calculation.
+- **New:** `docker/compose/prod.yml` for production: the built web app behind
+  nginx with HTTPS, services that start again by themselves, limited logs, no demo
+  studies. See `docs/en/admin/deployment.md#production`.
+- **Removed:** `docker/compose/tls.yml`. It passed everything on to the
+  development server, which refuses foreign host names. Use `prod.yml`.
+- The production image shows studies. Without a variable set while building, it
+  asked every workstation for `localhost:8042`. It also lost the headers for web
+  workers, and kept asking the old address after the backend was recreated.
+- Request limits count per user instead of per address, and logins per account
+  and address. Behind a proxy all users shared five login attempts a minute.
+- Settings from `env.example` reach the containers. About 25 of them had no effect
+  in Docker, among them `JWT_EXPIRE_MINUTES` and `RATE_LIMIT_DEFAULT`.
+- `.env` and `certs/` are kept out of the images, and `certs/` out of git.
 
 ### Added
 

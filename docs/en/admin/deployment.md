@@ -37,7 +37,8 @@ Ensure these ports are available and, if needed, opened in your firewall:
 
 | Port | Service | Open to | Opened with |
 |---|---|---|---|
-| 5173 | Frontend UI (dev) or 80/443 (prod) | Client workstations | `FRONTEND_BIND` (80/443: TLS overlay) |
+| 80, 443 | Web server ([production](#production)) | Client workstations | open; `HTTP_BIND` restricts it |
+| 5173 | Development server | — | `FRONTEND_BIND` |
 | 8000 | Backend API | Frontend only (internal) | — |
 | 8042 | Orthanc DICOMweb / UI | Modalities, admin workstations | `ORTHANC_HTTP_BIND` |
 | 4242 | DICOM C-STORE (Orthanc) | Modalities | `ORTHANC_DICOM_BIND` |
@@ -180,7 +181,7 @@ For a per-service breakdown (database, Redis, vLLM, MedASR, segmenter, Orthanc),
 
 ## Step 5: Verify DICOM Data
 
-On first start, sample DICOM studies load automatically (controlled by `ORTHANC_SEED_URLS` in `.env`).
+On first start, sample DICOM studies load automatically, but not with [`prod.yml`](#production). `ORTHANC_SEED_ENABLED=false` in `.env` turns that off, `ORTHANC_SEED_MODE` selects them (`minimal`, `mri`, `ct`, `multiframe`, `us`, `rg`, `compression`, `color`, `full`).
 
 Check that studies are available:
 
@@ -195,7 +196,8 @@ Open the Orthanc web UI at `http://localhost:8042` to browse studies visually.
 
 ## Step 6: Open the Application
 
-Navigate to `http://localhost:5173` (or your server's hostname if not on localhost).
+Navigate to `http://localhost:5173`. This is the development server. For use from
+other machines set up [Production](#production).
 
 The worklist should display the loaded studies. Click any study to open the viewer.
 
@@ -205,80 +207,102 @@ The worklist should display the loaded studies. Click any study to open the view
 
 Before clinical use, complete all of these:
 
-- [ ] **TLS / HTTPS** — terminate TLS at NGINX or another reverse proxy (see below, or the [TLS overlay](#adding-https-nginx-reverse-proxy))
+- [ ] **Production setup with HTTPS** — see [Production](#production)
 - [ ] **Orthanc credentials changed** — replace default `orthanc/orthanc`
 - [ ] **PostgreSQL credentials changed** — set strong DB passwords in `.env`
 - [ ] **JWT secrets set** — generate random secrets for token signing
-- [ ] **Firewall rules applied** — only expose ports 80/443 to clients; keep 5432, 6379, 8000 internal
+- [ ] **Firewall rules applied** — only expose ports 80/443 to clients; the rest is closed with `prod.yml`
 - [ ] **Backup configured** — see [Backup and Recovery](backup-recovery.md)
 - [ ] **Monitoring set up** — see [Observability Guide](../operations/observability.md)
 - [ ] **Security hardening complete** — see [Security Hardening](security-hardening.md)
 
 ---
 
-## Adding HTTPS (NGINX Reverse Proxy)
+## Production
 
-### Option A: the built-in TLS overlay (recommended)
+`docker/compose/prod.yml` turns the setup into one for clinical networks: the
+built web app behind nginx with HTTPS instead of the development server, services
+that start again after a crash or a reboot, no demo studies, and only the web
+server open to other machines.
 
-`docker/compose/tls.yml` adds a `reverse-proxy` service (NGINX) that
-terminates HTTPS on 443, redirects 80 → 443, sends HSTS, and proxies
-everything to the `frontend` service:
+**1. Certificate.** Put it into `certs/` as `fullchain.pem` and `privkey.pem`,
+as files, not as links. It comes from your institution's PKI or, for a server
+that can be reached from the internet, from Let's Encrypt.
+
+**2. Settings** in `.env`, in addition to the secrets from step 2:
 
 ```bash
-mkdir -p certs
-# Copy/symlink your certificate here as certs/fullchain.pem + certs/privkey.pem
-# (Certbot/Let's Encrypt, or your institution's PKI for air-gapped networks —
-# not appropriate to run Certbot's automated HTTP-01 challenge in that case).
+COMPOSE_FILE=docker-compose.yml:docker/compose/prod.yml
+# With a GPU:
+# COMPOSE_FILE=docker-compose.yml:docker/compose/gpu.yml:docker/compose/prod.yml
+# COMPOSE_PROFILES=gpu
 
-echo "NGINX_SERVER_NAME=radiolyze.yourhospital.example" >> .env
-echo "ENABLE_HSTS=true" >> .env
-
-docker compose -f docker-compose.yml -f docker/compose/tls.yml up --build -d
+ORTHANC_DICOM_BIND=10.1.2.3   # address of this server in the network of the modalities
 ```
 
-See `env.example` for the full list of `TLS_*` variables (cert paths, certs
-directory). The overlay's NGINX config lives in
-`docker/nginx-tls.conf.template`, rendered at container startup — see the
-comments in that file if you need to adjust it (e.g. to point at the
-production `docker/Dockerfile.frontend` image on port 8080 instead of the
-Vite dev server on 5173).
+**3. Start and check:**
 
-### Option B: an external reverse proxy
+```bash
+docker compose up --build -d
+curl https://radiolyze.yourhospital.example/api/v1/health   # {"status":"ok"}
+```
 
-If you'd rather run NGINX outside of Docker (e.g. a host-level install
-already managing other services), point it at the stack's exposed ports
-instead:
+The backend refuses to start with a weak `JWT_SECRET_KEY`, and as long as an
+admin still has the password `admin`. It no longer listens on
+`localhost:8000`; use the public address instead.
+
+### Renewing the certificate
+
+Replace the files in `certs/`, then:
+
+```bash
+docker compose exec frontend nginx -s reload
+```
+
+With Certbot, `certbot certonly --webroot -w /opt/radiolyze/certs/acme -d <name>`
+works while Radiolyze runs. Copy the files and reload in a `--deploy-hook`. For
+the very first certificate use `--standalone` before the first start.
+
+### Behind a proxy of your own
+
+If another proxy already terminates TLS, leave the certificate out and tell nginx
+whom to believe about the address of the client:
+
+```bash
+TLS_CERT_PATH=
+HTTP_BIND=127.0.0.1
+HTTP_PORT=8080
+HTTPS_PORT=8443               # unused
+TRUSTED_PROXIES=172.16.0.0/12 # a proxy on the same host arrives from Docker's network
+```
 
 ```nginx
-# /etc/nginx/sites-available/radiolyze
-server {
-    listen 80;
-    server_name radiolyze.yourhospital.example;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name radiolyze.yourhospital.example;
-
-    ssl_certificate     /etc/ssl/certs/radiolyze.crt;
-    ssl_certificate_key /etc/ssl/private/radiolyze.key;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-
-    # HSTS
-    add_header Strict-Transport-Security "max-age=31536000" always;
-
-    # Frontend (dev server proxies /api and /dicom-web itself — see vite.config.ts)
-    location / {
-        proxy_pass http://localhost:5173;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    client_max_body_size 30m;
+    proxy_read_timeout 300s;
 }
 ```
 
-Either way, use [Certbot](https://certbot.eff.org/) for free Let's Encrypt certificates (not appropriate for air-gapped hospital networks — use your institution's PKI instead).
+Users then still have to come in over HTTPS, because the session cookie is only
+sent there.
+
+### Moving an existing installation
+
+The data stays, because the volumes are the same.
+
+1. [Back up](backup-recovery.md).
+2. Change the admin password if it is still `admin`, see
+   [Managing user accounts](#managing-user-accounts).
+3. Set `COMPOSE_FILE` as above. Remove `NGINX_SERVER_NAME` and `ENABLE_HSTS`;
+   nginx sends HSTS by itself. `docker/compose/tls.yml` no longer exists.
+4. `docker compose up --build -d --remove-orphans`
+5. Delete the demo studies in Orthanc's own interface if they were loaded.
 
 ---
 
@@ -388,9 +412,9 @@ sudo lsof -i :5173   # or 8000, 8042
 
 **No studies in worklist after startup:**
 ```bash
-docker compose logs backend | grep -i seed
-# Restart backend if seed failed:
-docker compose restart backend
+docker compose logs orthanc-seeder
+# Load them again:
+docker compose up orthanc-seeder
 ```
 
 **GPU not detected:**

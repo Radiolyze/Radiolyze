@@ -37,7 +37,7 @@ services:
 
   segmenter:
     build:
-      context: ../../services/segmenter
+      context: ./services/segmenter
       dockerfile: Dockerfile.rocm
     image: radiolyze-segmenter-rocm
     devices:

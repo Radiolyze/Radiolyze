@@ -33,6 +33,7 @@ public/workers
 *.sln
 *.sw?
 .env
+/certs/
 
 # Python
 __pycache__/

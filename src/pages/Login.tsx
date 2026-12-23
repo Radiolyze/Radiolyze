@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Activity, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ApiError } from "@/services/apiClient";
 import { authClient } from "@/services/authClient";
 import { logger } from "@/lib/logger";
 
@@ -31,7 +32,8 @@ export default function Login() {
       navigate("/");
     } catch (err) {
       logger.debug("[Login] Login attempt failed", err);
-      setError(t("auth.invalidCredentials"));
+      const isLimited = err instanceof ApiError && err.status === 429;
+      setError(t(isLimited ? "auth.tooManyAttempts" : "auth.invalidCredentials"));
       triggerShake();
     } finally {
       setLoading(false);

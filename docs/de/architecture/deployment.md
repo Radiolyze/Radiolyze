@@ -29,15 +29,13 @@ GPU Services sind als Overlay verfuegbar:
 - MedASR (Speech) via `docker/compose/gpu.yml`
 - AMD ROCm Overlay via `docker/compose/rocm.yml` (Image: `vllm-rocm`)
 
-Optionale Services: NGINX (`docker/compose/tls.yml`-Overlay — TLS-Terminierung vor dem Stack, siehe [Deployment-Leitfaden — HTTPS hinzufügen](../admin/deployment.md#https-hinzufugen-nginx-reverse-proxy)).
+Produktion: `docker/compose/prod.yml` (fertig gebaute Web-App hinter nginx mit HTTPS, Neustarts, keine Demo-Studien), siehe [Deployment-Leitfaden](../admin/deployment.md#produktion).
 
 ### Orthanc Hinweise
 
 - Default Login (lokal): `orthanc / orthanc`
 - DICOMweb Root: `/dicom-web`
-- Seeder via `ORTHANC_SEED_ENABLED` + `ORTHANC_SEED_URLS` steuerbar.
-  Beispiel (Komma-separiert):
-  `https://github.com/pydicom/pydicom-data/raw/master/data_store/data/CT_small.dcm,https://github.com/pydicom/pydicom-data/raw/master/data_store/data/MR_small.dcm,https://github.com/pydicom/pydicom-data/raw/master/data_store/data/CR_small.dcm`
+- Seeder via `ORTHANC_SEED_ENABLED` und `ORTHANC_SEED_MODE` steuerbar; nicht Teil des Produktions-Setups.
 
 ## Zielumgebungen
 

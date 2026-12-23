@@ -132,7 +132,7 @@ def _cookie_is_secure() -> bool:
     developer can exercise the production cookie behavior locally over HTTPS.
     """
     override = os.getenv("COOKIE_SECURE")
-    if override is not None:
+    if override:
         return override.lower() == "true"
     return is_production_env()
 

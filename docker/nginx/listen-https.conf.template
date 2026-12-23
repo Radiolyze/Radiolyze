@@ -1,0 +1,36 @@
+server {
+    listen 8080;
+    server_name _;
+    access_log off;
+
+    location = /healthz {
+        return 200 "ok\n";
+    }
+
+    # For certificates from Let's Encrypt:
+    # certbot certonly --webroot -w <certificate directory>/acme
+    location /.well-known/acme-challenge/ {
+        root /etc/nginx/certs/acme;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name _;
+
+    ssl_certificate     ${TLS_CERT_PATH};
+    ssl_certificate_key ${TLS_KEY_PATH};
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE+AESGCM:ECDHE+CHACHA20;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 10m;
+    ssl_session_tickets off;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    include /etc/nginx/app.conf;
+}

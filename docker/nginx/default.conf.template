@@ -1,0 +1,38 @@
+# Rendered into /etc/nginx/conf.d/default.conf by render-config.sh.
+
+log_format without_query '$remote_addr [$time_local] "$request_method $uri $server_protocol" '
+                         '$status $body_bytes_sent $request_time';
+
+# "resolve": Docker gives a container a new address when it is recreated, for
+# example by an update. nginx would keep asking the old one.
+resolver ${NGINX_RESOLVER} valid=10s;
+
+upstream backend {
+    zone backend 64k;
+    server backend:8000 resolve;
+    keepalive 16;
+}
+
+upstream orthanc {
+    zone orthanc 64k;
+    server orthanc:8042 resolve;
+    keepalive 16;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    "" "";
+}
+
+# Files in /assets/ have a hash in their name. Everything else has to be asked
+# for again, or browsers would keep an old version after an update. An empty
+# value sends no header: API and DICOMweb answers keep their own.
+map $uri $app_cache_control {
+    default "no-cache";
+    ~^/assets/ "public, max-age=31536000, immutable";
+    ~^/(api|dicom-web)/ "";
+}
+
+${REAL_IP_CONFIG}
+
+include /etc/nginx/listen.conf;

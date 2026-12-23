@@ -4,6 +4,7 @@
     "tagline": "AI-powered Radiology Reporting"
   },
   "auth": {
+    "tooManyAttempts": "Too many attempts. Please wait a minute.",
     "invalidCredentials": "Invalid credentials",
     "loginPrompt": "Please log in",
     "username": "Username",

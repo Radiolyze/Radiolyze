@@ -177,7 +177,10 @@ Then hard-reload in the browser (`Ctrl+Shift+R`) with cache disabled in DevTools
 **Orthanc Login** (local development): `orthanc` / `orthanc`
 
 Sample DICOM data is loaded automatically on first start.
-Configurable via `ORTHANC_SEED_URLS` (comma-separated).
+`ORTHANC_SEED_ENABLED=false` in `.env` turns that off.
+
+For use from other machines, with HTTPS and without demo data, see
+[Production](docs/en/admin/deployment.md#production).
 
 ## Configuration
 
@@ -230,8 +233,9 @@ docker/
 ├── Dockerfile.frontend     # Production build (nginx)
 ├── Dockerfile.dev          # Dev container (Vite HMR)
 ├── Dockerfile.rocm         # AMD ROCm vLLM build
-├── nginx.conf              # Nginx configuration
+├── nginx/                  # Its configuration
 └── compose/
+    ├── prod.yml            # Production: HTTPS, restarts, no demo data
     ├── gpu.yml             # NVIDIA GPU overlay
     ├── rocm.yml            # AMD ROCm overlay
     └── whisper.yml         # Whisper ASR overlay

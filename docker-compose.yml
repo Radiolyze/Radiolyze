@@ -16,6 +16,28 @@
 # before ufw/firewalld, so a host firewall does not protect a port published on
 # all interfaces. The ones other machines may need are opened one by one with
 # the *_BIND variables, e.g. ORTHANC_DICOM_BIND=0.0.0.0 for the modalities.
+
+# Settings from .env that a container only gets if they are set there. The
+# defaults are in the code. tests/test_compose_env.py checks that nothing
+# documented in env.example is missing.
+x-ai-settings: &ai-settings
+  PROMPT_CONFIG_ENABLED: ${PROMPT_CONFIG_ENABLED:-true}
+  PROMPT_CACHE_TTL:
+  PROMPT_MAX_LENGTH:
+  VLLM_MAX_TOKENS: ${VLLM_MAX_TOKENS:-4096}
+  VLLM_GUIDED_JSON: ${VLLM_GUIDED_JSON:-true}
+  VLLM_SCHEMA_STRICT:
+  VLLM_TEMPERATURE:
+  VLLM_TOP_P:
+  SEGMENTER_PREPROCESS_TIMEOUT:
+  SEGMENTATION_QUEUE_NAME: ${SEGMENTATION_QUEUE_NAME:-segmentation}
+  SEGMENTATION_JOB_TIMEOUT: ${SEGMENTATION_JOB_TIMEOUT:-1800}
+  SEGMENTATION_POLL_INTERVAL:
+  QUEUE_RETRY_MAX:
+  QUEUE_RETRY_INTERVALS:
+  DEAD_LETTER_TTL:
+  ENABLE_TRACING: ${ENABLE_TRACING:-true}
+
 services:
   backend:
     build:
@@ -33,6 +55,16 @@ services:
       timeout: 10s
       retries: 3
     environment:
+      <<: *ai-settings
+      JWT_EXPIRE_MINUTES:
+      COOKIE_SECURE:
+      ENABLE_HSTS:
+      RATE_LIMIT_DEFAULT:
+      RATE_LIMIT_TRUST_PROXY_HEADERS:
+      WS_HEARTBEAT_INTERVAL_SECONDS:
+      WS_IDLE_TIMEOUT_SECONDS:
+      WS_ALLOW_QUERY_TOKEN:
+      SEGMENTATION_AUDIT_MESH_DOWNLOADS:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD - see env.example}@db:5432/${POSTGRES_DB:-app}
       # Signs the auth cookie. Never defaulted here: backend/app/auth.py only
       # refuses to start on a weak secret when ENVIRONMENT is production or
@@ -49,15 +81,12 @@ services:
       INFERENCE_MODEL_VERSION: medgemma-radiology
       INFERENCE_JOB_TIMEOUT: "600"
       INFERENCE_RESULT_TTL: "3600"
-      PROMPT_CONFIG_ENABLED: "true"
       VLLM_ENABLED: "false"
       VLLM_BASE_URL: http://vllm-medgemma:8000/v1
       VLLM_MODEL_NAME: medgemma-radiology
       VLLM_REQUEST_TIMEOUT: "120"
       VLLM_FALLBACK_TO_MOCK: ${VLLM_FALLBACK_TO_MOCK:-false}
       VLLM_DEFAULT_CONFIDENCE: "0.0"
-      VLLM_MAX_TOKENS: "4096"
-      VLLM_GUIDED_JSON: "true"
       MEDASR_ENABLED: "true"
       MEDASR_BASE_URL: http://medasr:8001
       MEDASR_TRANSCRIBE_PATH: /v1/audio/transcriptions
@@ -68,14 +97,12 @@ services:
       DICOM_WEB_BASE_URL: http://orthanc:8042/dicom-web
       DICOM_WEB_USERNAME: ${ORTHANC_USERNAME:-orthanc}
       DICOM_WEB_PASSWORD: ${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD - see env.example}
-      DRIFT_SCHEDULE_HOURS: "24"
-      DRIFT_WINDOW_DAYS: "7"
-      DRIFT_BASELINE_DAYS: "7"
+      DRIFT_SCHEDULE_HOURS: ${DRIFT_SCHEDULE_HOURS:-24}
+      DRIFT_WINDOW_DAYS: ${DRIFT_WINDOW_DAYS:-7}
+      DRIFT_BASELINE_DAYS: ${DRIFT_BASELINE_DAYS:-7}
       SEGMENTER_URL: http://segmenter:8200
       SEGMENTER_API_KEY: ${SEGMENTER_API_KEY:?set SEGMENTER_API_KEY - see env.example}
       SEGMENTATION_DATA_DIR: /data/segmentations
-      SEGMENTATION_JOB_TIMEOUT: ${SEGMENTATION_JOB_TIMEOUT:-1800}
-      ENABLE_TRACING: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
     volumes:
       - seg-data:/data/segmentations
@@ -112,21 +139,19 @@ services:
           cpus: "2"
           memory: 2g
     environment:
+      <<: *ai-settings
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD - see env.example}@db:5432/${POSTGRES_DB:-app}
       REDIS_URL: redis://redis:6379/0
       INFERENCE_QUEUE_NAME: inference
       INFERENCE_MODEL_VERSION: medgemma-radiology
       INFERENCE_JOB_TIMEOUT: "600"
       INFERENCE_RESULT_TTL: "3600"
-      PROMPT_CONFIG_ENABLED: "true"
       VLLM_ENABLED: "false"
       VLLM_BASE_URL: http://vllm-medgemma:8000/v1
       VLLM_MODEL_NAME: medgemma-radiology
       VLLM_REQUEST_TIMEOUT: "120"
       VLLM_FALLBACK_TO_MOCK: ${VLLM_FALLBACK_TO_MOCK:-false}
       VLLM_DEFAULT_CONFIDENCE: "0.0"
-      VLLM_MAX_TOKENS: "4096"
-      VLLM_GUIDED_JSON: "true"
       MEDASR_ENABLED: "true"
       MEDASR_BASE_URL: http://medasr:8001
       MEDASR_TRANSCRIBE_PATH: /v1/audio/transcriptions
@@ -140,8 +165,6 @@ services:
       SEGMENTER_URL: http://segmenter:8200
       SEGMENTER_API_KEY: ${SEGMENTER_API_KEY:?set SEGMENTER_API_KEY - see env.example}
       SEGMENTATION_DATA_DIR: /data/segmentations
-      SEGMENTATION_JOB_TIMEOUT: ${SEGMENTATION_JOB_TIMEOUT:-1800}
-      ENABLE_TRACING: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       OTEL_SERVICE_NAME: radiolyze-worker
     volumes:
@@ -160,7 +183,7 @@ services:
   # it. It only follows the segmenter, which does the work.
   worker-segmentation:
     <<: *worker
-    command: ["python", "-m", "app.worker", "segmentation"]
+    command: ["python", "-m", "app.worker", "${SEGMENTATION_QUEUE_NAME:-segmentation}"]
     deploy:
       resources:
         limits:
@@ -193,6 +216,10 @@ services:
       VITE_AUDIT_LOG_URL: /api/v1/audit-log
       VITE_DICOM_WEB_URL: /dicom-web
       VITE_USE_MOCK_QUEUE: "false"
+      VITE_INFERENCE_MAX_FRAMES_CURRENT:
+      VITE_INFERENCE_MAX_FRAMES_PRIOR:
+      VITE_DICOM_WEB_USERNAME:
+      VITE_DICOM_WEB_PASSWORD:
     depends_on:
       - backend
       - orthanc
@@ -236,9 +263,9 @@ services:
       ORTHANC_URL: http://orthanc:8042
       ORTHANC_USERNAME: ${ORTHANC_USERNAME:-orthanc}
       ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD - see env.example}
-      ORTHANC_SEED_ENABLED: "true"
+      ORTHANC_SEED_ENABLED: ${ORTHANC_SEED_ENABLED:-true}
       # Seed modes: minimal, mri, ct, multiframe, us, rg, compression, color, full
-      ORTHANC_SEED_MODE: "full"
+      ORTHANC_SEED_MODE: ${ORTHANC_SEED_MODE:-full}
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
 
   db:
@@ -386,9 +413,15 @@ services:
       DICOM_WEB_BASE_URL: http://orthanc:8042/dicom-web
       DICOM_WEB_USERNAME: ${ORTHANC_USERNAME:-orthanc}
       DICOM_WEB_PASSWORD: ${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD - see env.example}
-      BONE_HU_THRESHOLD: "300"
-      SEGMENTER_MAX_PARALLEL_WADO: "8"
+      BONE_HU_THRESHOLD: ${BONE_HU_THRESHOLD:-300}
+      SEGMENTER_MAX_PARALLEL_WADO: ${SEGMENTER_MAX_PARALLEL_WADO:-8}
       SEGMENTER_MAX_PARALLEL_JOBS: ${SEGMENTER_MAX_PARALLEL_JOBS:-1}
+      MESH_MAX_FACES:
+      SEGMENTATION_GENERATE_DICOM_SEG:
+      MEDGEMMA_VOLUME_MAX_SLICES:
+      MEDGEMMA_VOLUME_WINDOW_PRESET:
+      MEDGEMMA_VOLUME_STRATEGY:
+      MEDGEMMA_VOLUME_RESIZE:
       SEGMENTER_API_KEY: ${SEGMENTER_API_KEY:?set SEGMENTER_API_KEY - see env.example}
     volumes:
       - seg-data:/data/segmentations

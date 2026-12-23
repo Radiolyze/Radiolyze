@@ -7,6 +7,7 @@
 
 services:
   whisper-asr:
+    restart: unless-stopped
     # hwdsl2/whisper-server doesn't publish version tags, only latest/cuda —
     # pinned to today's `latest` digest for reproducibility. Bump periodically
     # via `docker manifest inspect hwdsl2/whisper-server:latest`.

@@ -78,9 +78,9 @@ if [ -f "$BACKUP/segmentations.tar.gz" ]; then
 fi
 
 echo "Starting ..."
-# Also brings the schema of an older backup up to date ("migrate"). Without the
-# seeder, which would add demo studies.
-docker compose up -d --scale orthanc-seeder=0
+# Also brings the schema of an older backup up to date ("migrate"), and must not
+# add demo studies.
+ORTHANC_SEED_ENABLED=false docker compose up -d
 
 sql << 'SQL'
 \c :db

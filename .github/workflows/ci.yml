@@ -169,6 +169,20 @@ jobs:
       - run: shellcheck scripts/backup.sh scripts/restore.sh scripts/tests/backup-restore.sh
       - run: ./scripts/tests/backup-restore.sh
 
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+      - run: shellcheck scripts/tests/production.sh docker/nginx/render-config.sh
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: ./scripts/tests/production.sh
+
   docker-build:
     runs-on: ubuntu-latest
     needs: [backend-lint-test, frontend-lint-test, segmenter-test, docs-mkdocs]

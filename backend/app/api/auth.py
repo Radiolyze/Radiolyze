@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import AfterValidator, BaseModel
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from ..auth import (
 )
 from ..deps import get_current_user, get_db, require_admin, user_from_token
 from ..models import User
+from ..rate_limiter import get_client_ip
 from ..utils.time import IsoDateTime, utc_now
 
 router = APIRouter()
@@ -76,6 +78,28 @@ def _to_response(user: User) -> UserResponse:
     )
 
 
+# Attempts per minute for one account from one address.
+LOGIN_ATTEMPTS = 5
+
+
+def _limit_attempts(request: Request, username: str) -> None:
+    """Slow down guessing without locking out colleagues at the same address.
+
+    Not by account alone: anybody could then lock out anybody else.
+    """
+    # Hashed, because people type their password into the wrong field.
+    account = hashlib.sha256(username.strip().lower().encode()).hexdigest()[:16]
+    allowed, _, retry_after = request.app.state.rate_limiter.check(
+        f"login:{get_client_ip(request)}:{account}", LOGIN_ATTEMPTS
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many login attempts",
+            headers={"Retry-After": str(int(retry_after))},
+        )
+
+
 def _record_failed_login(db: Session, user: User | None, reason: str) -> None:
     """Note a refused login, without an actor: nobody has proven who they are.
 
@@ -92,8 +116,12 @@ def _record_failed_login(db: Session, user: User | None, reason: str) -> None:
 
 @router.post("/api/v1/auth/login", response_model=LoginResponse)
 def login(
-    payload: LoginRequest, response: Response, db: Session = Depends(get_db)
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
 ) -> LoginResponse:
+    _limit_attempts(request, payload.username)
     user = db.query(User).filter(User.username == payload.username).first()
     if not user or not verify_password(payload.password, user.password_hash):
         _record_failed_login(db, user, "wrong_password" if user else "unknown_user")
@@ -131,7 +159,7 @@ def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
 def check_session(_: User | None = Depends(get_current_user)) -> None:
     """Answer 204 for a valid session, 401/403 otherwise.
 
-    The reverse proxies in front of Orthanc (docker/nginx.conf.template and the
+    The reverse proxies in front of Orthanc (docker/nginx/app.conf.template and the
     Vite dev server) ask this before they attach the PACS credentials to a
     ``/dicom-web`` request.
     """
