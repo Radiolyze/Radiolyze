@@ -4,10 +4,10 @@ httpx
 pydantic
 pydicom>=3.0.2,<4
 numpy<3
-SimpleITK>=2.5.6
+SimpleITK>=2.5.8
 scikit-image>=0.26.0
-Pillow>=12.3.0
-trimesh>=5.1.0
+Pillow>=13.0.0
+trimesh>=5.2.2
 # Quadric decimation backend for trimesh. NOT optional here despite being an
 # optional trimesh extra: `Trimesh.simplify_quadric_decimation` is a thin
 # wrapper around it and raises ModuleNotFoundError without it, which
@@ -17,7 +17,7 @@ fast-simplification>=0.2.0
 pygltflib>=1.16.5
 # DICOM SEG writer (app/dicom_seg.py). Replaced pydicom-seg, which is
 # unmaintained and never gained a pydicom 3 release.
-highdicom>=0.28.1
+highdicom>=0.29.0
 # --- M2: TotalSegmentator (multi-organ) ---
 # torch arrives transitively via totalsegmentator; it is named here only to
 # hold a floor, NOT to pin. This is a lower bound, so two rebuilds a month

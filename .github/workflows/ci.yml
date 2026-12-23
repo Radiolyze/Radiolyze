@@ -62,9 +62,10 @@ jobs:
           alembic check
         env:
           DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/test
+      # On the database that production uses; the tests drop its tables again.
       - run: python -m pytest tests/ -v --tb=short --cov=app --cov-report=term-missing
         env:
-          DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/test
+          TEST_DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/test
           REDIS_URL: redis://localhost:6379/0
       - name: pip-audit
         run: |
@@ -95,20 +96,9 @@ jobs:
       # Coverage thresholds live in vitest.config.ts and are a floor, not a
       # target (#115): the job fails if coverage slides below where it is now.
       - run: npm run test:coverage
-      # Dependency vulnerability scan. Currently reported-only: the backlog
-      # has pre-existing high/critical findings concentrated in the imaging
-      # stack rather than the build tooling -- the Vite 8 / Vitest 4 migration
-      # (#194) took rollup, vitest and yaml off this list.
-      #
-      # The Cornerstone 4 -> 5 migration (#195) changed which package is at
-      # fault without emptying the list: vtk.js 34's Babel chain and
-      # xmlbuilder2 are gone, and dcmjs -> adm-zip arrived in their place,
-      # reported through every @cornerstonejs/* package that depends on it.
-      # Flipping this to blocking still needs an upstream dcmjs release that
-      # moves off the affected adm-zip range.
-      - name: npm audit
-        continue-on-error: true
-        run: npm audit --audit-level=high
+      # Blocking. adm-zip and fflate are lifted past their advisories with
+      # `overrides` in package.json, because dcmjs and vtk.js pin older ones.
+      - run: npm audit --audit-level=high
 
   e2e-frontend:
     runs-on: ubuntu-latest
