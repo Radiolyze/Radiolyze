@@ -3,6 +3,11 @@
 .vscode
 .idea
 node_modules
+
+# Credentials. Vite would also write every VITE_* from .env into the bundle.
+.env
+.env.*
+certs
 dist
 coverage
 backend/__pycache__

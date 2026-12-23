@@ -1,0 +1,24 @@
+# For production.sh: everything real except the two services that have nothing to
+# do with it. Uses ports of its own.
+x-stub: &stub
+  image: postgres:16
+  build: !reset null
+  entrypoint: ["sleep", "infinity"]
+  command: !reset null
+  healthcheck: !reset null
+
+services:
+  frontend:
+    image: radiolyze-test-frontend
+  backend: &backend
+    image: radiolyze-test-backend
+  migrate: *backend
+  worker: *backend
+  worker-segmentation: *backend
+  segmenter: *stub
+  jaeger:
+    <<: *stub
+    ports: !reset []
+  orthanc:
+    ports: !override
+      - "127.0.0.1:18042:8042"

@@ -16,6 +16,8 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:5173",
+    // The production test brings a certificate of its own.
+    ignoreHTTPSErrors: Boolean(process.env.E2E_PRODUCTION),
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",

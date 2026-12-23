@@ -6,7 +6,7 @@ const PREFIX = "/dicom-web";
 // Exactly what the viewer reads: QIDO-RS searches and WADO-RS retrieval. An
 // allowlist on the raw path, so that neither `..` nor an encoded form of it
 // can climb out of /dicom-web into Orthanc's REST API, which can delete
-// studies. Keep in step with docker/nginx.conf.template.
+// studies. Keep in step with docker/nginx/app.conf.template.
 const ALLOWED_PATH =
   /^\/dicom-web\/(studies|series|instances)(\/[A-Za-z0-9_-][A-Za-z0-9._,-]*)*\/?$/;
 

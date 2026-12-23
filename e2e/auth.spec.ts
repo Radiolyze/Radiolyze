@@ -85,7 +85,8 @@ test.describe("route guard", () => {
     // locator wait tolerates that hand-off better than `waitForURL`.
     await page.goto("/", { waitUntil: "commit" }).catch(() => undefined);
 
-    await expect(page.getByRole("button", { name: "Log in" })).toBeVisible({ timeout: 10_000 });
+    // Two cold page loads, the first of them the large workspace.
+    await expect(page.getByRole("button", { name: "Log in" })).toBeVisible({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/login$/);
   });
 });
